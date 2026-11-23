@@ -39,6 +39,15 @@
     const d = parseFecha(iso); if (!d) return '____________';
     return `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;
   }
+  // "8 dia(s)" en una sancion se lee como un formulario a medio llenar, y es
+  // el mismo descuido que trae la version en Word. Si el valor se puede leer
+  // como numero se concuerda de verdad; si no (viene de la hoja vieja como
+  // "Dos" o viene en blanco), se deja tal cual y no se inventa plural.
+  function dias(valor) {
+    const n = Number(String(valor ?? '').trim());
+    if (!Number.isFinite(n) || String(valor ?? '').trim() === '') return `${valor} día(s)`;
+    return `${valor} ${Math.abs(n) === 1 ? 'día' : 'días'}`;
+  }
 
   const PRINT_CSS = `
   @page{margin:2cm 1.7cm 2.4cm 1.7cm}
@@ -293,7 +302,6 @@
         ${firmasSancion}`;
       } else {
         titulo = 'SUSPENSIÓN DISCIPLINARIA';
-        const dias = p.diasSuspension || '____';
         cuerpo = `${encabezado}
         <p>La empresa ${esc(cf.empresa)}, en ejercicio de sus facultades legales y reglamentarias, se permite imponer la presente <strong>suspensión disciplinaria</strong>, con fundamento en los hechos ocurridos el <strong>${fechaLarga(p.fechaHechos || fechaDesc)}</strong>, analizados dentro del proceso disciplinario para el cual usted fue citado a diligencia de descargos el <strong>${fechaLarga(fechaDesc)}</strong>${horaDesc ? ` a las <strong>${esc(horaDesc)}</strong>` : ''}, diligencia en la cual ${participo}.</p>
         <h3 class="sec">ANTECEDENTES</h3>
@@ -304,9 +312,9 @@
         <p>${esc(p.consideraciones || 'Analizados los hechos, las pruebas y los descargos rendidos, la empresa concluye que el trabajador incurrió en las faltas disciplinarias señaladas, encontrándose acreditada su responsabilidad, así como la afectación a las normas legales e internas de la compañía.').replace(/\n/g, '<br>')}</p>
         <h3 class="sec">DECISIÓN</h3>
         <p>El proceso se adelantó en cumplimiento de las garantías del debido proceso, el derecho de defensa y contradicción; se realizó la debida citación y se pusieron en conocimiento las pruebas con las que contaba la empresa. En consecuencia, la empresa <strong>RESUELVE</strong>:</p>
-        <p>Suspender al (a la) trabajador(a) <strong>${esc(p.nombre)}</strong>, C.C. ${esc(p.cc)}, por el término de <strong>${esc(dias)} día(s)</strong>${p.numeralesSancion && p.numeralesSancion.trim() ? `, por incurrir en las faltas previstas en el Reglamento Interno de Trabajo, ${esc(p.numeralesSancion)}` : ''}.</p>
+        <p>Suspender al (a la) trabajador(a) <strong>${esc(p.nombre)}</strong>, C.C. ${esc(p.cc)}, por el término de <strong>${esc(dias(p.diasSuspension || '____'))}</strong>${p.numeralesSancion && p.numeralesSancion.trim() ? `, por incurrir en las faltas previstas en el Reglamento Interno de Trabajo, ${esc(p.numeralesSancion)}` : ''}.</p>
         <h3 class="sec">RECURSO</h3>
-        <p>Frente a esta decisión procede el recurso de reposición, el cual deberá presentarse ante ${esc(p.recursoAnte || cf.cargoFirma || 'la Coordinación de Procesos Disciplinarios')}, que es la misma área que le notifica la presente sanción, dentro del término máximo de ${esc(p.recursoDias || '1')} día contado a partir de la fecha de notificación de la sanción, conforme al numeral 9 del artículo 106 del Reglamento Interno de Trabajo.</p>
+        <p>Frente a esta decisión procede el recurso de reposición, el cual deberá presentarse ante ${esc(p.recursoAnte || cf.cargoFirma || 'la Coordinación de Procesos Disciplinarios')}, que es la misma área que le notifica la presente sanción, dentro del término máximo de ${esc(dias(p.recursoDias || '1'))} contado a partir de la fecha de notificación de la sanción, conforme al numeral 9 del artículo 106 del Reglamento Interno de Trabajo.</p>
         <p>En caso de no impugnarse esta decisión, la suspensión se hará efectiva ${p.fechaInicioSancion ? `a partir del <strong>${fechaLarga(p.fechaInicioSancion)}</strong>` : '____________'}${p.fechaFinSancion ? ` hasta el <strong>${fechaLarga(p.fechaFinSancion)}</strong>` : ''}${p.fechaReintegro ? `, reintegrándose a laborar el día <strong>${fechaLarga(p.fechaReintegro)}</strong>` : ''}.</p>
         ${constanciaRecibido}
         ${firmasSancion}`;
