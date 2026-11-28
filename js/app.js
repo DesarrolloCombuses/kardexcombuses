@@ -149,4 +149,9 @@
   // arranque de la app ni romperlo si falla (ver js/cumpleanos-saludo.js,
   // que se traga sus propios errores).
   cumpleSaludarSiCorresponde();
+
+  // Lo mismo con el aviso de contratos vencidos: va al final, sin await, y
+  // se traga sus propios errores. Una cuenta sin permiso para ver contratos
+  // simplemente no ve nada (ver js/avisos-contratos.js).
+  avContratosAvisarSiCorresponde();
 })();

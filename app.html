@@ -283,6 +283,11 @@
         <h1 class="topbar-title" id="topbar-title">Panel</h1>
       </header>
 
+      <!-- Aviso de contratos vencidos. Lo llena js/avisos-contratos.js al
+           arrancar, y solo cuando hay algo YA vencido. Va fuera de <main>
+           para que no dependa de la vista que esté abierta. -->
+      <div id="aviso-contratos" class="aviso-contratos hidden"></div>
+
       <main class="content">
 
         <!-- ================= DASHBOARD ================= -->
@@ -3690,6 +3695,7 @@
   <script src="js/views/empleados.js"></script>
   <script src="js/views/personal-cumpleanos.js"></script>
   <script src="js/contratos-alertas.js"></script>
+  <script src="js/avisos-contratos.js"></script>
   <script src="js/views/personal-alertas.js"></script>
   <script src="js/views/personal-conductores.js"></script>
   <script src="js/views/personal-perfil.js"></script>

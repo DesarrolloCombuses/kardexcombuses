@@ -1994,3 +1994,39 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 /* Pista corta dentro de una etiqueta de formulario: dice donde termina
    saliendo el dato, para no escribir algo que el documento no imprime. */
 .pd-pista { font-weight: 400; color: var(--slate-500); font-size: 0.82em; }
+
+/* =====================================================================
+   Aviso de contratos vencidos (js/avisos-contratos.js). Va entre la barra
+   de arriba y el contenido, no flotando: es una franja que hay que leer,
+   no una notificación que se desvanece. Solo aparece cuando algo YA se
+   venció, así que puede permitirse el color de peligro sin volverse ruido.
+   ===================================================================== */
+.aviso-contratos {
+  display: flex; align-items: flex-start; gap: 0.9rem; flex-wrap: wrap;
+  margin: 0.9rem 1.25rem 0;
+  padding: 0.9rem 1.1rem;
+  background: var(--danger-bg);
+  border: 1px solid #f5c2bc;
+  border-left: 4px solid var(--danger);
+  border-radius: var(--radius-md, 10px);
+  color: var(--danger-text);
+}
+.aviso-contratos.hidden { display: none; }
+.aviso-contratos-icono { flex: 0 0 auto; width: 24px; height: 24px; }
+.aviso-contratos-icono svg { width: 100%; height: 100%; display: block; }
+.aviso-contratos-texto {
+  flex: 1 1 18rem; min-width: 0;
+  display: flex; flex-direction: column; gap: 0.15rem;
+  font-size: 0.88rem; line-height: 1.4;
+}
+.aviso-contratos-texto strong { font-size: 0.95rem; }
+.aviso-contratos-texto span { color: var(--danger-text); opacity: 0.9; }
+.aviso-contratos-acciones {
+  flex: 0 0 auto; display: flex; gap: 0.5rem; flex-wrap: wrap;
+  margin-left: auto; align-items: center;
+}
+.aviso-contratos-acciones button { font-size: 0.82rem; padding: 0.45rem 0.8rem; }
+@media (max-width: 640px) {
+  .aviso-contratos { margin: 0.75rem 0.9rem 0; }
+  .aviso-contratos-acciones { margin-left: 0; width: 100%; }
+}
