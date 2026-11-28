@@ -69,6 +69,35 @@ function ctSugerirFinPrueba(isoInicio, isoFin) {
   return ctAIso(quintaParte < tope ? quintaParte : tope);
 }
 
+// Margen entre la fecha interna de evaluacion y el limite del preaviso.
+// La evaluacion tiene que estar lista ANTES de que haya que entregar el
+// preaviso, porque es la que sustenta la decision que el preaviso comunica.
+// Cinco dias calendario es un margen chico y explicable, NO una regla legal:
+// por eso la fecha queda editable y se guarda como dato.
+const CT_DIAS_MARGEN_EVALUACION = 5;
+
+// La fecha interna de evaluacion que propone la pantalla (indicador 4 de
+// Gestion Humana). Se cuenta hacia atras desde el limite del preaviso, que es
+// el dia en que el contrato se prorroga solo si nadie avisa.
+//
+// Si el contrato no tiene vencimiento no hay nada que preavisar ni que
+// decidir: devuelve vacio, y ese contrato no entra en el indicador.
+function ctSugerirFechaEvaluacion(isoInicio, isoFin) {
+  const inicio = ctParseFecha(isoInicio);
+  const fin = ctParseFecha(isoFin);
+  if (!inicio || !fin) return '';
+  const limite = new Date(fin.getFullYear(), fin.getMonth(),
+    fin.getDate() - CT_DIAS_PREAVISO_LEY - CT_DIAS_MARGEN_EVALUACION);
+  // En un contrato muy corto la cuenta se va antes del inicio. Ahi no hay
+  // margen que repartir: se propone el dia siguiente al inicio, que es lo
+  // primero que la restriccion de la base acepta, y queda a la vista para
+  // que Gestion Humana la corrija.
+  if (limite <= inicio) {
+    return ctAIso(new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + 1));
+  }
+  return ctAIso(limite);
+}
+
 // Un termino fijo INFERIOR A UN AÑO solo puede prorrogarse tres veces por
 // periodos iguales o menores; de ahi en adelante la renovacion no puede
 // bajar de un año (art. 46 del Codigo Sustantivo del Trabajo). Con contratos
@@ -102,7 +131,7 @@ function ctMensajeError(err) {
   const texto = [err && err.message, err && err.hint, err && err.details]
     .filter(Boolean).join(' ') || String(err || '');
   if (/relation .* does not exist|PGRST205|PGRST202|kardex_contratos/i.test(texto) && /does not exist|not find/i.test(texto)) {
-    return 'Falta correr sql/contratos_laborales_2026-10-22.sql en la base de datos.';
+    return 'Falta correr sql/contratos_laborales_2026-10-22.sql y sql/contratos_evaluacion_interna_2026-11-28.sql en la base de datos.';
   }
   if (codigo === '42501' || /permission denied|row-level security|policy/i.test(texto)) {
     return 'Tu cuenta no tiene permiso para registrar contratos.';
@@ -112,6 +141,19 @@ function ctMensajeError(err) {
   }
   if (/kardex_contratos_prueba_dentro/i.test(texto)) {
     return 'El fin del periodo de prueba tiene que caer dentro del contrato.';
+  }
+  if (/kardex_contratos_eval_interna_dentro_chk/i.test(texto)) {
+    return 'La fecha interna de evaluación tiene que caer dentro del contrato.';
+  }
+  if (/kardex_contratos_eval_hecha_despues_chk/i.test(texto)) {
+    return 'La evaluación no puede tener fecha anterior al inicio del contrato.';
+  }
+  if (/kardex_contratos_eval_necesita_interna_chk/i.test(texto)
+      || /fecha interna de evaluacion/i.test(texto)) {
+    return 'Primero hay que ponerle al contrato la fecha interna de evaluación, que es el plazo contra el que se mide.';
+  }
+  if (/kardex_contratos_evaluacion_recomendacion_chk/i.test(texto)) {
+    return 'La recomendación solo puede ser continuar o no continuar.';
   }
   return texto || 'No se pudo completar.';
 }
@@ -168,9 +210,18 @@ const ContratosAlertas = {
       .filter((c) => c.dias_para_preaviso <= ventana)
       .sort((a, b) => a.dias_para_preaviso - b.dias_para_preaviso);
 
+    // Evaluacion de contrato (indicador 4): los que tienen fecha interna y
+    // todavia no se han evaluado. Igual que el preaviso, los vencidos no se
+    // esconden nunca: evaluar tarde ya cuenta como incumplimiento.
+    const evaluacion = activos
+      .filter((c) => c.fecha_evaluacion_interna && !c.evaluacion_realizada_en)
+      .filter((c) => c.dias_para_evaluacion <= ventana)
+      .sort((a, b) => a.dias_para_evaluacion - b.dias_para_evaluacion);
+
     const fijos = todos.filter((c) => c.tipo === 'FIJO' && c.activo !== false).length;
     document.getElementById('ct-kpi-prueba').textContent = prueba.filter((c) => c.dias_para_prueba >= 0).length;
     document.getElementById('ct-kpi-preaviso').textContent = preaviso.length;
+    document.getElementById('ct-kpi-evaluacion').textContent = evaluacion.length;
     document.getElementById('ct-kpi-total').textContent = fijos;
 
     const vencidos = preaviso.filter((c) => c.dias_para_preaviso < 0).length;
@@ -181,8 +232,26 @@ const ContratosAlertas = {
       ? `${preaviso.length} contrato(s)${vencidos ? ` — ${vencidos} con el plazo ya vencido` : ''}`
       : 'Ningún preaviso pendiente en este plazo.';
 
+    const evalVencidos = evaluacion.filter((c) => c.dias_para_evaluacion < 0).length;
+    document.getElementById('ct-eval-subtitulo').textContent = evaluacion.length
+      ? `${evaluacion.length} contrato(s)${evalVencidos ? ` — ${evalVencidos} con el plazo ya vencido` : ''}`
+      : 'Ninguna evaluación pendiente en este plazo.';
+
+    // Los contratos a termino fijo SIN fecha interna son el agujero del
+    // indicador 4: no aparecen como incumplimiento, simplemente no se
+    // cuentan. Se dice aqui para que no pase inadvertido.
+    const notaEval = document.getElementById('ct-eval-nota');
+    if (notaEval) {
+      const sinFecha = todos.filter((c) => c.activo !== false && c.tipo === 'FIJO'
+        && c.fecha_fin && !c.fecha_evaluacion_interna).length;
+      notaEval.textContent = sinFecha
+        ? `${sinFecha} contrato(s) a término fijo no tienen fecha interna de evaluación, así que no cuentan en el indicador 4.`
+        : '';
+    }
+
     this._pintarLista('ct-prueba-lista', prueba, 'prueba');
     this._pintarLista('ct-preaviso-lista', preaviso, 'preaviso');
+    this._pintarLista('ct-eval-lista', evaluacion, 'evaluacion');
   },
 
   _pintarLista(elId, filas, clase) {
@@ -193,9 +262,25 @@ const ContratosAlertas = {
       return;
     }
 
+    const DIAS = {
+      prueba: 'dias_para_prueba',
+      preaviso: 'dias_para_preaviso',
+      evaluacion: 'dias_para_evaluacion',
+    };
+    const FECHA = {
+      prueba: 'fin_periodo_prueba',
+      preaviso: 'fecha_limite_preaviso',
+      evaluacion: 'fecha_evaluacion_interna',
+    };
+    const ROTULO = {
+      prueba: 'Prueba hasta',
+      preaviso: 'Avisar antes del',
+      evaluacion: 'Evaluar antes del',
+    };
+
     caja.innerHTML = filas.map((c) => {
-      const dias = clase === 'prueba' ? c.dias_para_prueba : c.dias_para_preaviso;
-      const fecha = clase === 'prueba' ? c.fin_periodo_prueba : c.fecha_limite_preaviso;
+      const dias = c[DIAS[clase]];
+      const fecha = c[FECHA[clase]];
       let etiqueta;
       let tag;
       if (dias < 0) {
@@ -208,10 +293,18 @@ const ContratosAlertas = {
         etiqueta = `En ${dias} día(s)`;
         tag = dias <= 7 ? 'pendiente' : 'activo';
       }
-      const accion = clase === 'preaviso' && ctPuedeEditar()
-        ? `<button type="button" class="btn-secondary" data-preaviso="${c.id}">Registrar entrega</button>
-           <button type="button" class="btn-secondary" data-contrato="${c.id}">Contrato</button>`
-        : (ctPuedeEditar() ? `<button type="button" class="btn-secondary" data-contrato="${c.id}">Ver contrato</button>` : '');
+      let accion = '';
+      if (ctPuedeEditar()) {
+        if (clase === 'preaviso') {
+          accion = `<button type="button" class="btn-secondary" data-preaviso="${c.id}">Registrar entrega</button>
+                    <button type="button" class="btn-secondary" data-contrato="${c.id}">Contrato</button>`;
+        } else if (clase === 'evaluacion') {
+          accion = `<button type="button" class="btn-secondary" data-evaluacion="${c.id}">Registrar evaluación</button>
+                    <button type="button" class="btn-secondary" data-contrato="${c.id}">Contrato</button>`;
+        } else {
+          accion = `<button type="button" class="btn-secondary" data-contrato="${c.id}">Ver contrato</button>`;
+        }
+      }
       const aviso = clase === 'preaviso' ? ctAvisoProrrogas(c) : '';
 
       return `
@@ -220,8 +313,9 @@ const ContratosAlertas = {
             <div class="lc-item-texto"><strong>${ctEscapeHtml(c.nombre)}</strong></div>
             <div class="person-meta">
               <span>${ctEscapeHtml(c.cargo || 'Sin cargo')}</span>
-              <span>${clase === 'prueba' ? 'Prueba hasta' : 'Avisar antes del'} ${ctFormatFecha(fecha)}</span>
-              ${clase === 'preaviso' ? `<span>Vence ${ctFormatFecha(c.fecha_fin)}</span>` : ''}
+              <span>${ROTULO[clase]} ${ctFormatFecha(fecha)}</span>
+              ${clase === 'preaviso' || clase === 'evaluacion' ? `<span>Vence ${ctFormatFecha(c.fecha_fin)}</span>` : ''}
+              ${clase === 'evaluacion' && c.fecha_limite_preaviso ? `<span>Preaviso ${ctFormatFecha(c.fecha_limite_preaviso)}</span>` : ''}
             </div>
             ${aviso ? `<p class="empty-note" style="margin-top:0.25rem">${ctEscapeHtml(aviso)}</p>` : ''}
           </div>
@@ -235,6 +329,10 @@ const ContratosAlertas = {
     caja.querySelectorAll('[data-preaviso]').forEach((b) => {
       b.addEventListener('click', () => this._registrarPreaviso(
         (this._contratos || []).find((c) => c.id === b.dataset.preaviso)));
+    });
+    caja.querySelectorAll('[data-evaluacion]').forEach((b) => {
+      b.addEventListener('click', () => this._registrarEvaluacion(
+        (this._contratos || []).find((c) => c.id === b.dataset.evaluacion)));
     });
     caja.querySelectorAll('[data-contrato]').forEach((b) => {
       b.addEventListener('click', () => this._abrirModal(
@@ -308,6 +406,11 @@ const ContratosAlertas = {
           </label>
           <p class="empty-note" id="ct-prueba-nota"></p>
 
+          <label>Fecha interna de evaluación
+            <input type="date" id="ct-eval-interna" value="${ctEscapeHtml(contrato?.fecha_evaluacion_interna || '')}" />
+          </label>
+          <p class="empty-note" id="ct-eval-nota-form"></p>
+
           <label>Observaciones
             <textarea id="ct-observaciones" rows="2">${ctEscapeHtml(contrato?.observaciones || '')}</textarea>
           </label>
@@ -346,6 +449,7 @@ const ContratosAlertas = {
     const fin = document.getElementById('ct-fin');
     const duracion = document.getElementById('ct-duracion');
     const prueba = document.getElementById('ct-prueba');
+    const evalInterna = document.getElementById('ct-eval-interna');
 
     const proponer = () => {
       const meses = Number(duracion.value);
@@ -354,13 +458,25 @@ const ContratosAlertas = {
       if (inicio.value && !prueba.dataset.tocado) {
         prueba.value = ctSugerirFinPrueba(inicio.value, fin.value);
       }
+      if (inicio.value && !evalInterna.dataset.tocado) {
+        evalInterna.value = ctSugerirFechaEvaluacion(inicio.value, fin.value);
+      }
       this._notaPrueba();
+      this._notaEvaluacion();
     };
     duracion.addEventListener('change', proponer);
     inicio.addEventListener('change', proponer);
-    fin.addEventListener('change', () => { if (!prueba.dataset.tocado) proponer(); else this._notaPrueba(); });
+    fin.addEventListener('change', () => {
+      if (!prueba.dataset.tocado || !evalInterna.dataset.tocado) proponer();
+      else { this._notaPrueba(); this._notaEvaluacion(); }
+    });
     prueba.addEventListener('input', () => { prueba.dataset.tocado = '1'; this._notaPrueba(); });
+    evalInterna.addEventListener('input', () => {
+      evalInterna.dataset.tocado = '1';
+      this._notaEvaluacion();
+    });
     this._notaPrueba();
+    this._notaEvaluacion();
 
     document.getElementById('ct-cerrar').addEventListener('click', () => {
       document.getElementById('modal-backdrop').classList.add('hidden');
@@ -424,6 +540,40 @@ const ContratosAlertas = {
       : 'Pon la fecha de inicio para calcularlo.';
   },
 
+  // La nota del indicador 4. Dice de donde sale la fecha propuesta y, sobre
+  // todo, que pasa si se deja vacia: ese contrato sale del indicador.
+  _notaEvaluacion() {
+    const nota = document.getElementById('ct-eval-nota-form');
+    if (!nota) return;
+    const inicio = document.getElementById('ct-inicio').value;
+    const fin = document.getElementById('ct-fin').value;
+    const puesta = document.getElementById('ct-eval-interna').value;
+
+    if (!puesta) {
+      nota.textContent = !fin
+        ? 'Sin fecha de terminación no hay nada que decidir: este contrato no entra en el indicador 4.'
+        : 'Si la dejas vacía, este contrato no cuenta en el indicador 4 de Gestión Humana.';
+      return;
+    }
+
+    const sugerido = ctSugerirFechaEvaluacion(inicio, fin);
+    const limite = ctParseFecha(fin)
+      ? ctAIso(new Date(ctParseFecha(fin).getFullYear(), ctParseFecha(fin).getMonth(),
+          ctParseFecha(fin).getDate() - CT_DIAS_PREAVISO_LEY))
+      : '';
+    const partes = [];
+    if (limite) partes.push(`El preaviso se vence el ${ctFormatFecha(limite)}.`);
+    if (sugerido && sugerido !== puesta) {
+      partes.push(`Lo propuesto era ${ctFormatFecha(sugerido)} (${CT_DIAS_MARGEN_EVALUACION} días antes).`);
+    }
+    // Evaluar despues del limite del preaviso no sirve para decidir: cuando
+    // llegue la evaluacion el contrato ya se prorrogo solo.
+    if (limite && puesta > limite) {
+      partes.push('Ojo: queda DESPUÉS del límite del preaviso, así que la evaluación llegaría tarde para decidir.');
+    }
+    nota.textContent = partes.join(' ');
+  },
+
   _montarCombobox() {
     const buscar = document.getElementById('ct-empleado-buscar');
     const oculto = document.getElementById('ct-empleado-id');
@@ -463,6 +613,7 @@ const ContratosAlertas = {
     const inicio = document.getElementById('ct-inicio').value;
     const fin = document.getElementById('ct-fin').value;
     const prueba = document.getElementById('ct-prueba').value;
+    const evalInterna = document.getElementById('ct-eval-interna').value;
     const tipo = document.getElementById('ct-tipo').value;
 
     if (!employeeId) return fallar('Busca y selecciona al empleado.');
@@ -473,6 +624,15 @@ const ContratosAlertas = {
     if (fin && fin <= inicio) return fallar('La fecha de terminación tiene que ser posterior a la de inicio.');
     if (prueba && (prueba <= inicio || (fin && prueba > fin))) {
       return fallar('El fin del periodo de prueba tiene que caer dentro del contrato.');
+    }
+    if (evalInterna && (evalInterna <= inicio || (fin && evalInterna > fin))) {
+      return fallar('La fecha interna de evaluación tiene que caer dentro del contrato.');
+    }
+    // Quitar la fecha interna de un contrato que YA se evaluo borraria el
+    // plazo contra el que se midio, y el indicador del mes cambiaria hacia
+    // atras. La base lo rechaza; aca se dice antes y con nombre propio.
+    if (!evalInterna && contrato && contrato.evaluacion_realizada_en) {
+      return fallar('Este contrato ya tiene la evaluación registrada: no se puede quitar la fecha interna contra la que se midió.');
     }
 
     const boton = document.getElementById('ct-guardar');
@@ -486,6 +646,7 @@ const ContratosAlertas = {
         fechaInicio: inicio,
         fechaFin: fin || null,
         finPeriodoPrueba: prueba || null,
+        fechaEvaluacionInterna: evalInterna || null,
         observaciones: document.getElementById('ct-observaciones').value.trim() || null,
       });
       document.getElementById('modal-backdrop').classList.add('hidden');
@@ -548,6 +709,102 @@ const ContratosAlertas = {
         await DB.marcarPreavisoContrato(contrato.id, {
           fecha: document.getElementById('ct-preaviso-fecha').value || null,
           decision: document.getElementById('ct-preaviso-decision').value || null,
+        });
+        document.getElementById('modal-backdrop').classList.add('hidden');
+        await this._cargar();
+      } catch (err) {
+        msg.textContent = ctMensajeError(err);
+        msg.className = 'form-msg error';
+      } finally {
+        boton.disabled = false;
+        Loading.hide();
+      }
+    });
+  },
+
+  // ---- Registrar la evaluacion del contrato (indicador 4) ---------------
+
+  async _registrarEvaluacion(contrato) {
+    if (!contrato) return;
+    const hoy = ctAIso(new Date());
+    const tarde = contrato.fecha_evaluacion_interna
+      && hoy > contrato.fecha_evaluacion_interna;
+
+    document.getElementById('modal-box').classList.add('modal-wide');
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+    document.getElementById('modal-body').innerHTML = `
+      <div class="detalle-header">
+        <div class="detalle-header-info">
+          <div class="detalle-nombre">${ctEscapeHtml(contrato.nombre)}</div>
+          <div class="detalle-sub">Contrato hasta ${ctFormatFecha(contrato.fecha_fin)} · evaluar antes del ${ctFormatFecha(contrato.fecha_evaluacion_interna)}</div>
+        </div>
+      </div>
+      <div class="modal-section">
+        <h3 class="modal-section-title">Evaluación y recomendación de continuidad</h3>
+        <form class="form" id="ct-eval-form">
+          <div class="form-row">
+            <label>Fecha de la evaluación
+              <input type="date" id="ct-eval-fecha" value="${hoy}" />
+            </label>
+            <label>Recomendación
+              <select id="ct-eval-recomendacion">
+                <option value="">Sin definir todavía</option>
+                <option value="CONTINUAR">Continuar</option>
+                <option value="NO_CONTINUAR">No continuar</option>
+              </select>
+            </label>
+          </div>
+          <label>Observación
+            <textarea id="ct-eval-observacion" rows="3" placeholder="En qué se sustenta la recomendación."></textarea>
+          </label>
+          <p class="empty-note">Es la recomendación de Gestión Humana, no la decisión contractual:
+            esa se registra con el preaviso. La fecha es la del documento de evaluación, no la de hoy
+            si son distintas.</p>
+          ${tarde ? `<p class="form-msg error">La fecha interna era el ${ctFormatFecha(contrato.fecha_evaluacion_interna)}:
+            registrada con fecha de hoy, esta evaluación cuenta como fuera de plazo en el indicador 4.</p>` : ''}
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.8rem">
+            <button type="submit" id="ct-eval-guardar">Registrar evaluación</button>
+            <button type="button" class="btn-secondary" id="ct-eval-cerrar">Cancelar</button>
+          </div>
+          <p id="ct-eval-msg" class="form-msg"></p>
+        </form>
+      </div>`;
+
+    const avisarPlazo = () => {
+      const msg = document.getElementById('ct-eval-msg');
+      const puesta = document.getElementById('ct-eval-fecha').value;
+      if (puesta && contrato.fecha_evaluacion_interna
+          && puesta > contrato.fecha_evaluacion_interna) {
+        msg.textContent = 'Con esa fecha la evaluación queda fuera de plazo.';
+        msg.className = 'form-msg error';
+      } else {
+        msg.textContent = '';
+        msg.className = 'form-msg';
+      }
+    };
+    document.getElementById('ct-eval-fecha').addEventListener('change', avisarPlazo);
+
+    document.getElementById('ct-eval-cerrar').addEventListener('click', () => {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+    });
+    document.getElementById('ct-eval-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('ct-eval-msg');
+      const fecha = document.getElementById('ct-eval-fecha').value || null;
+      // Una evaluacion fechada antes del contrato no es de este contrato.
+      if (fecha && contrato.fecha_inicio && fecha < contrato.fecha_inicio) {
+        msg.textContent = `La evaluación no puede tener fecha anterior al inicio del contrato (${ctFormatFecha(contrato.fecha_inicio)}).`;
+        msg.className = 'form-msg error';
+        return;
+      }
+      const boton = document.getElementById('ct-eval-guardar');
+      boton.disabled = true;
+      Loading.show('Guardando…');
+      try {
+        await DB.registrarEvaluacionContrato(contrato.id, {
+          fecha,
+          recomendacion: document.getElementById('ct-eval-recomendacion').value || null,
+          observacion: document.getElementById('ct-eval-observacion').value.trim() || null,
         });
         document.getElementById('modal-backdrop').classList.add('hidden');
         await this._cargar();

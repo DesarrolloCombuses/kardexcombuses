@@ -650,7 +650,82 @@ Router.register('personal-rotacion', {
     // por que retrasar el pintado de lo que ya esta en memoria.
     this._renderAusentismo();
     this._renderAusentismoIncapacidad();
+    this._renderEvaluacionContratos();
     this._renderPeriodo();
+  },
+
+  // Indicador 4: seguimiento a contratos de 3 meses. Lo calcula la base
+  // (kardex_contratos_indicador_evaluacion) porque el "en plazo" no lo puede
+  // decidir el reloj del equipo de quien mira la pantalla.
+  async _renderEvaluacionContratos() {
+    const tbody = document.getElementById('pr-eval-tbody');
+    const msg = document.getElementById('pr-eval-msg');
+    if (!tbody || !msg) return;
+
+    let filas;
+    try {
+      filas = await DB.getIndicadorEvaluacionContratos(12);
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      // Que falte el permiso no es un error que haya que arreglar, y que
+      // falte la tabla tampoco se dice como "fallo": se dice que hacer.
+      if (/42501|permiso/i.test(texto)) {
+        msg.textContent = 'Tu cuenta no tiene permiso para ver los contratos.';
+      } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
+        msg.textContent = 'Falta correr sql/contratos_evaluacion_interna_2026-11-28.sql en la base de datos.';
+      } else {
+        msg.textContent = 'No se pudo consultar el indicador de contratos: ' + texto;
+      }
+      msg.className = 'form-msg error';
+      tbody.innerHTML = '';
+      return;
+    }
+
+    if (!filas.length) {
+      msg.textContent = 'Todavía no hay contratos con fecha interna de evaluación. '
+        + 'Se le pone a cada contrato en Personal → Alertas, y desde ahí empieza a medirse.';
+      msg.className = 'form-msg';
+      tbody.innerHTML = '';
+      document.getElementById('pr-eval-nota').textContent = '';
+      return;
+    }
+    msg.className = 'form-msg hidden';
+
+    const dec = (v, n) => (v === null || v === undefined
+      ? '—' : Number(v).toFixed(n).replace('.', ','));
+
+    tbody.innerHTML = filas.slice().reverse().map((f) => {
+      const debian = Number(f.debian) || 0;
+      const enPlazo = Number(f.en_plazo) || 0;
+      const tarde = Number(f.tarde) || 0;
+      const vencidos = Number(f.pendientes_vencidos) || 0;
+      const porVencer = Number(f.pendientes_por_vencer) || 0;
+      const pct = f.pct === null || f.pct === undefined ? null : Number(f.pct);
+      // La meta es 100%: cualquier cosa por debajo es incumplimiento.
+      const tag = pct === null
+        ? '<span class="muted">—</span>'
+        : `<span class="tag ${pct >= 100 ? 'activo' : 'pendiente'}">${dec(pct, 1)}%</span>`;
+      const mes = String(f.mes || '').slice(0, 7);
+      return `
+      <tr>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
+        <td>${debian}</td>
+        <td>${enPlazo}</td>
+        <td>${tarde}</td>
+        <td>${vencidos + porVencer} <span class="muted">(${vencidos} / ${porVencer})</span></td>
+        <td>${tag}</td>
+      </tr>`;
+    }).join('');
+
+    const curso = filas.find((f) => f.mes_en_curso);
+    document.getElementById('pr-eval-nota').textContent =
+      'Evaluados en plazo ÷ contratos cuya fecha interna de evaluación caía en el mes. '
+      + 'Evaluar después de la fecha interna cuenta como incumplimiento, porque pasado el límite del preaviso '
+      + 'la evaluación ya no sirve para decidir si se renueva. '
+      + 'El denominador son solo los contratos que TIENEN fecha interna: al que no se le puso, no se le exige y no se cuenta. '
+      + (curso && Number(curso.pendientes_por_vencer) > 0
+        ? `El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a subir.`
+        : '');
   },
 
   // Tramos de antigüedad al momento de salir. El orden es el de los

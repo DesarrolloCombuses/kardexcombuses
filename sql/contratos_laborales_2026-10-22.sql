@@ -110,13 +110,23 @@ comment on column public.kardex_contratos.preaviso_entregado_en is
 -- ---------------------------------------------------------------------------
 -- Un contrato dice cuanto le queda a alguien en la empresa: no es dato de
 -- consulta general. Se amarra al mismo modulo donde se ven las alertas.
+-- NO se usa kardex_es_gestion_humana(). Esa funcion es
+-- `kardex_is_authorized() or kardex_mi_grupo() = 'GESTION HUMANA'`, y
+-- kardex_is_authorized() da true para CUALQUIER cuenta de la tabla de
+-- autorizados, incluidas las de rol viewer. Con ella, un viewer podria
+-- escribir contratos. El mismo error se corrigio en procesos disciplinarios
+-- (sql/procesos_disc_guardian_2026-11-23.sql) y aqui se evita de entrada:
+-- se pide el rol admin de forma explicita, el grupo, o el permiso del modulo.
 create or replace function kardex_contratos_puede_ver()
 returns boolean
 language sql
 stable
 as $$
-  select coalesce(kardex_es_gestion_humana(), false)
-      or coalesce(kardex_tiene_permiso('personal-alertas', 'ver'), false);
+  select coalesce(
+    kardex_mi_rol_autorizado() = 'admin'
+    or kardex_mi_grupo() = 'GESTION HUMANA'
+    or kardex_tiene_permiso('personal-alertas', 'ver'),
+    false);
 $$;
 
 create or replace function kardex_contratos_puede_editar()
@@ -124,9 +134,12 @@ returns boolean
 language sql
 stable
 as $$
-  select coalesce(kardex_es_gestion_humana(), false)
-      or coalesce(kardex_tiene_permiso('personal-alertas', 'agregar'), false)
-      or coalesce(kardex_tiene_permiso('personal-alertas', 'editar'), false);
+  select coalesce(
+    kardex_mi_rol_autorizado() = 'admin'
+    or kardex_mi_grupo() = 'GESTION HUMANA'
+    or kardex_tiene_permiso('personal-alertas', 'agregar')
+    or kardex_tiene_permiso('personal-alertas', 'editar'),
+    false);
 $$;
 
 revoke all on function kardex_contratos_puede_ver() from public, anon;
@@ -157,8 +170,11 @@ create policy kardex_contratos_upd on public.kardex_contratos
 drop policy if exists kardex_contratos_del on public.kardex_contratos;
 create policy kardex_contratos_del on public.kardex_contratos
   for delete to authenticated
-  using (coalesce(kardex_es_gestion_humana(), false)
-         or coalesce(kardex_tiene_permiso('personal-alertas', 'borrar'), false));
+  using (coalesce(
+    kardex_mi_rol_autorizado() = 'admin'
+    or kardex_mi_grupo() = 'GESTION HUMANA'
+    or kardex_tiene_permiso('personal-alertas', 'borrar'),
+    false));
 
 revoke all on table public.kardex_contratos from public, anon;
 grant select, insert, update, delete on public.kardex_contratos to authenticated;

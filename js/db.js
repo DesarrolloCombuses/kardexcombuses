@@ -1350,13 +1350,19 @@ const DB = {
   },
 
   async guardarContrato({ id = null, employeeId, tipo, fechaInicio, fechaFin,
-                          finPeriodoPrueba, observaciones }) {
+                          finPeriodoPrueba, fechaEvaluacionInterna,
+                          observaciones }) {
     const fila = {
       employee_id: employeeId,
       tipo: tipo || 'FIJO',
       fecha_inicio: fechaInicio,
       fecha_fin: fechaFin || null,
       fin_periodo_prueba: finPeriodoPrueba || null,
+      // Nula = a este contrato no se le exige evaluacion, y entonces no
+      // cuenta en el indicador 4. Vaciarla a proposito es una decision
+      // valida; dejarla sin poner por descuido es lo que el indicador
+      // termina mostrando como un denominador mas chico de lo real.
+      fecha_evaluacion_interna: fechaEvaluacionInterna || null,
       observaciones: observaciones || null,
     };
 
@@ -1406,6 +1412,32 @@ const DB = {
       .delete()
       .eq('id', id);
     if (error) throw error;
+  },
+
+  // Indicador 4 de Gestion Humana. Por lo mismo que el preaviso, el correo
+  // de quien evaluo lo pone el servidor: es la marca que responde "quien
+  // evaluo y cuando". Y por eso tambien el "en plazo" se decide en la base
+  // y no aca: el reloj del equipo de quien registra no puede decidirlo.
+  async registrarEvaluacionContrato(id, { fecha = null, recomendacion = null,
+                                          observacion = null } = {}) {
+    const nombre = await this.getMyDisplayName();
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_contrato_registrar_evaluacion', {
+        p_id: id,
+        p_fecha: fecha,
+        p_recomendacion: recomendacion,
+        p_nombre: nombre,
+        p_observacion: observacion,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async getIndicadorEvaluacionContratos(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_contratos_indicador_evaluacion', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
   },
 
   // ---- Actividades ------------------------------------------------------------
