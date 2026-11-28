@@ -1433,6 +1433,42 @@
           <p class="view-intro">Ingresos y egresos por mes, con el detalle de quiénes fueron. Los ingresos vienen de la fecha de ingreso del perfil sociodemográfico (puede faltar si ese perfil no se ha llenado); los egresos, de la fecha de salida de Empleados.</p>
           <p class="muted hidden" id="pr-nota-sin-fecha"></p>
 
+          <!-- Tablero mensual para Gerencia General. Las columnas y las metas
+               son las del documento "Indicadores Mensuales GH CB": Indicador,
+               Meta, Anterior, Actual y Variación, los 10 en el mismo orden.
+               Lo que no se puede calcular se deja VACÍO a propósito; el propio
+               documento dice que las celdas vacías se diligencian con datos
+               verificados y no representan resultados reales. -->
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
+              <h2>Tablero mensual para Gerencia General</h2>
+              <label class="filtro-inline" style="margin-left:auto">
+                Mes de corte
+                <select id="pr-tablero-mes"></select>
+              </label>
+              <button type="button" class="btn-secondary" id="pr-tablero-imprimir">
+                <svg viewBox="0 0 20 20" fill="none"><path d="M6 8V3.5h8V8" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><rect x="3.5" y="8" width="13" height="6" rx="1.2" stroke="currentColor" stroke-width="1.5"/><path d="M6 12h8v4.5H6V12z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                Imprimir
+              </button>
+            </div>
+            <p class="view-intro" id="pr-tablero-encabezado" style="margin:0.2rem 0 0.6rem">—</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Indicador</th>
+                    <th>Meta</th>
+                    <th>Anterior</th>
+                    <th>Actual</th>
+                    <th>Variación</th>
+                  </tr>
+                </thead>
+                <tbody id="pr-tablero-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="pr-tablero-nota"></p>
+          </div>
+
           <div class="cards cards--compact">
             <div class="card">
               <span class="card-icon" data-tone="green">

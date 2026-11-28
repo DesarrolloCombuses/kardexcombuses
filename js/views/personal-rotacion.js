@@ -432,6 +432,10 @@ Router.register('personal-rotacion', {
     }
 
     const filas = res.meses || [];
+    // Se guardan para el tablero de Gerencia, que los vuelve a leer en vez
+    // de pedirlos otra vez.
+    this._ausentismoMeses = filas;
+    this._renderTableroGerencia();
     if (!filas.length) {
       msg.textContent = 'Todavía no hay turnos programados en este periodo.';
       msg.className = 'form-msg';
@@ -651,7 +655,227 @@ Router.register('personal-rotacion', {
     this._renderAusentismo();
     this._renderAusentismoIncapacidad();
     this._renderEvaluacionContratos();
+    // El tablero se pinta ya con lo que se calcula en el cliente (1, 9 y 10)
+    // y lo vuelven a llamar las dos consultas de arriba cuando responden,
+    // para llenar el 2 y el 4. Asi no hay que coordinar tres asincronias:
+    // cada una rellena lo suyo cuando llega.
+    this._renderTableroGerencia();
     this._renderPeriodo();
+  },
+
+  // ---- Tablero mensual para Gerencia General --------------------------
+  //
+  // Las columnas y las metas son las del documento "Indicadores Mensuales GH
+  // CB": Indicador, Meta, Anterior, Actual y Variación, los diez en su orden.
+  //
+  // POR QUE HAY CELDAS VACIAS Y NO CEROS
+  // De los diez, hoy salen solos cinco (1, 2, 4, 9 y 10). Los otros no tienen
+  // de donde salir: el ERP no registra evaluaciones de desempeño, planes de
+  // mejora, fecha de aprobación de requisición ni programa de capacitación.
+  // Un cero ahi se leeria como "no se cumplio nada", que es una afirmacion
+  // distinta de "no se mide". Por eso van vacias, como dice el propio
+  // documento: "las celdas vacias se diligencian con datos verificados; no
+  // representan resultados reales".
+  //
+  // LA VARIACION NO SE PINTA IGUAL PARA TODOS
+  // En rotacion y ausentismo bajar es mejorar; en retencion y cumplimiento es
+  // empeorar. Por eso cada indicador declara hacia donde quiere ir y el color
+  // sale de ahi, en vez de pintar de verde todo lo que suba.
+  TABLERO: [
+    { n: 1, nombre: 'Rotación de personal', meta: '≤ 3%', unidad: '%', mejor: 'menor', fuente: 'rotacion' },
+    { n: 2, nombre: 'Ausentismo laboral', meta: '≤ 3%', unidad: '%', mejor: 'menor', fuente: 'ausentismo' },
+    { n: 3, nombre: 'Cumplimiento de evaluaciones de desempeño', meta: '100%', unidad: '%', mejor: 'mayor', fuente: null },
+    { n: 4, nombre: 'Seguimiento a contratos de 3 meses', meta: '100%', unidad: '%', mejor: 'mayor', fuente: 'contratos' },
+    { n: 5, nombre: 'Cumplimiento de planes de mejora', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: null },
+    { n: 6, nombre: 'Tiempo de cobertura de vacantes', meta: '≤ 15 días', unidad: 'días', mejor: 'menor', fuente: null },
+    { n: 7, nombre: 'Cumplimiento de capacitación', meta: '≥ 95%', unidad: '%', mejor: 'mayor', fuente: null },
+    { n: 8, nombre: 'Accidentalidad laboral', meta: 'Decreciente', unidad: '%', mejor: 'menor', fuente: null },
+    { n: 9, nombre: 'Retención de personal nuevo', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: 'retencion' },
+    { n: 10, nombre: 'Rotación temprana del personal contratado', meta: '≤ 10%', unidad: '%', mejor: 'menor', fuente: 'temprana' },
+  ],
+
+  // Valor de un indicador en un mes, o null si no se puede calcular.
+  _valorTablero(fuente, key) {
+    if (!fuente || !key) return null;
+    if (fuente === 'rotacion' || fuente === 'retencion' || fuente === 'temprana') {
+      const ind = this._indicadoresDe(key);
+      if (fuente === 'rotacion') return ind.rotacion;
+      // Las cohortes solo valen cuando estan cerradas: una retencion alta
+      // porque a la gente no le ha dado tiempo de irse no es retencion.
+      if (!ind.cerrada) return null;
+      return fuente === 'retencion' ? ind.retencion : ind.temprana;
+    }
+    if (fuente === 'ausentismo') {
+      const f = (this._ausentismoMeses || []).find((m) => m.key === key);
+      return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
+    }
+    if (fuente === 'contratos') {
+      const f = (this._evalMeses || []).find((m) => String(m.mes || '').slice(0, 7) === key);
+      return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
+    }
+    return null;
+  },
+
+  _mesAnterior(key) {
+    const [a, m] = key.split('-').map(Number);
+    const d = new Date(a, m - 2, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  },
+
+  _montarSelectorTablero() {
+    const sel = document.getElementById('pr-tablero-mes');
+    if (!sel || sel.dataset.listo) return;
+    // El mes por defecto es el ANTERIOR al actual, no el actual: el informe
+    // se entrega en los primeros 8 dias del mes y reporta el mes cerrado.
+    const porDefecto = this._mesAnterior(this._meses12[0]);
+    sel.innerHTML = this._meses12
+      .map((k) => `<option value="${k}"${k === porDefecto ? ' selected' : ''}>${prEscapeHtml(prEtiquetaMesLarga(k))}</option>`)
+      .join('');
+    sel.addEventListener('change', () => this._renderTableroGerencia());
+    sel.dataset.listo = '1';
+
+    const btn = document.getElementById('pr-tablero-imprimir');
+    if (btn) btn.addEventListener('click', () => this._imprimirTablero());
+  },
+
+  _filasTablero() {
+    const sel = document.getElementById('pr-tablero-mes');
+    const actual = (sel && sel.value) || this._mesAnterior(this._meses12[0]);
+    const anterior = this._mesAnterior(actual);
+
+    return {
+      actual,
+      anterior,
+      filas: this.TABLERO.map((ind) => {
+        const vActual = this._valorTablero(ind.fuente, actual);
+        const vAnterior = this._valorTablero(ind.fuente, anterior);
+        const variacion = (vActual === null || vAnterior === null)
+          ? null : vActual - vAnterior;
+        return { ...ind, vActual, vAnterior, variacion };
+      }),
+    };
+  },
+
+  _renderTableroGerencia() {
+    const tbody = document.getElementById('pr-tablero-tbody');
+    if (!tbody || !this._meses12) return;
+    this._montarSelectorTablero();
+
+    const { actual, anterior, filas } = this._filasTablero();
+    const num = (v, unidad) => {
+      if (v === null || v === undefined) return '';
+      const t = Number(v).toFixed(1).replace('.', ',');
+      return unidad === 'días' ? `${t} días` : `${t}%`;
+    };
+
+    tbody.innerHTML = filas.map((f) => {
+      const celdaVacia = '<span class="muted">—</span>';
+      let variacion = celdaVacia;
+      if (f.variacion !== null) {
+        const sube = f.variacion > 0;
+        const plano = Math.abs(f.variacion) < 0.05;
+        // Sin signo cuando no se movio: un "+0,0" se lee como que subio.
+        if (plano) {
+          variacion = '<span class="muted">sin cambio</span>';
+        } else {
+          const mejora = (f.mejor === 'menor') ? !sube : sube;
+          const signo = sube ? '+' : '−';
+          variacion = `<span class="tag ${mejora ? 'activo' : 'pendiente'}">`
+            + `${signo}${Math.abs(f.variacion).toFixed(1).replace('.', ',')}`
+            + `${f.unidad === 'días' ? '' : ' p.p.'}</span>`;
+        }
+      }
+      return `
+      <tr>
+        <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
+        <td>${prEscapeHtml(f.meta)}</td>
+        <td>${f.vAnterior === null ? celdaVacia : num(f.vAnterior, f.unidad)}</td>
+        <td>${f.vActual === null ? celdaVacia : num(f.vActual, f.unidad)}</td>
+        <td>${variacion}</td>
+      </tr>`;
+    }).join('');
+
+    const enc = document.getElementById('pr-tablero-encabezado');
+    if (enc) {
+      enc.textContent = `Mes de corte: ${prEtiquetaMesLarga(actual)} · `
+        + `Comparado con: ${prEtiquetaMesLarga(anterior)} · `
+        + `Ámbito: consolidado · Generado el ${new Date().toLocaleDateString('es-CO')}`;
+    }
+
+    const sinDatos = filas.filter((f) => !f.fuente).map((f) => f.n);
+    document.getElementById('pr-tablero-nota').textContent =
+      `Los indicadores ${sinDatos.join(', ')} salen vacíos porque el ERP todavía no registra ese dato `
+      + '(evaluaciones de desempeño, planes de mejora, fecha de aprobación de la requisición, programa de '
+      + 'capacitación y accidentes de trabajo validados por SST). Vacío no es cero: se diligencian a mano '
+      + 'con datos verificados. '
+      + 'La variación va en puntos porcentuales y se pinta en verde cuando el indicador se movió hacia su meta. '
+      + 'El ámbito es consolidado: el documento pide una vista por ruta 700 y aeropuerto, rutas urbanas y '
+      + 'administrativo, y eso no se puede separar todavía porque el campo de área está incompleto en Empleados.';
+  },
+
+  async _imprimirTablero() {
+    const { actual, anterior, filas } = this._filasTablero();
+    // "Elaboró" lo pone el sistema con la sesión, no un campo en blanco:
+    // el documento pide la firma de quien lo elabora y así no queda al azar
+    // de quién lo escriba a mano después de imprimirlo.
+    let elaboro = '';
+    try { elaboro = await DB.getMyDisplayName(); } catch { elaboro = ''; }
+    const num = (v, unidad) => {
+      if (v === null || v === undefined) return '';
+      const t = Number(v).toFixed(1).replace('.', ',');
+      return unidad === 'días' ? `${t} días` : `${t}%`;
+    };
+    const variacionTexto = (f) => {
+      if (f.variacion === null) return '';
+      if (Math.abs(f.variacion) < 0.05) return 'sin cambio';
+      const signo = f.variacion > 0 ? '+' : '−';
+      return `${signo}${Math.abs(f.variacion).toFixed(1).replace('.', ',')}`
+        + (f.unidad === 'días' ? '' : ' p.p.');
+    };
+
+    const cuerpo = `
+      <h1>Tablero mensual de Gestión Humana</h1>
+      <p class="sub">Gerencia General · COMBUSES S.A.</p>
+      <table class="campos">
+        <tr><td>Mes de corte</td><td>${prEscapeHtml(prEtiquetaMesLarga(actual))}</td></tr>
+        <tr><td>Comparado con</td><td>${prEscapeHtml(prEtiquetaMesLarga(anterior))}</td></tr>
+        <tr><td>Ámbito</td><td>Consolidado</td></tr>
+        <tr><td>Elaboró</td><td>${prEscapeHtml(elaboro)}</td></tr>
+        <tr><td>Fecha</td><td>${new Date().toLocaleDateString('es-CO')}</td></tr>
+      </table>
+      <table class="tablero">
+        <thead><tr><th>Indicador</th><th>Meta</th><th>Anterior</th><th>Actual</th><th>Variación</th></tr></thead>
+        <tbody>
+          ${filas.map((f) => `<tr>
+            <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
+            <td>${prEscapeHtml(f.meta)}</td>
+            <td class="n">${num(f.vAnterior, f.unidad)}</td>
+            <td class="n">${num(f.vActual, f.unidad)}</td>
+            <td class="n">${prEscapeHtml(variacionTexto(f))}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      <p class="pie">Las celdas vacías corresponden a indicadores que el ERP todavía no mide; se diligencian
+        a mano con datos verificados y no representan resultados reales.</p>`;
+
+    paginaImprimible({
+      titulo: `Tablero GH ${actual}`,
+      archivo: `tablero-gh-${actual}`,
+      estilos: `
+        body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11pt}
+        h1{font-size:15pt;margin:0 0 2px}
+        .sub{margin:0 0 14px;color:#555;font-size:10pt}
+        table{border-collapse:collapse;width:100%}
+        .campos{margin-bottom:14px;width:auto}
+        .campos td{padding:2px 14px 2px 0;font-size:10pt}
+        .campos td:first-child{color:#555}
+        .tablero th,.tablero td{border:1px solid #bbb;padding:5px 7px;font-size:10pt;text-align:left}
+        .tablero th{background:#1f3864;color:#fff}
+        .tablero td.n{text-align:right;white-space:nowrap}
+        .pie{margin-top:12px;font-size:9pt;color:#555}
+      `,
+      cuerpoHtml: cuerpo,
+    });
   },
 
   // Indicador 4: seguimiento a contratos de 3 meses. Lo calcula la base
@@ -680,6 +904,10 @@ Router.register('personal-rotacion', {
       tbody.innerHTML = '';
       return;
     }
+
+    // Igual que el ausentismo: el tablero de Gerencia los relee de aquí.
+    this._evalMeses = filas;
+    this._renderTableroGerencia();
 
     if (!filas.length) {
       msg.textContent = 'Todavía no hay contratos con fecha interna de evaluación. '
