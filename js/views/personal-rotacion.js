@@ -58,6 +58,33 @@ function prClasificaMotivo(motivo) {
   return 'sin_clasificar';
 }
 
+// La fecha de hoy en Colombia, como 'YYYY-MM-DD'.
+//
+// `new Date().toISOString()` da la fecha en UTC, y Colombia va cinco horas
+// atrás: entre las 7 de la noche y la medianoche devuelve el día siguiente.
+// En un indicador por meses eso se nota poco, pero el último día del mes
+// movía el mes entero. Ver también gh-ausentismo/index.ts, donde el mismo
+// error metía los turnos de mañana como ausencias.
+function prHoyEnColombia() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+  } catch (e) {
+    // Si el navegador no trae esa zona, restar cinco horas da lo mismo:
+    // Colombia no cambia de hora en todo el año.
+    return new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+}
+
+// '2026-11-28' -> '28 de noviembre'. Se parte el texto en vez de construir
+// un Date para no toparse otra vez con el desfase de zona horaria.
+function prFechaLarga(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return '';
+  const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  return `${Number(m[3])} de ${meses[Number(m[2]) - 1] || ''}`;
+}
+
 function prEscapeHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -569,7 +596,15 @@ const PersonalRotacion = {
     const dec = (v, n) => (v === null || v === undefined
       ? '—'
       : Number(v).toFixed(n).replace('.', ','));
-    const mesActual = new Date().toISOString().slice(0, 7);
+    // El mes en curso se decide en hora de Colombia. Con toISOString() --
+    // que es UTC -- el último día del mes, pasadas las 7 de la noche, el mes
+    // que sigue abierto perdía su marca de "en curso" y su porcentaje
+    // parcial se leía como cerrado.
+    const mesActual = prHoyEnColombia().slice(0, 7);
+    // Hasta dónde alcanza la medición: el último día completo. Decirlo es
+    // parte del dato, no una nota al pie -- un mes medido hasta el día 28
+    // no es comparable con uno cerrado.
+    const corte = res.hasta ? prFechaLarga(res.hasta) : null;
 
     tbody.innerHTML = filas.map((f) => {
       const enCurso = f.key === mesActual;
@@ -579,7 +614,9 @@ const PersonalRotacion = {
         : `<span class="tag ${ok ? 'activo' : 'pendiente'}">${dec(f.pct, 2)}%</span>`;
       return `
       <tr>
-        <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}${enCurso ? ' <span class="muted">(en curso)</span>' : ''}</td>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}${enCurso
+          ? ` <span class="muted">(en curso, hasta el ${prEscapeHtml(corte || '—')})</span>`
+          : ''}</td>
         <td>${dec(f.horasProgramadas, 1)}</td>
         <td>${f.personas}</td>
         <td>${dec(f.horasAusencia, 1)}</td>
@@ -603,6 +640,8 @@ const PersonalRotacion = {
     document.getElementById('pr-aus-nota').textContent =
       `${res.definicion || ''} Este número NO distingue incapacidad, permiso ni falta injustificada: `
       + 'solo dice que había turno y no hubo marcación. La parte con soporte médico se mide aparte, en el indicador 2b de abajo. '
+      + 'El mes en curso se mide hasta el último día COMPLETO: los turnos de hoy todavía no se pueden juzgar, '
+      + 'porque a media mañana nadie del turno de la tarde ha marcado. '
       + 'El registro de asistencia arrancó en mayo de 2026: los primeros meses miden la puesta en marcha del sistema, no el ausentismo real.';
   },
 
@@ -667,7 +706,7 @@ const PersonalRotacion = {
       m.porTipo[f.tipo_evento] = (m.porTipo[f.tipo_evento] || 0) + (Number(f.dias) || 0);
     });
 
-    const mesActual = new Date().toISOString().slice(0, 7);
+    const mesActual = prHoyEnColombia().slice(0, 7);
     const dec = (v, n) => (v === null || v === undefined ? '—' : Number(v).toFixed(n).replace('.', ','));
 
     const renglones = this._meses12.map((k) => {

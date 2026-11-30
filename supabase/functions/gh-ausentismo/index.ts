@@ -105,10 +105,35 @@ function mesDe(fecha: string): string {
   return fecha.slice(0, 7);
 }
 
+// La fecha de hoy EN COLOMBIA, no en UTC. Ver `ultimoDiaCompleto`.
+function hoyEnColombia(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota" })
+    .format(new Date());
+}
+
+// Hasta dónde se puede medir: el último día COMPLETO, en hora de Colombia.
+//
+// Dos errores distintos se corrigen aquí, y los dos inflaban el mes en curso:
+//
+// 1. `toISOString()` devuelve la fecha en UTC. Colombia va cinco horas
+//    atrás, así que entre las 7 de la noche y la medianoche el corte se
+//    adelantaba un día y entraban los turnos de MAÑANA, que por definición
+//    no tienen marcación todavía. El 29/11/2026 eso metió 96 turnos sin
+//    marcar y noviembre apareció en 5,28% cuando iba en 2,07%. La meta es
+//    3%: el mes se le entregaba a Gerencia como incumplido sin serlo.
+//
+// 2. Aun con la fecha correcta, los turnos de HOY tampoco se pueden juzgar:
+//    a media mañana nadie del turno de la tarde ha marcado. Por eso el
+//    corte es AYER, y no hoy -- el indicador deja de moverse solo durante
+//    el día.
+function ultimoDiaCompleto(): string {
+  const [a, m, d] = hoyEnColombia().split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
 function primerDiaDeHaceNMeses(n: number): string {
-  const hoy = new Date();
-  return new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - (n - 1), 1))
-    .toISOString().slice(0, 10);
+  const [a, m] = hoyEnColombia().split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1 - (n - 1), 1)).toISOString().slice(0, 10);
 }
 
 Deno.serve(async (req) => {
@@ -151,15 +176,15 @@ Deno.serve(async (req) => {
   // Los turnos se programan por adelantado: `programacion_turnos` tiene
   // fechas futuras. Contarlas como ausencia haría que el mes en curso
   // apareciera con un ausentismo altísimo que es puro turno por ocurrir.
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hasta = ultimoDiaCompleto();
 
   let turnos: Record<string, unknown>[];
   let marcaciones: Record<string, unknown>[];
   let colaboradores: Record<string, unknown>[];
   try {
     [turnos, marcaciones, colaboradores] = await Promise.all([
-      traerTodo(admin, "programacion_turnos", "dni,fecha,hora_entrada,hora_salida", desde, hoy),
-      traerTodo(admin, "asistencias", "colaborador_id,fecha", desde, hoy),
+      traerTodo(admin, "programacion_turnos", "dni,fecha,hora_entrada,hora_salida", desde, hasta),
+      traerTodo(admin, "asistencias", "colaborador_id,fecha", desde, hasta),
       (async () => {
         const { data, error } = await admin.from("colaboradores").select("id,dni");
         if (error) throw new Error("colaboradores: " + error.message);
@@ -246,7 +271,7 @@ Deno.serve(async (req) => {
   return json({
     ok: true,
     desde,
-    hasta: hoy,
+    hasta,
     activos: activos ?? null,
     // La advertencia viaja en la respuesta, no solo en la pantalla: quien
     // lea esto por su cuenta tiene que toparse con ella igual.
