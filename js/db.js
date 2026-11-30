@@ -1538,6 +1538,24 @@ const DB = {
     if (error) throw error;
   },
 
+  // ---- Organigrama ------------------------------------------------------
+  // Ver sql/organigrama_2026-11-29.sql. Devuelve la estructura con el conteo
+  // de personas ya calculado contra employees: la pantalla no cuenta nada.
+
+  async getOrganigrama() {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_organigrama_listar');
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getOrganigramaSinUbicar() {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_organigrama_sin_ubicar');
+    if (error) throw error;
+    return data || [];
+  },
+
   // ---- Actividades ------------------------------------------------------------
   // Ver sql/actividades_2026-09-22.sql. Una actividad agrupa muchos
   // registros individuales de "a quién se le dio esto" (firma + foto del

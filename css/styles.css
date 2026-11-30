@@ -2030,3 +2030,154 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
   .aviso-contratos { margin: 0.75rem 0.9rem 0; }
   .aviso-contratos-acciones { margin-left: 0; width: 100%; }
 }
+
+/* ============================================================================
+   ORGANIGRAMA
+   Árbol vertical con rieles en vez del clásico cuadro horizontal: la
+   estructura tiene cinco niveles de profundidad (Gerencia -> Operaciones ->
+   Líder de Servicios -> Jefe de Ruta -> Conductores) y un cuadro horizontal
+   con esa profundidad no cabe en una pantalla de celular ni en una hoja.
+   El árbol vertical crece hacia abajo, que es la dirección en la que sí hay
+   espacio.
+
+   Los colores de nivel son los de las convenciones del organigrama aprobado
+   (V2, 29/10/2026), no una paleta inventada acá. El color nunca es el único
+   canal: cada caja lleva también el nombre del nivel escrito.
+   ========================================================================= */
+
+.org-toolbar {
+  display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+  margin: 0 0 1rem;
+}
+.org-toolbar-sep { margin-left: auto; }
+
+.org-switch {
+  display: inline-flex; background: var(--slate-100); padding: 3px;
+  border-radius: 999px; gap: 2px;
+}
+.org-switch-btn {
+  border: none; background: transparent; color: var(--slate-600);
+  font: inherit; font-size: 0.82rem; font-weight: 600;
+  padding: 0.4rem 0.9rem; border-radius: 999px; cursor: pointer;
+}
+.org-switch-btn:hover { color: var(--slate-900); }
+.org-switch-btn.is-on {
+  background: var(--white); color: var(--slate-900); box-shadow: var(--shadow-sm);
+}
+
+.org-lienzo { padding: 1.25rem 1.25rem 1rem; overflow-x: auto; }
+
+.org-arbol {
+  --org-riel: var(--slate-300);
+  --org-sangria: 1.6rem;
+  --org-ancla: 1.3rem;   /* dónde entra la línea horizontal a la caja */
+  min-width: 320px;
+}
+
+.org-rama { list-style: none; margin: 0; padding: 0; }
+.org-hijos { list-style: none; margin: 0 0 0 1rem; padding-left: var(--org-sangria); }
+.org-nodo { position: relative; }
+
+/* Tramo vertical del riel: baja todo el alto del nodo, salvo en el último
+   hermano, donde para en el punto de entrada para no dejar un rabo suelto. */
+.org-hijos > .org-nodo::before {
+  content: ''; position: absolute; left: calc(var(--org-sangria) * -1);
+  top: 0; width: 1.5px; height: 100%; background: var(--org-riel);
+}
+.org-hijos > .org-nodo:last-child::before { height: var(--org-ancla); }
+
+/* Tramo horizontal, de la caja al riel. */
+.org-hijos > .org-nodo > .org-caja::before {
+  content: ''; position: absolute; left: calc(var(--org-sangria) * -1);
+  top: var(--org-ancla); width: var(--org-sangria); height: 1.5px;
+  background: var(--org-riel);
+}
+
+.org-caja {
+  position: relative;
+  display: flex; align-items: flex-start; gap: 0.75rem;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  border-left: 3px solid var(--org-acento, var(--slate-300));
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.45rem;
+  box-shadow: var(--shadow-sm);
+}
+.org-caja[data-nivel="junta"]        { --org-acento: #2b2f7e; background: #f4f5fc; }
+.org-caja[data-nivel="direccion"]    { --org-acento: #f28c28; background: #fef7ef; }
+.org-caja[data-nivel="coordinacion"] { --org-acento: #4fb05c; }
+.org-caja[data-nivel="liderazgo"]    { --org-acento: #6c70b8; }
+.org-caja[data-nivel="operativo"]    { --org-acento: #a5a9d6; }
+.org-caja[data-nivel="asesor"] {
+  --org-acento: var(--slate-300);
+  border-style: dashed; border-left-style: dashed; box-shadow: none;
+  background: var(--slate-50);
+}
+.org-caja.org-vacia { border-color: var(--slate-200); border-style: dashed; box-shadow: none; }
+.org-caja.org-vacia .org-nombre { color: var(--slate-500); }
+
+.org-caja-cuerpo { flex: 1; min-width: 0; }
+.org-nombre { font-weight: 700; color: var(--slate-900); font-size: 0.93rem; line-height: 1.3; }
+.org-sub {
+  display: flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; align-items: baseline;
+  margin-top: 0.22rem; font-size: 0.76rem; color: var(--slate-500);
+}
+.org-nivel {
+  text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700;
+  font-size: 0.66rem; color: var(--org-acento, var(--slate-500));
+}
+.org-cargos {
+  margin-top: 0.4rem; font-size: 0.78rem; color: var(--slate-600);
+  display: flex; flex-wrap: wrap; gap: 0.3rem;
+}
+.org-cargo-chip {
+  background: var(--slate-50); border: 1px solid var(--slate-200);
+  border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.73rem;
+  color: var(--slate-600);
+}
+.org-nota {
+  margin-top: 0.4rem; font-size: 0.76rem; color: #8a6d1f;
+  background: #fdf6e3; border-radius: var(--radius-sm);
+  padding: 0.3rem 0.5rem; border: 1px solid #f0e2bb;
+}
+
+.org-conteo {
+  flex: none; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; min-width: 3rem; padding: 0.15rem 0.4rem;
+  border-radius: var(--radius-sm); background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+}
+.org-conteo b { font-size: 1.05rem; color: var(--slate-900); font-variant-numeric: tabular-nums; }
+.org-conteo span { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--slate-500); }
+.org-conteo.org-conteo-cero { background: transparent; border-style: dashed; }
+.org-conteo.org-conteo-cero b { color: var(--slate-400); }
+
+.org-leyenda { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.org-leyenda li { display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: var(--slate-600); }
+.org-leyenda i {
+  width: 14px; height: 14px; border-radius: 4px; flex: none;
+  background: var(--org-acento); border: 1px solid rgba(15, 23, 42, 0.12);
+}
+.org-leyenda li[data-nivel="asesor"] i { background: var(--white); border-style: dashed; border-color: var(--slate-400); }
+
+@media (max-width: 640px) {
+  .org-arbol { --org-sangria: 1rem; }
+  .org-hijos { margin-left: 0.35rem; }
+  .org-lienzo { padding: 0.9rem 0.75rem; }
+  .org-toolbar-sep { margin-left: 0; }
+  .org-conteo { min-width: 2.4rem; }
+}
+
+/* "Lo evalúa" solo sale donde el evaluador NO es el jefe directo: es una
+   excepción, y se marca como tal para que no se lea como un dato más. */
+.org-excepcion {
+  background: #fdf6e3; border: 1px solid #f0e2bb; color: #8a6d1f;
+  border-radius: 999px; padding: 0.05rem 0.5rem;
+}
+
+/* .filtro-inline le da min-width 9.5rem a cualquier input, pensando en
+   selects y fechas. A una casilla eso la separa 9 rem de su propio texto. */
+.org-toolbar .filtro-inline input[type="checkbox"] {
+  width: auto; min-width: 0; padding: 0; margin: 0;
+}

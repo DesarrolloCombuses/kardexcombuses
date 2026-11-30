@@ -34,6 +34,7 @@ const SECCIONES_PERMISOS = [
     { key: 'personal-conductores', label: 'Conductores por ruta' },
     { key: 'personal-perfil', label: 'Perfil sociodemográfico' },
     { key: 'personal-rotacion', label: 'Rotación de personal' },
+    { key: 'organigrama', label: 'Organigrama' },
     { key: 'permisos-vacaciones', label: 'Permisos y vacaciones' },
     { key: 'incapacidades', label: 'Incapacidades (el diagnostico solo lo ve Gestion Humana)' },
     { key: 'informes-disciplinarios', label: 'Informes disciplinarios' },

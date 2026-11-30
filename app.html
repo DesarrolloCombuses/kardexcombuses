@@ -140,6 +140,10 @@
               <svg viewBox="0 0 20 20" fill="none"><path d="M4 7h11M15 7l-3-3M15 7l-3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 14H5M5 14l3-3M5 14l3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               Rotación de personal
             </a>
+            <a href="#/organigrama" data-nav="organigrama">
+              <svg viewBox="0 0 20 20" fill="none"><rect x="7.5" y="2.5" width="5" height="3.4" rx="0.8" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="14.1" width="5" height="3.4" rx="0.8" stroke="currentColor" stroke-width="1.5"/><rect x="12.5" y="14.1" width="5" height="3.4" rx="0.8" stroke="currentColor" stroke-width="1.5"/><path d="M10 5.9v3.1M5 14.1v-2.2h10v2.2M10 9v2.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Organigrama
+            </a>
             <a href="#/permisos-vacaciones" data-nav="permisos-vacaciones">
               <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4" width="14" height="12.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 7.5h14" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 4V2.5M13.5 4V2.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M6.5 11.5l1.8 1.8L11.5 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               Permisos y vacaciones
@@ -1476,6 +1480,73 @@
         </section>
 
         <!-- ================= ROTACION DE PERSONAL (ingresos/egresos) ================= -->
+        <!-- ================= ORGANIGRAMA ================= -->
+        <section data-view="organigrama" class="view">
+          <p class="view-intro">Organigrama V2 (29/10/2026) con la planta de hoy: cada caja dice cuánta gente hay dentro, contada contra Empleados. No es una imagen — se actualiza sola cuando entra o sale alguien.</p>
+
+          <div class="cards" id="org-kpis">
+            <div class="card">
+              <span class="card-icon" data-tone="green">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="7" cy="7" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M1.5 17c0-3.3 2.4-5.2 5.5-5.2s5.5 1.9 5.5 5.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="14.5" cy="6" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M13 11.2c2.8-.5 5 1.2 5 4.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+              </span>
+              <div><div class="card-value" id="org-kpi-planta">—</div><div class="card-label">Personas en planta</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="blue">
+                <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="14" height="14" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 10l2.3 2.3L14 7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <div><div class="card-value" id="org-kpi-ocupadas">—</div><div class="card-label">Cajas con gente</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="amber">
+                <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="3" width="14" height="14" rx="2" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2.4"/></svg>
+              </span>
+              <div><div class="card-value" id="org-kpi-vacias">—</div><div class="card-label">Cajas sin nadie</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="red">
+                <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.2l7 12.3H3L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.2v3.1M10 13.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </span>
+              <div><div class="card-value" id="org-kpi-sin-ubicar">—</div><div class="card-label">Personas sin caja</div></div>
+            </div>
+          </div>
+
+          <div class="org-toolbar">
+            <div class="org-switch" role="tablist" aria-label="Cómo ver el organigrama">
+              <button type="button" class="org-switch-btn is-on" id="org-ver-autoridad" role="tab" aria-selected="true">Línea de autoridad</button>
+              <button type="button" class="org-switch-btn" id="org-ver-evaluador" role="tab" aria-selected="false">Quién evalúa a quién</button>
+            </div>
+            <label class="filtro-inline org-toolbar-sep">
+              <input type="checkbox" id="org-solo-ocupadas" /> Ocultar cajas sin nadie
+            </label>
+            <button type="button" class="btn-secondary" id="org-imprimir">Imprimir</button>
+          </div>
+
+          <p class="form-msg" id="org-msg">Cargando organigrama…</p>
+
+          <div class="panel-card org-lienzo">
+            <div id="org-arbol" class="org-arbol"></div>
+            <p class="empty-note" id="org-nota-vista"></p>
+          </div>
+
+          <div class="stat-grid" style="margin-top:1.25rem">
+            <div class="panel-card chart-card">
+              <div class="section-heading"><h2>Convenciones</h2></div>
+              <ul class="org-leyenda" id="org-leyenda"></ul>
+            </div>
+            <div class="panel-card chart-card">
+              <div class="section-heading"><h2>Personas sin caja en el organigrama</h2></div>
+              <p class="empty-note">Cargos activos que no corresponden a ninguna caja. No es un error del cuadro: es lo que hay que revisar, casi siempre un cargo mal escrito o uno nuevo al que todavía no se le asignó lugar.</p>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Cargo</th><th>Personas</th></tr></thead>
+                  <tbody id="org-sin-ubicar-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section data-view="personal-rotacion" class="view">
           <p class="view-intro">Ingresos y egresos por mes, con el detalle de quiénes fueron. Los ingresos vienen de la fecha de ingreso del perfil sociodemográfico (puede faltar si ese perfil no se ha llenado); los egresos, de la fecha de salida de Empleados.</p>
           <p class="muted hidden" id="pr-nota-sin-fecha"></p>
@@ -3810,6 +3881,7 @@
   <script src="js/views/personal-alertas.js"></script>
   <script src="js/views/personal-conductores.js"></script>
   <script src="js/views/personal-perfil.js"></script>
+  <script src="js/views/organigrama.js"></script>
   <script src="js/views/personal-rotacion.js"></script>
   <script src="js/views/siniestros-transito.js"></script>
   <script src="js/views/parque-automotor.js"></script>

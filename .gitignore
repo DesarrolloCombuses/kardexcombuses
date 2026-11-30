@@ -54,3 +54,11 @@ sql/import_*.sql
 # el RIT, membretes con el logo y procesos firmados de personas con nombre
 # propio. Este repositorio es publico: la carpeta entera se queda local.
 /procesos disciplinarios/
+
+# Carpeta donde Gerencia deja los insumos de los indicadores: trae el
+# ORGANIGRAMA y los formatos de evaluacion, pero tambien el ACTA DE
+# COMPROMISO escaneada, que es una hoja con 20 cedulas, nombres y firmas
+# manuscritas. Este repositorio es publico: la carpeta entera se queda local.
+# Lo que SI se versiona es lo que se construyo con esos documentos:
+# sql/organigrama_*.sql y sql/planes_mejora_*.sql.
+/indicadores gerencia/

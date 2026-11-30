@@ -1141,7 +1141,15 @@ Router.register('personal-rotacion', {
       <p class="pie">Las celdas vacías corresponden a indicadores que el ERP todavía no mide; se diligencian
         a mano con datos verificados y no representan resultados reales.</p>`;
 
-    paginaImprimible({
+    // paginaImprimible() DEVUELVE el html, no abre nada: hay que escribirlo
+    // en una ventana. Sin esto el botón armaba la hoja y la botaba.
+    const ventana = window.open('', '_blank');
+    if (!ventana) {
+      alert('El navegador bloqueó la ventana de impresión. Permite las ventanas emergentes de este sitio.');
+      return;
+    }
+    ventana.document.open();
+    ventana.document.write(paginaImprimible({
       titulo: `Tablero GH ${actual}`,
       archivo: `tablero-gh-${actual}`,
       estilos: `
@@ -1158,7 +1166,8 @@ Router.register('personal-rotacion', {
         .pie{margin-top:12px;font-size:9pt;color:#555}
       `,
       cuerpoHtml: cuerpo,
-    });
+    }));
+    ventana.document.close();
   },
 
   // Indicador 4: seguimiento a contratos de 3 meses. Lo calcula la base
