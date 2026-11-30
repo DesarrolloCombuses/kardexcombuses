@@ -2396,3 +2396,51 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
    detalle de siniestros, que no tiene otra senal de que se abre. */
 #ev-lista summary::-webkit-details-marker { display: none; }
 #ev-lista summary::marker { content: ''; }
+
+/* =====================  FICHA DE CADA INDICADOR  =========================
+   Quien abre el tablero no tiene al lado el documento de indicadores: veía
+   diez filas con un número y una meta, sin saber qué medía ninguna. Cada
+   panel lleva ahora su ficha, con la misma forma en los diez, para poder
+   compararlos de un vistazo en vez de leer diez párrafos distintos.
+   ========================================================================= */
+
+.ind-ficha {
+  display: flex; flex-wrap: wrap; gap: 0.85rem 1.75rem;
+  margin: 0 0 1rem; padding: 0.85rem 1rem;
+  background: var(--slate-50);
+  border: 1px solid var(--slate-200);
+  border-left: 3px solid var(--slate-300);
+  border-radius: var(--radius-sm);
+}
+/* Los textos reparten el ancho; la meta ocupa lo justo y abre la fila. */
+.ind-ficha > div { flex: 1 1 15rem; min-width: 0; }
+.ind-ficha > .ind-ficha-meta { flex: 0 0 auto; }
+.ind-ficha-meta strong {
+  display: block; font-size: 1.05rem; color: var(--slate-900);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.ind-ficha-rot {
+  display: block; margin-bottom: 0.2rem;
+  font-size: 0.63rem; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--slate-500);
+}
+.ind-ficha p { margin: 0; font-size: 0.84rem; line-height: 1.45; color: var(--slate-700); }
+.ind-ficha strong { color: var(--slate-900); }
+
+/* Un indicador sin fuente no es un indicador en cero: es uno que todavía no
+   se puede calcular, y la ficha dice exactamente qué falta para poder. */
+/* Con `.ind-ficha > div` de por medio hace falta el mismo peso de selector:
+   un flex-basis suelto pierde contra el del atajo `flex` de arriba y el
+   aviso se queda en una columna estrecha, alargando la tarjeta. */
+.ind-ficha > .ind-ficha-falta {
+  flex: 1 1 100%;
+  background: #fdf6e3; border: 1px solid #f0e2bb;
+  border-radius: var(--radius-sm); padding: 0.55rem 0.7rem;
+}
+.ind-ficha-falta .ind-ficha-rot, .ind-ficha-falta p { color: #8a6d1f; }
+.ind-ficha-falta strong { color: #6b5416; }
+
+@media (max-width: 640px) {
+  .ind-ficha { gap: 0.75rem; padding: 0.7rem 0.75rem; }
+  .ind-ficha > div { flex-basis: 100%; }
+}

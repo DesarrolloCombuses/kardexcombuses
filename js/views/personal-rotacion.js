@@ -219,6 +219,108 @@ function prRenderTablaPersonas(elId, personas, tipo) {
   `).join('');
 }
 
+// Qué mide cada indicador, en palabras.
+//
+// El documento "Indicadores Mensuales GH CB" trae las fórmulas, pero quien
+// abre el tablero no tiene el documento al lado: veía diez filas con un
+// número y una meta, sin manera de saber qué significaba ninguno ni por qué
+// dos de ellos estaban vacíos. Esto vive acá, al lado de la definición del
+// tablero, para que no se pueda cambiar una meta sin ver su explicación.
+//
+// El HTML de estos textos es literal del código fuente, no dato de nadie,
+// así que se inserta sin escapar para poder marcar en negrita lo que
+// importa. Si alguna vez un texto de estos viniera de la base de datos,
+// tendría que pasar por prEscapeHtml.
+const PR_FICHAS = {
+  1: {
+    mide: 'Qué parte de la planta se fue durante el mes.',
+    formula: 'Egresos del mes <strong>÷</strong> planta promedio del mes, donde la planta '
+      + 'promedio es (personal al inicio + personal al cierre) ÷ 2.',
+    origen: 'Lo calcula el ERP con la fecha de ingreso del perfil sociodemográfico y la fecha '
+      + 'de salida del empleado. La tabla de abajo trae también las series de los indicadores 9 y 10.',
+  },
+  2: {
+    mide: 'Qué parte del tiempo programado no se trabajó.',
+    formula: 'Turnos programados sin marcación <strong>÷</strong> turnos programados del mes.',
+    origen: 'Turnos y asistencia del sistema de enturnamiento, así que solo cubre al personal '
+      + '<strong>con turno programado</strong>. <strong>No distingue</strong> incapacidad, permiso '
+      + 'ni falta injustificada: solo dice que había turno y no hubo marcación. El registro arrancó '
+      + 'en mayo de 2026, así que los primeros meses miden la puesta en marcha del sistema. Este es '
+      + 'el número que sube al tablero.',
+  },
+  '2b': {
+    nombre: 'Ausentismo por incapacidad médica',
+    meta: 'Sin meta propia',
+    mide: 'Cuánto del ausentismo tiene soporte médico detrás.',
+    formula: 'Días de incapacidad <strong>÷</strong> (planta promedio × días del mes).',
+    origen: 'Las incapacidades registradas en el ERP. Cubre a toda la planta, no solo al personal '
+      + 'con turno programado, así que <strong>no se suma con el indicador 2</strong>: es otra '
+      + 'lectura del mismo mes, no otra parte de él.',
+  },
+  3: {
+    mide: 'Si cada jefe evaluó a su gente dentro del mes.',
+    formula: 'Evaluaciones completadas en plazo <strong>÷</strong> evaluaciones que vencían en el '
+      + 'mes. Todo empleado activo debe una al mes y el plazo es el último día del mes.',
+    origen: 'Las evaluaciones registradas en <strong>Evaluaciones de desempeño</strong>. Quién '
+      + 'evalúa a quién sale del organigrama, no se digita. Las que hoy no tienen a quién '
+      + 'pedírselas se cuentan en columna aparte: no es lo mismo que un jefe no evalúe a que no '
+      + 'haya jefe que evalúe.',
+  },
+  4: {
+    mide: 'Si la evaluación de período de prueba se hizo a tiempo para poder decidir la renovación.',
+    formula: 'Evaluados en plazo <strong>÷</strong> contratos cuya fecha interna de evaluación '
+      + 'caía en el mes.',
+    origen: 'Los contratos con fecha interna de evaluación. Al contrato que no la tiene no se le '
+      + 'exige y no entra en el denominador. Evaluar después de esa fecha cuenta como '
+      + 'incumplimiento, porque pasado el límite del preaviso la evaluación ya no sirve para decidir.',
+  },
+  5: {
+    mide: 'Si las acciones comprometidas se cerraron a tiempo y con soporte.',
+    formula: 'Acciones que vencían en el mes, cerradas en plazo <strong>y con evidencia</strong>, '
+      + '<strong>÷</strong> acciones que vencían en el mes.',
+    origen: '<strong>Planes de mejora</strong>. Cerrar tarde y cerrar sin evidencia cuentan los dos '
+      + 'como incumplimiento, pero salen en columnas distintas porque son problemas distintos: uno '
+      + 'de tiempo y otro de soporte. Las reprogramadas se cuentan debajo del mes, para que un '
+      + '100% conseguido corriendo plazos no se lea igual que uno limpio.',
+  },
+  6: {
+    mide: 'Cuánto se demora llenar una vacante desde que se aprueba.',
+    formula: 'Promedio de días entre la fecha de aprobación de la requisición y la fecha en que '
+      + 'se cubrió.',
+    origen: 'Las vacantes registradas en <strong>Aspirantes</strong>. Solo conoce las que alguien '
+      + 'registró: un mes sin vacantes registradas no tiene medición, y ahí vale el número que '
+      + 'Gestión Humana reporte a mano.',
+  },
+  7: {
+    mide: 'Cuánto del plan de formación del año se está ejecutando.',
+    formula: 'Capacitaciones ejecutadas <strong>÷</strong> capacitaciones programadas para el período.',
+    falta: 'Falta cargar la <strong>programación de capacitaciones del año</strong>. Sin el plan no '
+      + 'hay denominador: "ejecutadas sobre programadas" no se puede calcular si nadie dijo cuántas '
+      + 'se programaron. Mientras tanto el valor se registra a mano.',
+  },
+  8: {
+    mide: 'Cómo evoluciona la accidentalidad de un mes a otro.',
+    formula: 'Accidentes de trabajo del mes, comparados contra el mes anterior.',
+    falta: 'Hay <strong>17 registros</strong> marcados como accidente de trabajo en Incapacidades, '
+      + 'pero falta que SST confirme si son todos los accidentes del período o solo los que '
+      + 'generaron incapacidad. Si fueran solo esos, el indicador saldría bajo por omisión y no por '
+      + 'buen desempeño, que es peor que no medirlo. Mientras tanto el valor se registra a mano.',
+  },
+  9: {
+    mide: 'De los que entraron en un mes, cuántos seguían a los 90 días.',
+    formula: 'Ingresos del mes que cumplieron 90 días activos <strong>÷</strong> ingresos del mes.',
+    origen: 'ERP, en la misma tabla del <strong>indicador 1</strong>, más arriba. Una cohorte queda '
+      + '"sin cerrar" mientras alguno de sus ingresos no haya cumplido los 90 días, y hasta entonces '
+      + 'no se publica: una retención alta porque a la gente no le ha dado tiempo de irse no es retención.',
+  },
+  10: {
+    mide: 'De los que entraron en un mes, cuántos se fueron antes de los 90 días.',
+    formula: 'Es el complemento de la retención: el 9 y el 10 <strong>suman 100%</strong>.',
+    origen: 'ERP, en la misma tabla del <strong>indicador 1</strong>, más arriba. Igual que el 9, '
+      + 'solo se publica cuando la cohorte está cerrada.',
+  },
+};
+
 // Dos pantallas, un solo motor.
 //
 // Hasta v1.178.0 el tablero mensual de Gerencia vivía en medio de Rotación
@@ -680,6 +782,7 @@ const PersonalRotacion = {
 
   // ---- Pantalla 2: Tablero de Gerencia --------------------------------
   _renderTablero() {
+    this._renderFichas();
     this._renderIndicadores();
     // Sin await: tardan mas que el resto (consultan otras fuentes) y no
     // tienen por que retrasar el pintado de lo que ya esta en memoria.
@@ -738,6 +841,35 @@ const PersonalRotacion = {
     { n: 9, nombre: 'Retención de personal nuevo', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: 'retencion' },
     { n: 10, nombre: 'Rotación temprana del personal contratado', meta: '≤ 10%', unidad: '%', mejor: 'menor', fuente: 'temprana' },
   ],
+
+  // La ficha de cada indicador: qué mide, cómo se calcula y de dónde sale.
+  // Se pinta desde PR_FICHAS en vez de escribirse en el HTML para que el
+  // nombre y la meta salgan de TABLERO -- la misma lista que alimenta las
+  // filas de arriba. Así no puede pasar que el tablero diga una meta y la
+  // explicación de abajo diga otra.
+  _renderFichas() {
+    document.querySelectorAll('[data-ind-ficha]').forEach((caja) => {
+      const clave = caja.dataset.indFicha;
+      const f = PR_FICHAS[clave];
+      if (!f) return;
+      const ind = this.TABLERO.find((i) => String(i.n) === clave);
+      const meta = f.meta || (ind && ind.meta) || '—';
+      const celda = (rotulo, texto, clase) => (texto
+        ? `<div${clase ? ` class="${clase}"` : ''}>
+             <span class="ind-ficha-rot">${rotulo}</span><p>${texto}</p>
+           </div>`
+        : '');
+
+      caja.innerHTML = `
+        <div class="ind-ficha-meta">
+          <span class="ind-ficha-rot">Meta</span><strong>${prEscapeHtml(meta)}</strong>
+        </div>
+        ${celda('Qué mide', prEscapeHtml(f.mide))}
+        ${celda('Cómo se calcula', f.formula)}
+        ${celda('De dónde sale el número', f.origen)}
+        ${celda('Todavía no se mide', f.falta, 'ind-ficha-falta')}`;
+    });
+  },
 
   // Valor de un indicador en un mes, o null si no se puede calcular.
   _valorTablero(fuente, key) {

@@ -1661,13 +1661,7 @@
 
         <!-- ================= TABLERO DE GERENCIA ================= -->
         <section data-view="tablero-gerencia" class="view">
-          <p class="view-intro">Los diez indicadores mensuales de Gestión Humana, en el orden del documento que se le entrega a Gerencia General. Arriba el tablero del mes; abajo, un panel por indicador con el detalle de dónde sale cada número. Estaba dentro de Rotación de personal hasta v1.179.0: se separó porque son dos lecturas distintas, una para Gerencia y otra para el día a día de Gestión Humana.</p>
-          <!-- Tablero mensual para Gerencia General. Las columnas y las metas
-               son las del documento "Indicadores Mensuales GH CB": Indicador,
-               Meta, Anterior, Actual y Variación, los 10 en el mismo orden.
-               Lo que no se puede calcular se deja VACÍO a propósito; el propio
-               documento dice que las celdas vacías se diligencian con datos
-               verificados y no representan resultados reales. -->
+          <p class="view-intro">Los diez indicadores mensuales de Gestión Humana, en el orden del documento que se le entrega a Gerencia General. Arriba el tablero del mes; abajo, una ficha por indicador — del 1 al 10 — que dice qué mide, cómo se calcula y de dónde sale el número, con su serie mensual cuando el ERP la mide.</p>
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
               <h2>Tablero mensual para Gerencia General</h2>
@@ -1704,10 +1698,11 @@
 
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
-              <h2>Indicadores de Gestión Humana</h2>
-              <span class="muted" style="margin-left:auto">Fórmulas del documento de indicadores mensuales</span>
+              <h2>1. Rotación de personal</h2>
+              <span class="muted" style="margin-left:auto">La misma tabla trae las series de los indicadores 9 y 10</span>
             </div>
             <p class="form-msg error hidden" id="pr-ind-cobertura"></p>
+            <div class="ind-ficha" data-ind-ficha="1"></div>
             <div class="table-wrap">
               <table>
                 <thead>
@@ -1731,10 +1726,11 @@
 
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
-              <h2>2. Ausentismo operativo</h2>
+              <h2>2. Ausentismo laboral</h2>
               <span class="muted" style="margin-left:auto">Turnos programados vs. asistencia registrada</span>
             </div>
             <p class="form-msg error hidden" id="pr-aus-cobertura"></p>
+            <div class="ind-ficha" data-ind-ficha="2"></div>
             <p class="form-msg" id="pr-aus-msg">Consultando turnos y asistencia…</p>
             <div class="table-wrap">
               <table>
@@ -1758,6 +1754,7 @@
               <h2>2b. Ausentismo por incapacidad médica</h2>
               <span class="muted" style="margin-left:auto">Días de incapacidad sobre días disponibles</span>
             </div>
+            <div class="ind-ficha" data-ind-ficha="2b"></div>
             <p class="form-msg" id="pr-inc-msg">Consultando incapacidades…</p>
             <div class="table-wrap">
               <table>
@@ -1779,33 +1776,10 @@
 
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
-              <h2>4. Seguimiento a contratos de 3 meses</h2>
-              <span class="muted" style="margin-left:auto">Evaluados en plazo sobre los que debían evaluarse</span>
-            </div>
-            <p class="form-msg" id="pr-eval-msg">Consultando contratos…</p>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mes</th>
-                    <th>Debían evaluarse</th>
-                    <th>En plazo</th>
-                    <th>Tarde</th>
-                    <th>Sin evaluar<br><span class="muted">vencidos / con plazo</span></th>
-                    <th>4. Cumplimiento<br><span class="muted">meta 100%</span></th>
-                  </tr>
-                </thead>
-                <tbody id="pr-eval-tbody"></tbody>
-              </table>
-            </div>
-            <p class="empty-note" id="pr-eval-nota"></p>
-          </div>
-
-          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
-            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
               <h2>3. Cumplimiento de evaluaciones de desempeño</h2>
               <span class="muted" style="margin-left:auto">Una por empleado y por mes, con plazo a fin de mes</span>
             </div>
+            <div class="ind-ficha" data-ind-ficha="3"></div>
             <p class="form-msg" id="pr-ev-msg">Consultando evaluaciones…</p>
             <div class="table-wrap">
               <table>
@@ -1828,9 +1802,35 @@
 
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
+              <h2>4. Seguimiento a contratos de 3 meses</h2>
+              <span class="muted" style="margin-left:auto">Evaluados en plazo sobre los que debían evaluarse</span>
+            </div>
+            <div class="ind-ficha" data-ind-ficha="4"></div>
+            <p class="form-msg" id="pr-eval-msg">Consultando contratos…</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th>Debían evaluarse</th>
+                    <th>En plazo</th>
+                    <th>Tarde</th>
+                    <th>Sin evaluar<br><span class="muted">vencidos / con plazo</span></th>
+                    <th>4. Cumplimiento<br><span class="muted">meta 100%</span></th>
+                  </tr>
+                </thead>
+                <tbody id="pr-eval-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="pr-eval-nota"></p>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
               <h2>5. Cumplimiento de planes de mejora</h2>
               <span class="muted" style="margin-left:auto">Acciones cerradas en plazo y con evidencia</span>
             </div>
+            <div class="ind-ficha" data-ind-ficha="5"></div>
             <p class="form-msg" id="pr-plan-msg">Consultando planes de mejora…</p>
             <div class="table-wrap">
               <table>
@@ -1857,6 +1857,7 @@
               <h2>6. Tiempo de cobertura de vacantes</h2>
               <span class="muted" style="margin-left:auto">Días entre la aprobación de la requisición y el ingreso efectivo</span>
             </div>
+            <div class="ind-ficha" data-ind-ficha="6"></div>
             <p class="form-msg" id="pr-vac-msg">Consultando vacantes…</p>
             <div class="table-wrap">
               <table>
@@ -1874,6 +1875,26 @@
             </div>
             <p class="empty-note" id="pr-vac-abiertas"></p>
             <p class="empty-note" id="pr-vac-nota"></p>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading"><h2>7. Cumplimiento de capacitación</h2></div>
+            <div class="ind-ficha" data-ind-ficha="7"></div>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading"><h2>8. Accidentalidad laboral</h2></div>
+            <div class="ind-ficha" data-ind-ficha="8"></div>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading"><h2>9. Retención de personal nuevo</h2></div>
+            <div class="ind-ficha" data-ind-ficha="9"></div>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading"><h2>10. Rotación temprana del personal contratado</h2></div>
+            <div class="ind-ficha" data-ind-ficha="10"></div>
           </div>
         </section>
         <section data-view="personal-rotacion" class="view">
