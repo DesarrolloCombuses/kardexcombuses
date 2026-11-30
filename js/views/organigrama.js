@@ -8,17 +8,31 @@
 // Casi siempre coinciden. Donde no, verlo en dos árboles distintos es la
 // única forma de que la diferencia salte a la vista en vez de quedar
 // escondida en una celda.
+//
+// Y dos FORMAS de dibujar lo mismo:
+//   * CUADRO: el organigrama de verdad, de arriba abajo, con las líneas que
+//     bajan y se abren. Es el que se reconoce y el que se proyecta.
+//   * LISTA: el árbol con sangría. Más feo, pero es el único que sobrevive
+//     a un teléfono y a una rama de 6 niveles.
+// El cuadro es ancho por naturaleza — 13 cajas de hoja al final de todo —
+// así que trae zoom, arrastre y ramas que se pliegan. Sin eso, "bonito" se
+// convierte en "no se ve nada".
 
 const ORG_NIVELES = [
-  { key: 'junta', label: 'Junta Directiva' },
-  { key: 'direccion', label: 'Gerencia y dirección' },
-  { key: 'coordinacion', label: 'Coordinaciones y contaduría' },
-  { key: 'liderazgo', label: 'Líderes, jefes y analistas' },
-  { key: 'operativo', label: 'Auxiliares y personal operativo' },
-  { key: 'asesor', label: 'Asesores (línea punteada)' },
+  { key: 'junta', label: 'Junta Directiva', corto: 'Junta' },
+  { key: 'direccion', label: 'Gerencia y dirección', corto: 'Dirección' },
+  { key: 'coordinacion', label: 'Coordinaciones y contaduría', corto: 'Coordinación' },
+  { key: 'liderazgo', label: 'Líderes, jefes y analistas', corto: 'Liderazgo' },
+  { key: 'operativo', label: 'Auxiliares y personal operativo', corto: 'Operativo' },
+  { key: 'asesor', label: 'Asesores (línea punteada)', corto: 'Asesor' },
 ];
 
 const ORG_NIVEL_LABEL = ORG_NIVELES.reduce((m, n) => { m[n.key] = n.label; return m; }, {});
+const ORG_NIVEL_CORTO = ORG_NIVELES.reduce((m, n) => { m[n.key] = n.corto; return m; }, {});
+
+// Saltos de zoom. Son los que se usan a mano con los botones; "Ajustar"
+// calcula el suyo y puede caer entre dos.
+const ORG_ZOOMS = [0.4, 0.5, 0.6, 0.75, 0.9, 1, 1.25, 1.5];
 
 function orgEscapeHtml(v) {
   return String(v === null || v === undefined ? '' : v)
@@ -30,23 +44,116 @@ function orgPersonas(n) {
   return `${n} ${n === 1 ? 'persona' : 'personas'}`;
 }
 
+// Hoja de estilos del cuadro SOLO para la ventana de impresión. Es una copia
+// deliberada de lo que hay en css/styles.css: la hoja impresa no puede
+// depender de las variables de tema de la app (--slate-300 y compañía) porque
+// se abre en una ventana en blanco, sin el CSS del sitio. Si cambian los
+// colores de nivel, cambian en los dos lados.
+const ORG_CSS_IMPRESION = `
+  .org-print { margin: 10px 0 0; }
+  .org-print ul { list-style: none; margin: 0; padding: 0; }
+  .org-print .org-ct { display: flex; justify-content: center; width: max-content; min-width: 100%; margin: 0 auto; }
+  .org-print .org-ct ul { display: flex; justify-content: center; position: relative; padding-top: 20px; }
+  .org-print .org-ct li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 20px 4px 0; }
+  .org-print .org-ct > li { padding-top: 0; }
+  .org-print .org-ct > li::before, .org-print .org-ct > li::after { display: none; }
+  .org-print .org-ct li::before, .org-print .org-ct li::after {
+    content: ''; position: absolute; top: 0; height: 20px; width: 50%;
+    border-top: 1.2px solid #94a3b8;
+  }
+  .org-print .org-ct li::before { right: 50%; }
+  .org-print .org-ct li::after { left: 50%; border-left: 1.2px solid #94a3b8; }
+  .org-print .org-ct li:only-child::before, .org-print .org-ct li:only-child::after { display: none; }
+  .org-print .org-ct li:only-child { padding-top: 0; }
+  .org-print .org-ct li:first-child::before, .org-print .org-ct li:last-child::after { border: 0 none; }
+  .org-print .org-ct li:last-child::before { border-right: 1.2px solid #94a3b8; }
+  .org-print .org-ct ul::before {
+    content: ''; position: absolute; top: 0; left: 50%;
+    border-left: 1.2px solid #94a3b8; width: 0; height: 20px;
+  }
+  .org-print .org-ct-caja {
+    position: relative; width: 150px; min-height: 58px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 1px; padding: 6px 7px; text-align: center;
+    border: 1px solid #cbd5e1; border-top: 3px solid var(--acc, #cbd5e1);
+    border-radius: 5px; background: #fff;
+  }
+  .org-print .org-ct-caja[data-nivel="junta"] { --acc: #2b2f7e; background: #f4f5fc; }
+  .org-print .org-ct-caja[data-nivel="direccion"] { --acc: #f28c28; background: #fef7ef; }
+  .org-print .org-ct-caja[data-nivel="coordinacion"] { --acc: #4fb05c; }
+  .org-print .org-ct-caja[data-nivel="liderazgo"] { --acc: #6c70b8; }
+  .org-print .org-ct-caja[data-nivel="operativo"] { --acc: #a5a9d6; }
+  .org-print .org-ct-caja[data-nivel="asesor"] { --acc: #cbd5e1; border-style: dashed; border-top-style: solid; background: #f8fafc; }
+  .org-print .org-ct-caja.org-vacia { border-color: #cbd5e1; border-style: dashed; border-top-style: solid; }
+  .org-print .org-ct-nivel { font-size: 6.2pt; letter-spacing: .05em; text-transform: uppercase; font-weight: 700; color: var(--acc, #64748b); }
+  .org-print .org-ct-nombre { font-size: 8pt; font-weight: 700; line-height: 1.15; color: #0f172a; }
+  .org-print .org-ct-num { font-size: 7pt; color: #475569; }
+  .org-print .org-ct-num b { font-size: 10pt; color: #0f172a; }
+  .org-print .org-ct-aviso, .org-print .org-ct-oculto { font-size: 6.4pt; color: #64748b; }
+  .org-print .org-ct-eval { font-size: 6.4pt; color: #8a6d1f; background: #fdf6e3; border: 1px solid #f0e2bb; border-radius: 99px; padding: 0 4px; }
+  .org-print .org-ct-nota { position: absolute; top: 3px; right: 4px; font-size: 7pt; font-weight: 700; color: #8a6d1f; }
+  .org-print .org-ct-pliegue { display: none; }
+  .org-print .org-asesores { margin-top: 14px; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+  .org-print .org-asesores h3 { font-size: 8pt; margin: 0 0 6px; color: #475569; text-transform: uppercase; letter-spacing: .05em; }
+  .org-print .org-asesores-fila { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+`;
+
 Router.register('organigrama', {
   title: 'Organigrama',
 
   async onEnter() {
-    if (!this._bound) {
-      document.getElementById('org-ver-autoridad')
-        .addEventListener('click', () => this._cambiarModo('autoridad'));
-      document.getElementById('org-ver-evaluador')
-        .addEventListener('click', () => this._cambiarModo('evaluador'));
-      document.getElementById('org-solo-ocupadas')
-        .addEventListener('change', () => this._render());
-      document.getElementById('org-imprimir')
-        .addEventListener('click', () => this._imprimir());
-      this._modo = 'autoridad';
-      this._bound = true;
-    }
+    if (!this._bound) this._enlazar();
     await this._load();
+  },
+
+  _enlazar() {
+    document.getElementById('org-ver-autoridad')
+      .addEventListener('click', () => this._cambiarModo('autoridad'));
+    document.getElementById('org-ver-evaluador')
+      .addEventListener('click', () => this._cambiarModo('evaluador'));
+    document.getElementById('org-forma-cuadro')
+      .addEventListener('click', () => this._cambiarForma('cuadro'));
+    document.getElementById('org-forma-lista')
+      .addEventListener('click', () => this._cambiarForma('lista'));
+    document.getElementById('org-solo-ocupadas')
+      .addEventListener('change', () => this._render());
+    document.getElementById('org-imprimir')
+      .addEventListener('click', () => this._imprimir());
+    document.getElementById('org-zoom-mas')
+      .addEventListener('click', () => this._zoomPaso(1));
+    document.getElementById('org-zoom-menos')
+      .addEventListener('click', () => this._zoomPaso(-1));
+    document.getElementById('org-zoom-ajustar')
+      .addEventListener('click', () => this._ajustar());
+    document.getElementById('org-desplegar')
+      .addEventListener('click', () => this._alternarPliegue());
+
+    // Plegar y desplegar ramas. Va delegado porque el árbol se vuelve a
+    // pintar entero en cada cambio: enganchar botón por botón los dejaría
+    // huérfanos al siguiente render.
+    document.getElementById('org-arbol').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pliega]');
+      if (!btn) return;
+      const cod = btn.dataset.pliega;
+      if (this._plegados.has(cod)) this._plegados.delete(cod);
+      else this._plegados.add(cod);
+      this._render();
+    });
+
+    this._arrastrar();
+
+    this._modo = 'autoridad';
+    this._plegados = new Set();
+    this._zoom = 1;
+    // En un teléfono el cuadro no cabe de ninguna manera; la lista sí. La
+    // elección se recuerda, pero el primer arranque la decide el ancho.
+    let guardada = null;
+    try { guardada = localStorage.getItem('org_forma'); } catch (e) { guardada = null; }
+    this._forma = (guardada === 'cuadro' || guardada === 'lista')
+      ? guardada
+      : (window.innerWidth < 760 ? 'lista' : 'cuadro');
+    this._pintarSwitches();
+    this._bound = true;
   },
 
   async _load() {
@@ -72,6 +179,9 @@ Router.register('organigrama', {
       return;
     }
     msg.className = 'form-msg hidden';
+    // El pliegue inicial se decide una sola vez, con el árbol ya cargado, y
+    // antes del primer dibujo: hacerlo después obligaría a pintar dos veces.
+    if (!this._pliegueInicial) { this._pliegueInicial = true; this._plegarAreas(); }
     this._pintarLeyenda();
     this._render();
   },
@@ -79,13 +189,35 @@ Router.register('organigrama', {
   _cambiarModo(modo) {
     if (this._modo === modo) return;
     this._modo = modo;
-    const aut = document.getElementById('org-ver-autoridad');
-    const ev = document.getElementById('org-ver-evaluador');
-    aut.classList.toggle('is-on', modo === 'autoridad');
-    ev.classList.toggle('is-on', modo === 'evaluador');
-    aut.setAttribute('aria-selected', String(modo === 'autoridad'));
-    ev.setAttribute('aria-selected', String(modo === 'evaluador'));
+    this._pintarSwitches();
     this._render();
+  },
+
+  _cambiarForma(forma) {
+    if (this._forma === forma) return;
+    this._forma = forma;
+    try { localStorage.setItem('org_forma', forma); } catch (e) { /* ventana privada */ }
+    this._encuadrado = false;
+    this._pintarSwitches();
+    this._render();
+  },
+
+  _pintarSwitches() {
+    const par = (idA, idB, cond) => {
+      const a = document.getElementById(idA);
+      const b = document.getElementById(idB);
+      a.classList.toggle('is-on', cond);
+      b.classList.toggle('is-on', !cond);
+      a.setAttribute('aria-selected', String(cond));
+      b.setAttribute('aria-selected', String(!cond));
+    };
+    par('org-ver-autoridad', 'org-ver-evaluador', this._modo === 'autoridad');
+    par('org-forma-cuadro', 'org-forma-lista', this._forma === 'cuadro');
+    // El zoom y el pliegue no tienen nada que hacer en la lista: ahí el
+    // navegador ya hace scroll normal y un control que no mueve nada confunde.
+    const soloCuadro = this._forma !== 'cuadro';
+    document.getElementById('org-zoom').classList.toggle('hidden', soloCuadro);
+    document.getElementById('org-desplegar').classList.toggle('hidden', soloCuadro);
   },
 
   _pintarLeyenda() {
@@ -143,6 +275,49 @@ Router.register('organigrama', {
     return raices.map(ramificar).filter(Boolean);
   },
 
+  // Una rama se oculta solo si NI ELLA ni ninguno de sus descendientes tiene
+  // gente: esconder un jefe ocupado porque su caja está en cero dejaría a
+  // sus equipos colgando de la nada.
+  _tienePersonas(rama) {
+    return (Number(rama.nodo.personas) || 0) > 0
+      || rama.hijos.some((h) => this._tienePersonas(h));
+  },
+
+  // Cuántas cajas y cuánta gente quedan escondidas al plegar una rama. Sin
+  // este número, plegar sería esconder sin avisar.
+  _resumenRama(rama) {
+    let cajas = 0;
+    let personas = 0;
+    const ir = (r) => r.hijos.forEach((h) => {
+      cajas += 1;
+      personas += Number(h.nodo.personas) || 0;
+      ir(h);
+    });
+    ir(rama);
+    return { cajas, personas };
+  },
+
+  // Los asesores externos cuelgan de la Gerencia con línea punteada, pero no
+  // son parte de la cadena de mando: meterlos en el cuadro los dibuja como
+  // tres hojas más y ensancha todo el organigrama por gente que ni siquiera
+  // es de la empresa. Van en una tira aparte, abajo, que es como están en el
+  // cuadro original.
+  _separarAsesores(ramas) {
+    const asesores = [];
+    const limpiar = (rama) => ({
+      nodo: rama.nodo,
+      hijos: rama.hijos.filter((h) => {
+        if (h.nodo.nivel === 'asesor') { asesores.push(h.nodo); return false; }
+        return true;
+      }).map(limpiar),
+    });
+    const raices = ramas.filter((r) => {
+      if (r.nodo.nivel === 'asesor') { asesores.push(r.nodo); return false; }
+      return true;
+    }).map(limpiar);
+    return { ramas: raices, asesores };
+  },
+
   _render() {
     if (!this._nodos) return;
     const soloOcupadas = document.getElementById('org-solo-ocupadas').checked;
@@ -158,26 +333,16 @@ Router.register('organigrama', {
     document.getElementById('org-kpi-vacias').textContent = conPatron.length - ocupadas;
     document.getElementById('org-kpi-sin-ubicar').textContent = sinUbicarTotal;
 
-    // Una rama se oculta solo si NI ELLA ni ninguno de sus descendientes
-    // tiene gente: esconder un jefe ocupado porque su caja está en cero
-    // dejaría a sus equipos colgando de la nada.
-    const tienePersonas = (rama) => (Number(rama.nodo.personas) || 0) > 0
-      || rama.hijos.some(tienePersonas);
+    const ramas = this._arbol();
+    const esCuadro = this._forma === 'cuadro';
+    const cont = document.getElementById('org-arbol');
+    document.getElementById('org-viewport')
+      .classList.toggle('org-viewport-cuadro', esCuadro);
 
-    const pintarRama = (rama, nombrePadre) => {
-      if (soloOcupadas && !tienePersonas(rama)) return '';
-      const hijos = rama.hijos
-        .map((h) => pintarRama(h, rama.nodo.nombre)).filter(Boolean).join('');
-      return `<li class="org-nodo">
-        ${this._caja(rama.nodo, nombrePadre)}
-        ${hijos ? `<ul class="org-hijos">${hijos}</ul>` : ''}
-      </li>`;
-    };
-
-    const html = this._arbol().map((r) => pintarRama(r, null)).filter(Boolean).join('');
-    document.getElementById('org-arbol').innerHTML =
-      html ? `<ul class="org-rama">${html}</ul>`
-           : '<p class="empty-note">No hay cajas que mostrar con este filtro.</p>';
+    const html = esCuadro
+      ? this._htmlCuadro(ramas, soloOcupadas)
+      : this._htmlLista(ramas, soloOcupadas);
+    cont.innerHTML = html || '<p class="empty-note">No hay cajas que mostrar con este filtro.</p>';
 
     document.getElementById('org-nota-vista').textContent = this._modo === 'evaluador'
       ? 'Árbol armado con la matriz de responsables de evaluación: cada caja cuelga de quien la evalúa. '
@@ -194,6 +359,158 @@ Router.register('organigrama', {
           <td>${Number(f.personas) || 0}</td>
         </tr>`).join('')
       : '<tr><td colspan="2" class="muted">Todos los cargos activos tienen caja.</td></tr>';
+
+    this._pintarBotonPliegue();
+    this._aplicarZoom();
+    if (!esCuadro) return;
+    // Abierto de par en par, el cuadro mide 2.600 px: no cabe en ninguna
+    // pantalla y "ajustarlo" lo deja en un 45% donde no se lee un nombre. Si
+    // se abre al 100% sin más, lo primero que ve el usuario es un trozo del
+    // medio, sin Operaciones, que es la rama más grande. Así que arranca con
+    // las áreas plegadas: la empresa entera cabe, legible, con el conteo de
+    // cada área, y lo que hay dentro está a un clic. "Desplegar todo" lo
+    // abre completo de una vez.
+    if (!this._encuadrado) {
+      this._encuadrado = true;
+      this._ajustar();
+    }
+  },
+
+  // Las áreas son lo que cuelga a profundidad 2: Junta (0) → Gerencia (1) →
+  // Operaciones, Administrativa, Gestión Humana, Contabilidad (2).
+  _plegarAreas() {
+    this._plegados = new Set();
+    const ir = (rama, prof) => {
+      if (prof >= 2 && rama.hijos.length) { this._plegados.add(rama.nodo.codigo); return; }
+      rama.hijos.forEach((h) => ir(h, prof + 1));
+    };
+    this._separarAsesores(this._arbol()).ramas.forEach((r) => ir(r, 0));
+  },
+
+  _pintarBotonPliegue() {
+    const btn = document.getElementById('org-desplegar');
+    const abierto = this._plegados.size === 0;
+    btn.textContent = abierto ? 'Plegar áreas' : 'Desplegar todo';
+    btn.setAttribute('title', abierto
+      ? 'Volver al mapa general, con cada área plegada y su conteo'
+      : 'Abrir todas las ramas del organigrama');
+  },
+
+  _alternarPliegue() {
+    if (this._plegados.size) this._plegados = new Set();
+    else this._plegarAreas();
+    this._render();
+    this._ajustar();
+  },
+
+  // ---------------------------------------------------------------- cuadro
+
+  _htmlCuadro(ramas, soloOcupadas) {
+    return this._htmlCuadroDe(ramas, soloOcupadas,
+      (rama) => this._plegados.has(rama.nodo.codigo));
+  },
+
+  // El mismo cuadro, pero quien decide qué rama va plegada se pasa por fuera.
+  // En pantalla lo decide el usuario con los botones; al imprimir lo decide
+  // la profundidad, para poder sacar una hoja de mapa general y luego una
+  // hoja por área.
+  //
+  // `nombrePadreRaiz` importa cuando se dibuja un pedazo del árbol y no el
+  // árbol entero: la caja de arriba de esa hoja SÍ tiene jefe, solo que no
+  // está dibujado. Sin ese dato, "Lo evalúa" saldría en todas las áreas —
+  // que es justo lo contrario de lo que esa marca significa.
+  _htmlCuadroDe(ramas, soloOcupadas, plegarSi, nombrePadreRaiz) {
+    const separado = this._separarAsesores(ramas);
+    const asesores = soloOcupadas ? [] : separado.asesores;
+
+    const pintar = (rama, nombrePadre, prof) => {
+      if (soloOcupadas && !this._tienePersonas(rama)) return '';
+      const plegado = rama.hijos.length > 0 && plegarSi(rama, prof);
+      const hijos = plegado ? '' : rama.hijos
+        .map((h) => pintar(h, rama.nodo.nombre, prof + 1)).filter(Boolean).join('');
+      const caja = this._cajaCuadro(rama.nodo, nombrePadre, rama.hijos.length,
+        plegado, plegado ? this._resumenRama(rama) : null);
+      return `<li>${caja}${hijos ? `<ul>${hijos}</ul>` : ''}</li>`;
+    };
+
+    const arbol = separado.ramas
+      .map((r) => pintar(r, nombrePadreRaiz || null, 0)).filter(Boolean).join('');
+    if (!arbol && !asesores.length) return '';
+
+    const tira = asesores.length ? `
+      <div class="org-asesores">
+        <h3>Línea punteada con la Gerencia</h3>
+        <div class="org-asesores-fila">
+          ${asesores.map((n) => this._cajaCuadro(n, null, 0, false, null)).join('')}
+        </div>
+      </div>` : '';
+
+    return `<div class="org-cuadro">${arbol ? `<ul class="org-ct">${arbol}</ul>` : ''}${tira}</div>`;
+  },
+
+  _cajaCuadro(n, nombrePadre, numHijos, plegado, resumen) {
+    const personas = Number(n.personas) || 0;
+    const esAsesor = n.nivel === 'asesor';
+    const vacia = personas === 0 && !esAsesor && n.nivel !== 'junta';
+
+    // "Lo evalúa" solo donde aporta algo: en el árbol por evaluador el padre
+    // YA es el evaluador, y en el de autoridad casi siempre coincide.
+    const evaluador = (this._modo !== 'evaluador' && n.evaluador_nombre && !esAsesor
+      && n.evaluador_nombre !== nombrePadre)
+      ? `<span class="org-ct-eval" title="La matriz de evaluación dice que a este cargo lo evalúa ${orgEscapeHtml(n.evaluador_nombre)}, que no es su jefe directo.">Lo evalúa ${orgEscapeHtml(n.evaluador_nombre)}</span>`
+      : '';
+
+    // La marca de nota significa "ojo, aquí hay algo que no cuadra". En los
+    // asesores la nota solo dice que son externos, cosa que la caja ya grita
+    // con su borde punteado y su "— externo": marcarlos a todos convertiría
+    // la señal en adorno y escondería el único caso que importa.
+    const nota = (n.nota && !esAsesor)
+      ? `<span class="org-ct-nota" title="${orgEscapeHtml(n.nota)}">!</span>` : '';
+
+    const pliegue = numHijos
+      ? `<button type="button" class="org-ct-pliegue" data-pliega="${orgEscapeHtml(n.codigo)}"
+          aria-expanded="${plegado ? 'false' : 'true'}"
+          title="${plegado ? 'Mostrar lo que cuelga de aquí' : 'Plegar esta rama'}"
+          aria-label="${plegado ? 'Mostrar' : 'Plegar'} lo que cuelga de ${orgEscapeHtml(n.nombre)}">${plegado ? '+' : '−'}</button>`
+      : '';
+
+    const oculto = resumen
+      ? `<span class="org-ct-oculto">abajo: ${resumen.cajas} ${resumen.cajas === 1 ? 'caja' : 'cajas'} · ${orgPersonas(resumen.personas)}</span>`
+      : '';
+
+    const conteo = esAsesor
+      ? '<div class="org-ct-num org-ct-num-cero"><b>—</b> <span>externo</span></div>'
+      : `<div class="org-ct-num${personas ? '' : ' org-ct-num-cero'}"><b>${personas}</b> <span>${personas === 1 ? 'persona' : 'personas'}</span></div>`;
+
+    const cargos = (n.cargos || []).length
+      ? ` title="${orgEscapeHtml(n.cargos.join(' · '))}"` : '';
+
+    return `<div class="org-ct-caja${vacia ? ' org-vacia' : ''}${plegado ? ' org-plegada' : ''}" data-nivel="${orgEscapeHtml(n.nivel)}">
+      ${nota}
+      <span class="org-ct-nivel">${orgEscapeHtml(ORG_NIVEL_CORTO[n.nivel] || n.nivel)}</span>
+      <div class="org-ct-nombre"${cargos}>${orgEscapeHtml(n.nombre)}</div>
+      ${conteo}
+      ${vacia ? '<span class="org-ct-aviso">Sin nadie hoy</span>' : ''}
+      ${evaluador}
+      ${oculto}
+      ${pliegue}
+    </div>`;
+  },
+
+  // ----------------------------------------------------------------- lista
+
+  _htmlLista(ramas, soloOcupadas) {
+    const pintar = (rama, nombrePadre) => {
+      if (soloOcupadas && !this._tienePersonas(rama)) return '';
+      const hijos = rama.hijos
+        .map((h) => pintar(h, rama.nodo.nombre)).filter(Boolean).join('');
+      return `<li class="org-nodo">
+        ${this._caja(rama.nodo, nombrePadre)}
+        ${hijos ? `<ul class="org-hijos">${hijos}</ul>` : ''}
+      </li>`;
+    };
+    const html = ramas.map((r) => pintar(r, null)).filter(Boolean).join('');
+    return html ? `<ul class="org-rama">${html}</ul>` : '';
   },
 
   _caja(n, nombrePadre) {
@@ -206,10 +523,6 @@ Router.register('organigrama', {
           .map((c) => `<span class="org-cargo-chip">${orgEscapeHtml(c)}</span>`).join('')}</div>`
       : '';
 
-    // "Lo evalúa" solo donde aporta algo. En el árbol por evaluador el padre
-    // YA es el evaluador, y en el de autoridad casi siempre coincide: ponerlo
-    // en las 26 cajas lo convierte en ruido y esconde justo el caso raro.
-    // Así, la única caja que lo muestra es la que no coincide.
     const evaluador = (this._modo !== 'evaluador' && n.evaluador_nombre && !esAsesor
       && n.evaluador_nombre !== nombrePadre)
       ? `<span class="org-excepcion">Lo evalúa: <strong>${orgEscapeHtml(n.evaluador_nombre)}</strong></span>`
@@ -236,8 +549,126 @@ Router.register('organigrama', {
     </div>`;
   },
 
-  // La hoja impresa no es una foto de la pantalla: es una lista jerárquica
-  // con sangría, que es lo que sobrevive al blanco y negro de una impresora.
+  // ------------------------------------------------------- zoom y arrastre
+
+  _zoomPaso(dir) {
+    let i = 0;
+    ORG_ZOOMS.forEach((z, k) => {
+      if (Math.abs(z - this._zoom) < Math.abs(ORG_ZOOMS[i] - this._zoom)) i = k;
+    });
+    this._zoom = ORG_ZOOMS[Math.min(ORG_ZOOMS.length - 1, Math.max(0, i + dir))];
+    this._aplicarZoom();
+  },
+
+  _aplicarZoom() {
+    const cont = document.getElementById('org-arbol');
+    cont.style.zoom = this._forma === 'cuadro' ? String(this._zoom) : '';
+    document.getElementById('org-zoom-valor').textContent = Math.round(this._zoom * 100) + '%';
+  },
+
+  // Mide el cuadro a tamaño real sin tocar lo que se está viendo: se clona
+  // fuera de pantalla en un contenedor de ancho cero, donde el min-width:100%
+  // del cuadro se anula y queda solo su ancho natural.
+  _medirCuadro(html) {
+    const caja = document.createElement('div');
+    caja.className = 'org-arbol';
+    caja.style.cssText = 'position:absolute;left:-10000px;top:0;width:0;visibility:hidden';
+    caja.innerHTML = html;
+    document.body.appendChild(caja);
+    const ct = caja.querySelector('.org-ct');
+    const ancho = Math.max(ct ? ct.scrollWidth : 0, caja.scrollWidth, 1);
+    caja.remove();
+    return ancho;
+  },
+
+  _ajustar() {
+    if (this._forma !== 'cuadro') return;
+    const vp = document.getElementById('org-viewport');
+    const natural = this._medirCuadro(document.getElementById('org-arbol').innerHTML);
+    // Suelo del 45%: más abajo los nombres dejan de leerse y "ajustar"
+    // devolvería una mancha. Si no cabe a ese tamaño, que se arrastre.
+    const z = Math.min(1, Math.max(0.45, (vp.clientWidth - 24) / natural));
+    this._zoom = Math.round(z * 100) / 100;
+    this._aplicarZoom();
+    vp.scrollLeft = Math.max(0, (vp.scrollWidth - vp.clientWidth) / 2);
+  },
+
+  _arrastrar() {
+    const vp = document.getElementById('org-viewport');
+    let activo = false;
+    let movido = false;
+    let x0 = 0; let y0 = 0; let sx = 0; let sy = 0;
+
+    vp.addEventListener('pointerdown', (e) => {
+      if (this._forma !== 'cuadro') return;
+      // Un clic en el botón de plegar no es un arrastre.
+      if (e.target.closest('button, a, input, select, textarea')) return;
+      activo = true; movido = false;
+      x0 = e.clientX; y0 = e.clientY;
+      sx = vp.scrollLeft; sy = vp.scrollTop;
+    });
+
+    // En window y no en el viewport: si el puntero se sale del recuadro a
+    // media arrastrada, el movimiento tiene que seguir hasta que se suelte.
+    window.addEventListener('pointermove', (e) => {
+      if (!activo) return;
+      const dx = e.clientX - x0;
+      const dy = e.clientY - y0;
+      if (!movido) {
+        if (Math.abs(dx) + Math.abs(dy) < 4) return;
+        movido = true;
+        vp.classList.add('is-arrastrando');
+      }
+      vp.scrollLeft = sx - dx;
+      vp.scrollTop = sy - dy;
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (!activo) return;
+      activo = false;
+      vp.classList.remove('is-arrastrando');
+    });
+  },
+
+  // ------------------------------------------------------------- impresión
+
+  // El cuadro completo NO cabe legible en una carta: trece cajas de hoja en
+  // 10,2 pulgadas útiles obligan a encogerlo al 38%, y a ese tamaño el papel
+  // sale con manchas en vez de nombres. Así que se parte como se parte un
+  // organigrama de verdad: una hoja de mapa general con las áreas plegadas y
+  // su conteo, y detrás una hoja por área, cada una a tamaño legible.
+  _hojasImpresion(ramas, soloOcupadas) {
+    const limpias = this._separarAsesores(ramas).ramas;
+
+    // Las áreas son lo que cuelga a profundidad 2: Junta (0) → Gerencia (1)
+    // → Operaciones, Administrativa, Gestión Humana, Contabilidad (2).
+    const areas = [];
+    const juntar = (rama, prof, nombrePadre) => {
+      if (prof === 2 && rama.hijos.length) { areas.push({ rama, nombrePadre }); return; }
+      if (prof < 2) rama.hijos.forEach((h) => juntar(h, prof + 1, rama.nodo.nombre));
+    };
+    limpias.forEach((r) => juntar(r, 0, null));
+
+    // Si el árbol no tiene esa forma (modo evaluador, datos a medio cargar),
+    // una sola hoja con todo es mejor que partir por partir.
+    if (!areas.length) {
+      return [{ titulo: '', html: this._htmlCuadroDe(ramas, soloOcupadas, () => false) }];
+    }
+
+    const hojas = [{
+      titulo: 'Mapa general',
+      html: this._htmlCuadroDe(ramas, soloOcupadas, (r, prof) => prof >= 2),
+    }];
+    areas.forEach((a) => hojas.push({
+      titulo: a.rama.nodo.nombre,
+      html: this._htmlCuadroDe([a.rama], soloOcupadas, () => false, a.nombrePadre),
+    }));
+    return hojas;
+  },
+
+  // La hoja impresa lleva las dos cosas: el cuadro, que es lo que se cuelga
+  // en la pared, y detrás la lista con sangría, que es la que sobrevive al
+  // blanco y negro y permite buscar un cargo con el dedo.
   _imprimir() {
     if (!this._nodos) return;
     const ventana = window.open('', '_blank');
@@ -246,8 +677,12 @@ Router.register('organigrama', {
       return;
     }
 
+    const soloOcupadas = document.getElementById('org-solo-ocupadas').checked;
+    const ramas = this._arbol();
+
     const filas = [];
     const recorrer = (rama, prof) => {
+      if (soloOcupadas && !this._tienePersonas(rama)) return;
       const n = rama.nodo;
       const personas = Number(n.personas) || 0;
       filas.push(`<tr>
@@ -258,15 +693,37 @@ Router.register('organigrama', {
       </tr>`);
       rama.hijos.forEach((h) => recorrer(h, prof + 1));
     };
-    this._arbol().forEach((r) => recorrer(r, 0));
+    ramas.forEach((r) => recorrer(r, 0));
+
+    // El cuadro se imprime siempre, se esté viendo o no: es el documento que
+    // la gente espera cuando pulsa "Imprimir" en un organigrama. Cada hoja
+    // se encoge lo suyo — 10,2 pulgadas útiles de una carta horizontal, a
+    // 96 dpi — y casi todas caben al 100%.
+    const hojas = this._hojasImpresion(ramas, soloOcupadas)
+      .filter((h) => h.html)
+      .map((h) => Object.assign({}, h, {
+        escala: Math.min(1, Math.round((979 / this._medirCuadro(h.html)) * 100) / 100),
+      }));
+
+    const cuadros = hojas.map((h, i) => `
+      ${i ? '<div class="salto"></div>' : ''}
+      ${h.titulo ? `<h2 class="t2">${orgEscapeHtml(h.titulo)}</h2>` : ''}
+      <div class="org-print" style="zoom:${h.escala}">${h.html}</div>`).join('');
 
     const sinUbicar = (this._sinUbicar || []);
     const totalSinUbicar = sinUbicar.reduce((s, f) => s + (Number(f.personas) || 0), 0);
     const hoy = new Date().toLocaleDateString('es-CO', { dateStyle: 'long' });
 
     const cuerpo = `
+      <!-- Este @page va en el cuerpo a propósito: la plantilla fija carta
+           vertical en su propia hoja de estilos, y una regla posterior es la
+           única forma de ponerla horizontal sin tocar la plantilla. -->
+      <style>@page { size: letter landscape; margin: 0; }</style>
       <h1>Organigrama</h1>
       <p class="sub">COMBUSES S.A. · Versión 02 del 29/10/2026 · Planta al ${orgEscapeHtml(hoy)}</p>
+      ${cuadros}
+      ${cuadros ? '<div class="salto"></div>' : ''}
+      <h2 class="t2">Detalle por cargo</h2>
       <table class="org">
         <thead><tr><th>Cargo</th><th>Nivel</th><th>Personas</th><th>Lo evalúa</th></tr></thead>
         <tbody>${filas.join('')}</tbody>
@@ -282,14 +739,19 @@ Router.register('organigrama', {
       titulo: 'Organigrama Combuses',
       archivo: 'organigrama-combuses',
       estilos: `
-        body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11pt}
-        h1{font-size:15pt;margin:0 0 2px}
-        .sub{margin:0 0 14px;color:#555;font-size:10pt}
-        table{border-collapse:collapse;width:100%}
-        .org th,.org td{border:1px solid #bbb;padding:4px 7px;font-size:10pt;text-align:left}
-        .org th{background:#1f3864;color:#fff}
-        .org td.n{text-align:right;white-space:nowrap}
-        .pie{margin-top:12px;font-size:9pt;color:#555}
+        /* Carta horizontal: el cuadro crece a lo ancho, no a lo largo. */
+        .page { width: 11in; min-height: 8.5in; padding: 0.4in; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 11pt; }
+        h1 { font-size: 15pt; margin: 0 0 2px; }
+        h2.t2 { font-size: 12pt; margin: 0 0 8px; }
+        .sub { margin: 0 0 14px; color: #555; font-size: 10pt; }
+        .salto { break-before: page; page-break-before: always; height: 0; }
+        table { border-collapse: collapse; width: 100%; }
+        .org th, .org td { border: 1px solid #bbb; padding: 4px 7px; font-size: 10pt; text-align: left; }
+        .org th { background: #1f3864; color: #fff; }
+        .org td.n { text-align: right; white-space: nowrap; }
+        .pie { margin-top: 12px; font-size: 9pt; color: #555; }
+        ${ORG_CSS_IMPRESION}
       `,
       cuerpoHtml: cuerpo,
     }));

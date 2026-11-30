@@ -2065,7 +2065,48 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
   background: var(--white); color: var(--slate-900); box-shadow: var(--shadow-sm);
 }
 
-.org-lienzo { padding: 1.25rem 1.25rem 1rem; overflow-x: auto; }
+.org-zoom {
+  display: inline-flex; align-items: center; gap: 2px;
+  background: var(--slate-100); padding: 3px; border-radius: 999px;
+}
+/* .org-zoom gana por orden a la .hidden global, así que la combinación
+   necesita su propia regla para poder esconder el grupo en modo lista. */
+.org-zoom.hidden { display: none; }
+.org-zoom-btn {
+  border: none; background: transparent; color: var(--slate-600);
+  font: inherit; font-size: 0.95rem; font-weight: 700; line-height: 1;
+  min-width: 1.9rem; height: 1.9rem; border-radius: 999px; cursor: pointer;
+}
+.org-zoom-btn:hover { background: var(--white); color: var(--slate-900); }
+.org-zoom-ajustar { font-size: 0.8rem; font-weight: 600; padding: 0 0.75rem; min-width: 0; }
+.org-zoom-valor {
+  font-size: 0.78rem; font-weight: 600; color: var(--slate-600);
+  min-width: 2.7rem; text-align: center; font-variant-numeric: tabular-nums;
+}
+
+.org-lienzo { padding: 1.25rem 1.25rem 1rem; }
+
+/* El cuadro vive dentro de una ventana con su propio scroll: alto fijo para
+   que seis niveles no empujen la página entera, y arrastre con el ratón,
+   porque navegar un cuadro ancho con dos barras de scroll no lo hace nadie.
+   La cuadrícula de puntos va con background-attachment:local para que se
+   mueva junto con el contenido; quieta, el arrastre no se siente. */
+.org-viewport { overflow-x: auto; }
+.org-viewport.org-viewport-cuadro {
+  overflow: auto;
+  /* Máximo, no alto fijo: con las áreas plegadas el cuadro mide la mitad y
+     un alto fijo dejaría medio panel de cuadrícula vacía debajo. */
+  min-height: 18rem;
+  max-height: clamp(26rem, 68vh, 46rem);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius-sm);
+  background-color: var(--slate-50);
+  background-image: radial-gradient(circle, rgba(15, 23, 42, 0.1) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  background-attachment: local;
+  cursor: grab;
+}
+.org-viewport.is-arrastrando { cursor: grabbing; user-select: none; }
 
 .org-arbol {
   --org-riel: var(--slate-300);
@@ -2104,11 +2145,19 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
   margin-bottom: 0.45rem;
   box-shadow: var(--shadow-sm);
 }
-.org-caja[data-nivel="junta"]        { --org-acento: #2b2f7e; background: #f4f5fc; }
-.org-caja[data-nivel="direccion"]    { --org-acento: #f28c28; background: #fef7ef; }
-.org-caja[data-nivel="coordinacion"] { --org-acento: #4fb05c; }
-.org-caja[data-nivel="liderazgo"]    { --org-acento: #6c70b8; }
-.org-caja[data-nivel="operativo"]    { --org-acento: #a5a9d6; }
+/* El color de nivel es el mismo en las dos formas de dibujar: se declara una
+   vez para la caja de la lista y la del cuadro. Lo que cambia entre ellas es
+   solo el borde, más abajo. */
+.org-caja[data-nivel="junta"],
+.org-ct-caja[data-nivel="junta"]        { --org-acento: #2b2f7e; background: #f4f5fc; }
+.org-caja[data-nivel="direccion"],
+.org-ct-caja[data-nivel="direccion"]    { --org-acento: #f28c28; background: #fef7ef; }
+.org-caja[data-nivel="coordinacion"],
+.org-ct-caja[data-nivel="coordinacion"] { --org-acento: #4fb05c; }
+.org-caja[data-nivel="liderazgo"],
+.org-ct-caja[data-nivel="liderazgo"]    { --org-acento: #6c70b8; }
+.org-caja[data-nivel="operativo"],
+.org-ct-caja[data-nivel="operativo"]    { --org-acento: #a5a9d6; }
 .org-caja[data-nivel="asesor"] {
   --org-acento: var(--slate-300);
   border-style: dashed; border-left-style: dashed; box-shadow: none;
@@ -2161,12 +2210,165 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 }
 .org-leyenda li[data-nivel="asesor"] i { background: var(--white); border-style: dashed; border-color: var(--slate-400); }
 
+/* =========================  EL CUADRO, DE ARRIBA ABAJO  ====================
+   El organigrama que la gente reconoce. Las líneas no son una imagen ni un
+   SVG calculado: cada <li> dibuja su propio codo con dos pseudo-elementos y
+   cada <ul> dibuja la bajada desde el padre. El cuadro se arma solo a partir
+   del árbol en HTML, sin una sola coordenada en el JS, y por eso sigue
+   cuadrando cuando una rama se pliega o se filtra.
+   ========================================================================= */
+
+.org-cuadro { --org-ct-v: 2rem; --org-ct-h: 0.4rem; padding: 0.9rem 0.9rem 1.25rem; }
+
+.org-ct, .org-ct ul {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; justify-content: center;
+}
+
+/* width:max-content con min-width:100%, en vez de confiar solo en
+   justify-content: un flex centrado que se desborda deja la mitad izquierda
+   fuera del alcance del scroll. Así, cuando cabe se centra y cuando no,
+   se desplaza completo. */
+.org-ct { width: max-content; min-width: 100%; margin: 0 auto; }
+.org-ct ul { position: relative; padding-top: var(--org-ct-v); }
+.org-ct li {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center;
+  padding: var(--org-ct-v) var(--org-ct-h) 0;
+}
+
+/* La raíz no recibe línea de arriba: no cuelga de nada. */
+.org-ct > li { padding-top: 0; }
+.org-ct > li::before, .org-ct > li::after { display: none; }
+
+/* El codo de cada hijo: ::before es la mitad izquierda del travesaño,
+   ::after la mitad derecha más la bajada al centro de la caja. */
+.org-ct li::before, .org-ct li::after {
+  content: ''; position: absolute; top: 0;
+  height: var(--org-ct-v); width: 50%;
+  border-top: 1.5px solid var(--org-riel, var(--slate-300));
+}
+.org-ct li::before { right: 50%; }
+.org-ct li::after { left: 50%; border-left: 1.5px solid var(--org-riel, var(--slate-300)); }
+
+/* Hijo único: no hay travesaño que dibujar, solo la bajada del padre. */
+.org-ct li:only-child { padding-top: 0; }
+.org-ct li:only-child::before, .org-ct li:only-child::after { display: none; }
+
+/* Las puntas del travesaño no sobresalen. En el último hermano la bajada
+   pasa a dibujarla ::before por su borde derecho, que cae justo en el
+   centro de la caja. */
+.org-ct li:first-child::before, .org-ct li:last-child::after { border: 0 none; }
+.org-ct li:last-child::before { border-right: 1.5px solid var(--org-riel, var(--slate-300)); }
+
+/* La bajada desde la caja del padre hasta el travesaño de sus hijos. */
+.org-ct ul::before {
+  content: ''; position: absolute; top: 0; left: 50%;
+  border-left: 1.5px solid var(--org-riel, var(--slate-300));
+  width: 0; height: var(--org-ct-v);
+}
+
+.org-ct-caja {
+  position: relative; width: 11rem; min-height: 5.1rem;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 0.08rem; padding: 0.55rem 0.6rem 0.6rem; text-align: center;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  border-top: 3px solid var(--org-acento, var(--slate-300));
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow 0.14s ease;
+}
+.org-ct-caja:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.13); }
+.org-ct-caja[data-nivel="asesor"] {
+  --org-acento: var(--slate-300);
+  border-style: dashed; border-top-style: solid;
+  box-shadow: none; background: var(--slate-50);
+}
+.org-ct-caja.org-vacia {
+  border-color: var(--slate-200); border-style: dashed; border-top-style: solid;
+  box-shadow: none; background: var(--slate-50);
+}
+.org-ct-caja.org-vacia .org-ct-nombre { color: var(--slate-500); }
+
+.org-ct-nivel {
+  font-size: 0.6rem; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--org-acento, var(--slate-500));
+}
+.org-ct-nombre {
+  font-size: 0.82rem; font-weight: 700; line-height: 1.2;
+  color: var(--slate-900); text-wrap: balance;
+}
+.org-ct-num {
+  margin-top: 0.15rem; font-size: 0.62rem; color: var(--slate-500);
+  text-transform: uppercase; letter-spacing: 0.03em;
+}
+.org-ct-num b {
+  font-size: 1.05rem; color: var(--slate-900);
+  font-variant-numeric: tabular-nums; letter-spacing: 0;
+}
+.org-ct-num-cero b { color: var(--slate-400); }
+.org-ct-aviso { font-size: 0.65rem; color: var(--slate-500); }
+.org-ct-oculto {
+  margin-top: 0.2rem; font-size: 0.63rem; color: var(--slate-600);
+  background: var(--slate-100); border-radius: 999px; padding: 0.05rem 0.45rem;
+}
+.org-ct-eval {
+  margin-top: 0.22rem; font-size: 0.62rem; line-height: 1.25;
+  color: #8a6d1f; background: #fdf6e3; border: 1px solid #f0e2bb;
+  border-radius: 8px; padding: 0.1rem 0.35rem;
+}
+/* La nota de una caja es una contradicción entre documentos, no un dato de
+   planta: va como marca en la esquina y el texto queda en el tooltip. */
+.org-ct-nota {
+  position: absolute; top: -0.45rem; right: -0.45rem;
+  width: 1.15rem; height: 1.15rem; border-radius: 999px;
+  background: #fdf6e3; border: 1px solid #e3cf8f; color: #8a6d1f;
+  font-size: 0.68rem; font-weight: 800; line-height: 1.05rem;
+  text-align: center; cursor: help;
+}
+
+/* El botón de plegar se sienta sobre la bajada, que es justo de donde
+   cuelga lo que esconde. */
+.org-ct-pliegue {
+  position: absolute; bottom: -0.62rem; left: 50%; transform: translateX(-50%);
+  width: 1.25rem; height: 1.25rem; border-radius: 999px; padding: 0;
+  border: 1px solid var(--slate-300); background: var(--white);
+  color: var(--slate-600); font: inherit; font-size: 0.8rem; font-weight: 800;
+  line-height: 1; display: flex; align-items: center; justify-content: center;
+  cursor: pointer; z-index: 2;
+}
+.org-ct-pliegue:hover { border-color: var(--slate-500); color: var(--slate-900); }
+.org-ct-caja.org-plegada .org-ct-pliegue {
+  background: var(--slate-800, #1e293b); border-color: var(--slate-800, #1e293b);
+  color: var(--white);
+}
+
+/* Los asesores externos cuelgan de la Gerencia con línea punteada, pero no
+   mandan sobre nadie: dentro del cuadro serían tres hojas más que ensanchan
+   todo por gente que ni siquiera es de la empresa. */
+.org-asesores {
+  margin-top: 1.75rem; padding-top: 1rem;
+  border-top: 1px dashed var(--slate-300);
+}
+.org-asesores h3 {
+  margin: 0 0 0.7rem; font-size: 0.7rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--slate-500); text-align: center;
+}
+.org-asesores-fila {
+  display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center;
+}
+
 @media (max-width: 640px) {
   .org-arbol { --org-sangria: 1rem; }
   .org-hijos { margin-left: 0.35rem; }
   .org-lienzo { padding: 0.9rem 0.75rem; }
   .org-toolbar-sep { margin-left: 0; }
   .org-conteo { min-width: 2.4rem; }
+  .org-viewport.org-viewport-cuadro { height: 62vh; }
+  .org-cuadro { --org-ct-v: 1.5rem; padding: 0.6rem 0.5rem 1rem; }
 }
 
 /* "Lo evalúa" solo sale donde el evaluador NO es el jefe directo: es una

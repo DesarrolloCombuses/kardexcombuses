@@ -1610,16 +1610,29 @@
               <button type="button" class="org-switch-btn is-on" id="org-ver-autoridad" role="tab" aria-selected="true">Línea de autoridad</button>
               <button type="button" class="org-switch-btn" id="org-ver-evaluador" role="tab" aria-selected="false">Quién evalúa a quién</button>
             </div>
+            <div class="org-switch" role="tablist" aria-label="Forma del organigrama">
+              <button type="button" class="org-switch-btn is-on" id="org-forma-cuadro" role="tab" aria-selected="true">Cuadro</button>
+              <button type="button" class="org-switch-btn" id="org-forma-lista" role="tab" aria-selected="false">Lista</button>
+            </div>
             <label class="filtro-inline org-toolbar-sep">
               <input type="checkbox" id="org-solo-ocupadas" /> Ocultar cajas sin nadie
             </label>
+            <div class="org-zoom" id="org-zoom">
+              <button type="button" class="org-zoom-btn" id="org-zoom-menos" title="Alejar" aria-label="Alejar">−</button>
+              <span class="org-zoom-valor" id="org-zoom-valor">100%</span>
+              <button type="button" class="org-zoom-btn" id="org-zoom-mas" title="Acercar" aria-label="Acercar">+</button>
+              <button type="button" class="org-zoom-btn org-zoom-ajustar" id="org-zoom-ajustar">Ajustar</button>
+            </div>
+            <button type="button" class="btn-secondary" id="org-desplegar">Desplegar todo</button>
             <button type="button" class="btn-secondary" id="org-imprimir">Imprimir</button>
           </div>
 
           <p class="form-msg" id="org-msg">Cargando organigrama…</p>
 
           <div class="panel-card org-lienzo">
-            <div id="org-arbol" class="org-arbol"></div>
+            <div class="org-viewport" id="org-viewport">
+              <div id="org-arbol" class="org-arbol"></div>
+            </div>
             <p class="empty-note" id="org-nota-vista"></p>
           </div>
 
