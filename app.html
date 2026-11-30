@@ -144,6 +144,10 @@
               <svg viewBox="0 0 20 20" fill="none"><rect x="7.5" y="2.5" width="5" height="3.4" rx="0.8" stroke="currentColor" stroke-width="1.5"/><rect x="2.5" y="14.1" width="5" height="3.4" rx="0.8" stroke="currentColor" stroke-width="1.5"/><rect x="12.5" y="14.1" width="5" height="3.4" rx="0.8" stroke="currentColor" stroke-width="1.5"/><path d="M10 5.9v3.1M5 14.1v-2.2h10v2.2M10 9v2.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
               Organigrama
             </a>
+            <a href="#/evaluaciones" data-nav="evaluaciones">
+              <svg viewBox="0 0 20 20" fill="none"><rect x="3.8" y="2.6" width="12.4" height="14.8" rx="1.8" stroke="currentColor" stroke-width="1.5"/><path d="M7 7.2h6M7 10h6M7 12.8h3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.2 13.4l1.4 1.4 2.6-2.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Evaluaciones de desempeño
+            </a>
             <a href="#/planes-mejora" data-nav="planes-mejora">
               <svg viewBox="0 0 20 20" fill="none"><path d="M3 16.5V8.2M7.3 16.5V4.5M11.6 16.5v-6M15.9 16.5V6.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M2 17.8h16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
               Planes de mejora
@@ -1484,6 +1488,51 @@
         </section>
 
         <!-- ================= ROTACION DE PERSONAL (ingresos/egresos) ================= -->
+        <!-- ================= EVALUACIONES DE DESEMPEÑO ================= -->
+        <section data-view="evaluaciones" class="view">
+          <p class="view-intro">Evaluación de desempeño mensual. Cada empleado activo debe una por mes y el plazo es el último día del mes: evaluarlo después cuenta como incumplimiento del indicador 3. Quién evalúa a quién sale del organigrama, no se digita.</p>
+
+          <div class="cards" id="ev-kpis">
+            <div class="card">
+              <span class="card-icon" data-tone="blue">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="7" cy="7" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M1.5 17c0-3.3 2.4-5.2 5.5-5.2s5.5 1.9 5.5 5.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="14.5" cy="6" r="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M13 11.2c2.8-.5 5 1.2 5 4.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+              </span>
+              <div><div class="card-value" id="ev-kpi-debian">—</div><div class="card-label">Deben evaluación este mes</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="green">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.3" stroke="currentColor" stroke-width="1.5"/><path d="M6.6 10.2l2.3 2.3 4.5-4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <div><div class="card-value" id="ev-kpi-pct">—</div><div class="card-label" id="ev-kpi-pct-label">Cumplimiento (meta 100%)</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="amber">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.3" stroke="currentColor" stroke-width="1.5"/><path d="M10 5.8V10l2.8 1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <div><div class="card-value" id="ev-kpi-faltan">—</div><div class="card-label">Sin evaluar</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="red">
+                <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.2l7 12.3H3L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.2v3.1M10 13.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </span>
+              <div><div class="card-value" id="ev-kpi-sin-evaluador">—</div><div class="card-label">Sin evaluador asignado</div></div>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <label class="filtro-inline">Mes<select id="ev-mes"></select></label>
+            <div class="search-input" style="margin-left:auto">
+              <svg viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M17 17l-3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <input type="search" id="ev-buscar" placeholder="Buscar persona o cargo…" />
+            </div>
+          </div>
+
+          <p class="form-msg" id="ev-msg">Cargando evaluaciones…</p>
+          <p class="empty-note" id="ev-aviso"></p>
+          <div id="ev-lista"></div>
+          <p class="empty-note" id="ev-nota"></p>
+        </section>
+
         <!-- ================= PLANES DE MEJORA ================= -->
         <section data-view="planes-mejora" class="view">
           <p class="view-intro">Planes de mejora de desempeño y sus acciones. Lo que vence no es el plan sino cada acción: por eso el indicador 5 se mide sobre las acciones, y una acción solo cuenta como cumplida si se cerró en plazo y con evidencia.</p>
@@ -1783,6 +1832,31 @@
               </table>
             </div>
             <p class="empty-note" id="pr-eval-nota"></p>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
+              <h2>3. Cumplimiento de evaluaciones de desempeño</h2>
+              <span class="muted" style="margin-left:auto">Una por empleado y por mes, con plazo a fin de mes</span>
+            </div>
+            <p class="form-msg" id="pr-ev-msg">Consultando evaluaciones…</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th>Debían</th>
+                    <th>En plazo</th>
+                    <th>Tarde</th>
+                    <th>Sin evaluar</th>
+                    <th>Sin evaluador<br><span class="muted">asignado</span></th>
+                    <th>3. Cumplimiento<br><span class="muted">meta 100%</span></th>
+                  </tr>
+                </thead>
+                <tbody id="pr-ev-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="pr-ev-nota"></p>
           </div>
 
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
@@ -3953,6 +4027,7 @@
   <script src="js/views/personal-conductores.js"></script>
   <script src="js/views/personal-perfil.js"></script>
   <script src="js/views/organigrama.js"></script>
+  <script src="js/views/evaluaciones.js"></script>
   <script src="js/views/planes-mejora.js"></script>
   <script src="js/views/personal-rotacion.js"></script>
   <script src="js/views/siniestros-transito.js"></script>

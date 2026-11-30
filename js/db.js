@@ -1538,6 +1538,65 @@ const DB = {
     if (error) throw error;
   },
 
+  // ---- Evaluaciones de desempeño (indicador 3) --------------------------
+  // Ver sql/evaluaciones_desempeno_2026-11-29.sql. El total lo calcula el
+  // servidor con los pesos de kardex_evaluacion_factores, no la pantalla.
+
+  async getEvaluacionesDelMes(periodo) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_evaluaciones_del_mes', { p_periodo: periodo });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getCargaEvaluaciones(periodo) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_evaluaciones_carga', { p_periodo: periodo });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getFactoresEvaluacion(tipo = 'mensual') {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_evaluacion_factores_de', { p_tipo: tipo });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getIndicadorEvaluaciones(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_indicador_evaluaciones', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async guardarEvaluacion({ employeeId, tipo = 'mensual', periodo, fechaEvaluacion = null,
+                            puntajes, fortalezas = null, porMejorar = null,
+                            observaciones = null, recomendacion = null }) {
+    const nombre = await this.getMyDisplayName();
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_evaluacion_guardar', {
+        p_employee_id: employeeId,
+        p_tipo: tipo,
+        p_periodo: periodo,
+        p_fecha_evaluacion: fechaEvaluacion,
+        p_puntajes: puntajes,
+        p_fortalezas: fortalezas,
+        p_por_mejorar: porMejorar,
+        p_observaciones: observaciones,
+        p_recomendacion: recomendacion,
+        p_nombre: nombre,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async eliminarEvaluacion(id) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_evaluacion_eliminar', { p_id: id });
+    if (error) throw error;
+  },
+
   // ---- Planes de mejora (indicador 5) -----------------------------------
   // Ver sql/planes_mejora_2026-11-29.sql. El indicador se mide sobre las
   // acciones, no sobre los planes.

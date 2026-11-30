@@ -2181,3 +2181,16 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 .org-toolbar .filtro-inline input[type="checkbox"] {
   width: auto; min-width: 0; padding: 0; margin: 0;
 }
+
+/* Evaluaciones: cada evaluador es un <details>. El triángulo nativo se
+   esconde (list-style:none) para poder maquetar el encabezado, así que la
+   señal de "esto se abre" la pone este chevron. */
+.ev-chevron {
+  width: 16px; height: 16px; flex: none; color: var(--slate-400);
+  transition: transform 0.15s ease;
+}
+#ev-lista details[open] > summary .ev-chevron { transform: rotate(90deg); }
+/* Acotado a esta lista: una regla global le quitaria el triangulo nativo al
+   detalle de siniestros, que no tiene otra senal de que se abre. */
+#ev-lista summary::-webkit-details-marker { display: none; }
+#ev-lista summary::marker { content: ''; }

@@ -655,6 +655,7 @@ Router.register('personal-rotacion', {
     this._renderAusentismo();
     this._renderAusentismoIncapacidad();
     this._renderEvaluacionContratos();
+    this._renderEvaluaciones();
     this._renderPlanesMejora();
     this._renderCoberturaVacantes();
     this._cargarMedicionesGH();
@@ -687,7 +688,11 @@ Router.register('personal-rotacion', {
   TABLERO: [
     { n: 1, nombre: 'Rotación de personal', meta: '≤ 3%', unidad: '%', mejor: 'menor', fuente: 'rotacion' },
     { n: 2, nombre: 'Ausentismo laboral', meta: '≤ 3%', unidad: '%', mejor: 'menor', fuente: 'ausentismo' },
-    { n: 3, nombre: 'Cumplimiento de evaluaciones de desempeño', meta: '100%', unidad: '%', mejor: 'mayor', fuente: null },
+    // Lo mide el ERP contra la planta activa: todo empleado debe una
+    // evaluación mensual y el plazo es fin de mes. Sigue siendo `reportable`
+    // por lo mismo que el 5 y el 6 -- un mes anterior a que existiera el
+    // módulo no tiene medición y el número de GH es el único que hay.
+    { n: 3, nombre: 'Cumplimiento de evaluaciones de desempeño', meta: '100%', unidad: '%', mejor: 'mayor', fuente: 'evaluaciones', reportable: true },
     { n: 4, nombre: 'Seguimiento a contratos de 3 meses', meta: '100%', unidad: '%', mejor: 'mayor', fuente: 'contratos' },
     // Como el 6: lo mide el ERP sobre las acciones registradas, pero un mes
     // sin acciones registradas no tiene medición, y ahí el número de
@@ -721,6 +726,11 @@ Router.register('personal-rotacion', {
     }
     if (fuente === 'contratos') {
       const f = (this._evalMeses || []).find((m) => String(m.mes || '').slice(0, 7) === key);
+      return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
+    }
+    if (fuente === 'evaluaciones') {
+      const f = (this._evaluacionesMeses || []).find(
+        (m) => String(m.mes || '').slice(0, 7) === key);
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
     }
     if (fuente === 'planes') {
@@ -1254,6 +1264,83 @@ Router.register('personal-rotacion', {
       + 'El denominador son solo los contratos que TIENEN fecha interna: al que no se le puso, no se le exige y no se cuenta. '
       + (curso && Number(curso.pendientes_por_vencer) > 0
         ? `El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a subir.`
+        : '');
+  },
+
+  // Indicador 3: cumplimiento de evaluaciones de desempeño. El denominador
+  // no se digita: Gerencia confirmó que se evalúa a todo el mundo todos los
+  // meses, así que son los empleados activos, y el plazo es fin de mes.
+  async _renderEvaluaciones() {
+    const tbody = document.getElementById('pr-ev-tbody');
+    const msg = document.getElementById('pr-ev-msg');
+    if (!tbody || !msg) return;
+
+    let filas;
+    try {
+      filas = await DB.getIndicadorEvaluaciones(12);
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      if (/42501|permiso/i.test(texto)) {
+        msg.textContent = 'Tu cuenta no tiene permiso para ver las evaluaciones.';
+      } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
+        msg.textContent = 'Falta correr sql/evaluaciones_desempeno_2026-11-29.sql en la base de datos.';
+      } else {
+        msg.textContent = 'No se pudo consultar el indicador de evaluaciones: ' + texto;
+      }
+      msg.className = 'form-msg error';
+      tbody.innerHTML = '';
+      return;
+    }
+
+    this._evaluacionesMeses = filas;
+    this._renderTableroGerencia();
+
+    if (!filas.length) {
+      msg.textContent = 'Todavía no hay empleados activos que deban evaluación.';
+      msg.className = 'form-msg';
+      tbody.innerHTML = '';
+      document.getElementById('pr-ev-nota').textContent = '';
+      return;
+    }
+    msg.className = 'form-msg hidden';
+
+    const dec = (v) => (v === null || v === undefined
+      ? '—' : Number(v).toFixed(1).replace('.', ','));
+
+    // Sin reverse: esta función ya devuelve los meses del más viejo al más
+    // nuevo, que es el orden en el que se leen los otros paneles. Las demás
+    // sí se invierten porque vienen al revés.
+    tbody.innerHTML = filas.map((f) => {
+      const pct = f.pct === null || f.pct === undefined ? null : Number(f.pct);
+      const tag = pct === null
+        ? '<span class="muted">—</span>'
+        : `<span class="tag ${pct >= 100 ? 'activo' : 'pendiente'}">${dec(pct)}%</span>`;
+      const sinEval = Number(f.sin_evaluador) || 0;
+      const mes = String(f.mes || '').slice(0, 7);
+      return `
+      <tr>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
+        <td>${Number(f.debian) || 0}</td>
+        <td>${Number(f.en_plazo) || 0}</td>
+        <td>${Number(f.tarde) || 0}</td>
+        <td>${Number(f.pendientes) || 0}</td>
+        <td>${sinEval ? `<span class="tag pendiente">${sinEval}</span>` : '0'}</td>
+        <td>${tag}</td>
+      </tr>`;
+    }).join('');
+
+    const curso = filas.find((f) => f.mes_en_curso);
+    const sinEvalCurso = curso ? (Number(curso.sin_evaluador) || 0) : 0;
+    document.getElementById('pr-ev-nota').textContent =
+      'Evaluaciones completadas en plazo ÷ evaluaciones que vencían en el mes. '
+      + 'Se evalúa a todo el empleado activo, una vez al mes, y el plazo es el último día del mes. '
+      + '"Sin evaluador asignado" se cuenta aparte porque no es lo mismo que un jefe no evaluó a que no hay jefe que evalúe. '
+      + 'La evaluación de período de prueba no entra aquí: esa la mide el indicador 4.'
+      + (sinEvalCurso
+        ? ` Este mes hay ${sinEvalCurso} evaluaciones que hoy no tienen a quién pedírselas.`
+        : '')
+      + (curso && Number(curso.pendientes) > 0
+        ? ' El mes en curso todavía está dentro del plazo, así que su porcentaje va a cambiar.'
         : '');
   },
 

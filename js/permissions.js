@@ -33,7 +33,7 @@ const GRUPO_EXTRA_VIEWS = {
     'incapacidades',
     'aspirantes', 'empleados',
     'personal-cumpleanos', 'personal-alertas', 'personal-conductores', 'personal-perfil', 'personal-rotacion',
-    'organigrama', 'planes-mejora',
+    'organigrama', 'planes-mejora', 'evaluaciones',
     'actividades',
     // Los dos tableros de estadistica disciplinaria van aparte del modulo de
     // expedientes: muestran conteos, sin un solo nombre, asi que los puede
