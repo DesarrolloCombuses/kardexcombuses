@@ -27,11 +27,12 @@
     // visible por accidente para este rol. GESTION HUMANA además tiene todo
     // el dominio de Personal (ver kardex_es_gestion_humana()), así que
     // también ve esas vistas.
-    const extra = window.APP_GRUPO === 'GESTION HUMANA' ? [
-      'permisos-vacaciones', 'aspirantes', 'empleados', 'incapacidades',
-      'personal-cumpleanos', 'personal-alertas', 'personal-conductores', 'personal-perfil', 'personal-rotacion',
-      'actividades',
-    ] : [];
+    // La lista sale de js/permissions.js, que es la misma que decide si el
+    // Router deja entrar. Tenerla copiada aquí ya nos costó una vez: las dos
+    // se desincronizaron y hubo vistas abiertas sin enlace en el menú. Se
+    // copia el array (no se usa el original) porque abajo se le agregan los
+    // permisos sueltos y no se puede ensuciar la constante compartida.
+    const extra = [...(window.Permissions.GRUPO_EXTRA_VIEWS[window.APP_GRUPO] || [])];
     // Permisos sueltos por módulo (ver DB.getMisPermisosModulos()): cualquier
     // módulo donde el admin le haya dado "ver" a esta cuenta puntual, por
     // encima de lo que ya da el grupo.
@@ -64,7 +65,7 @@
       // Esta lista tiene que cubrir todo lo que NO está en
       // VIEWER_ALLOWED_VIEWS (js/permissions.js); si algo falta acá, el
       // viewer ve el enlace en el menú y al entrar le sale "No autorizado".
-      ['nueva-prenda', 'entrada', 'salida', 'actividades', 'aspirantes', 'empleados', 'personal-cumpleanos', 'personal-alertas', 'personal-conductores', 'personal-perfil', 'personal-rotacion', 'permisos-vacaciones', 'usuarios', 'siniestros-transito', 'parque-automotor', 'alertas-vencimientos', 'fondo-siniestros', 'fondo-rendimientos', 'lineas-celulares', 'mantenimiento', 'informe-gestion'].forEach((name) => {
+      ['nueva-prenda', 'entrada', 'salida', 'actividades', 'aspirantes', 'empleados', 'personal-cumpleanos', 'personal-alertas', 'personal-conductores', 'personal-perfil', 'personal-rotacion', 'tablero-gerencia', 'permisos-vacaciones', 'usuarios', 'siniestros-transito', 'parque-automotor', 'alertas-vencimientos', 'fondo-siniestros', 'fondo-rendimientos', 'lineas-celulares', 'mantenimiento', 'informe-gestion'].forEach((name) => {
         document.querySelector(`[data-nav="${name}"]`)?.remove();
       });
       // Si al quitar los ítems de arriba un submenú (Inventario/Movimientos/

@@ -33,6 +33,7 @@ const GRUPO_EXTRA_VIEWS = {
     'incapacidades',
     'aspirantes', 'empleados',
     'personal-cumpleanos', 'personal-alertas', 'personal-conductores', 'personal-perfil', 'personal-rotacion',
+    'tablero-gerencia',
     'organigrama', 'planes-mejora', 'evaluaciones',
     'actividades',
     // Los dos tableros de estadistica disciplinaria van aparte del modulo de
@@ -66,8 +67,27 @@ const GRUPO_EXTRA_VIEWS = {
 // en kardex_pd_marcha_blanca() -- ver sql/procesos_disc_abrir_2026-11-23.sql.
 const VISTAS_EN_MARCHA_BLANCA = {};
 
+// Una pantalla puede apoyarse en el permiso de OTRO módulo cuando las dos
+// leen exactamente lo mismo. El Tablero de Gerencia salió de dentro de
+// Rotación de personal en v1.179.0 por claridad de pantalla, no por
+// seguridad: lee las mismas tablas y el servidor sigue preguntando por el
+// módulo 'personal-rotacion' (ver sql/gh_mediciones_reportadas_2026-11-29.sql).
+//
+// Sin esto, a quien tuviera el permiso suelto de Rotación se le habría
+// cerrado el tablero de un día para otro, y darle un permiso nuevo que el
+// servidor no reconoce habría sido peor: el enlace visible y la pantalla
+// vacía.
+const VISTA_USA_MODULO = {
+  'tablero-gerencia': 'personal-rotacion',
+};
+
 window.Permissions = {
   VISTAS_EN_MARCHA_BLANCA,
+  // Se exporta para que el menú no mantenga su propia copia. Cuando eran dos
+  // listas se desincronizaron: Organigrama, Evaluaciones, Planes de mejora y
+  // los disciplinarios estaban acá pero no en js/app.js, así que una cuenta
+  // de GESTION HUMANA podía entrar escribiendo la URL pero no veía el enlace.
+  GRUPO_EXTRA_VIEWS,
 
   // Resuelve el rol de la cuenta que ya inició sesión: primero pregunta a
   // la base de datos si es admin/viewer (kardex_authorized_users, vía
@@ -98,7 +118,7 @@ window.Permissions = {
     if (role === 'empleado') {
       if (EMPLEADO_ALLOWED_VIEWS.includes(view)) return true;
       if ((GRUPO_EXTRA_VIEWS[grupo] || []).includes(view)) return true;
-      return !!permisosModulos?.[view]?.ver;
+      return !!permisosModulos?.[VISTA_USA_MODULO[view] || view]?.ver;
     }
     return false;
   },

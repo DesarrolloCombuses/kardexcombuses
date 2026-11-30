@@ -33,7 +33,9 @@ const SECCIONES_PERMISOS = [
     { key: 'personal-alertas', label: 'Alertas' },
     { key: 'personal-conductores', label: 'Conductores por ruta' },
     { key: 'personal-perfil', label: 'Perfil sociodemográfico' },
-    { key: 'personal-rotacion', label: 'Rotación de personal' },
+    // Un solo módulo para las dos pantallas: Rotación de personal y Tablero
+    // de Gerencia leen lo mismo y el servidor pregunta por esta clave.
+    { key: 'personal-rotacion', label: 'Rotación de personal y Tablero de Gerencia' },
     { key: 'organigrama', label: 'Organigrama' },
     { key: 'evaluaciones', label: 'Evaluaciones de desempeño' },
     { key: 'planes-mejora', label: 'Planes de mejora' },

@@ -219,7 +219,25 @@ function prRenderTablaPersonas(elId, personas, tipo) {
   `).join('');
 }
 
-Router.register('personal-rotacion', {
+// Dos pantallas, un solo motor.
+//
+// Hasta v1.178.0 el tablero mensual de Gerencia vivía en medio de Rotación
+// de personal, entre la gráfica de ingresos y el desglose de salidas. Son
+// dos lecturas distintas -- una la abre Gerencia una vez al mes para
+// entregar el informe, la otra la usa Gestión Humana a diario -- y meterlas
+// en la misma pantalla obligaba a pasar por una para llegar a la otra.
+//
+// Lo que NO se partió: los datos. Las dos leen el mismo maestro de
+// empleados con sus fechas de ingreso y salida, así que el objeto sigue
+// siendo uno y cada vista pinta solo lo suyo. Partir también el módulo
+// habría significado dos cargas del maestro y dos copias de los mismos
+// cálculos, que es justo donde se desincronizan los números.
+//
+// El permiso tampoco se partió, y eso es a propósito: el servidor sigue
+// preguntando por el módulo 'personal-rotacion' (ver
+// sql/gh_mediciones_reportadas_2026-11-29.sql). La separación es de
+// pantalla, no de seguridad -- ver VISTA_USA_MODULO en js/permissions.js.
+const PersonalRotacion = {
   title: 'Rotación de personal',
 
   async onEnter() {
@@ -228,6 +246,7 @@ Router.register('personal-rotacion', {
       this._bound = true;
     }
     await this._load();
+    this._renderRotacion();
   },
 
   async _load() {
@@ -268,7 +287,8 @@ Router.register('personal-rotacion', {
       motivo: e.motivo_renuncia,
     }));
 
-    this._render();
+    // Solo calcula. Quién pinta qué lo decide la vista que entró.
+    this._calcular();
   },
 
   // Cuanta gente habia trabajando en una fecha dada. Solo cuenta a quien
@@ -604,7 +624,10 @@ Router.register('personal-rotacion', {
     return porMes;
   },
 
-  _render() {
+  // Lo que necesitan las DOS pantallas. Se calcula una vez al cargar y no
+  // toca el DOM: así el tablero no depende de que alguien haya abierto antes
+  // Rotación de personal.
+  _calcular() {
     this._porMesIngresos = this._porMes(this._ingresos);
     this._porMesEgresos = this._porMes(this._egresos);
 
@@ -617,7 +640,10 @@ Router.register('personal-rotacion', {
       const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
       this._meses12.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
     }
+  },
 
+  // ---- Pantalla 1: Rotación de personal -------------------------------
+  _renderRotacion() {
     const totalIngresos = this._meses12.reduce((s, k) => s + (this._porMesIngresos.get(k) || []).length, 0);
     const totalEgresos = this._meses12.reduce((s, k) => s + (this._porMesEgresos.get(k) || []).length, 0);
     const neto = totalIngresos - totalEgresos;
@@ -649,9 +675,14 @@ Router.register('personal-rotacion', {
       + this._meses12.map((k) => `<option value="${k}">${prEtiquetaMesLarga(k)}</option>`).join('');
     sel.value = (seleccionPrevia === 'todos' || this._meses12.includes(seleccionPrevia)) ? seleccionPrevia : 'todos';
 
+    this._renderPeriodo();
+  },
+
+  // ---- Pantalla 2: Tablero de Gerencia --------------------------------
+  _renderTablero() {
     this._renderIndicadores();
-    // Sin await: tarda mas que el resto (consulta otra fuente) y no tiene
-    // por que retrasar el pintado de lo que ya esta en memoria.
+    // Sin await: tardan mas que el resto (consultan otras fuentes) y no
+    // tienen por que retrasar el pintado de lo que ya esta en memoria.
     this._renderAusentismo();
     this._renderAusentismoIncapacidad();
     this._renderEvaluacionContratos();
@@ -660,11 +691,10 @@ Router.register('personal-rotacion', {
     this._renderCoberturaVacantes();
     this._cargarMedicionesGH();
     // El tablero se pinta ya con lo que se calcula en el cliente (1, 9 y 10)
-    // y lo vuelven a llamar las dos consultas de arriba cuando responden,
-    // para llenar el 2 y el 4. Asi no hay que coordinar tres asincronias:
-    // cada una rellena lo suyo cuando llega.
+    // y lo vuelven a llamar las consultas de arriba cuando responden, para
+    // llenar el 2, el 3, el 4, el 5 y el 6. Asi no hay que coordinar varias
+    // asincronias: cada una rellena lo suyo cuando llega.
     this._renderTableroGerencia();
-    this._renderPeriodo();
   },
 
   // ---- Tablero mensual para Gerencia General --------------------------
@@ -1590,5 +1620,21 @@ Router.register('personal-rotacion', {
     document.getElementById('pr-detalle-resumen').textContent = `${ingresos.length} ingreso(s) · ${egresos.length} egreso(s)`;
     prRenderTablaPersonas('pr-tabla-ingresos', ingresos, 'ingreso');
     prRenderTablaPersonas('pr-tabla-egresos', egresos, 'egreso');
+  },
+};
+
+Router.register('personal-rotacion', PersonalRotacion);
+
+// El Tablero de Gerencia delega en el mismo objeto en vez de duplicarlo: no
+// es otro módulo, es otra lectura de los mismos datos. Vuelve a cargar el
+// maestro en cada entrada, igual que Rotación, porque entre una visita y
+// otra alguien pudo entrar o salir y un tablero con datos viejos es peor
+// que uno que tarda medio segundo más.
+Router.register('tablero-gerencia', {
+  title: 'Tablero de Gerencia',
+
+  async onEnter() {
+    await PersonalRotacion._load();
+    PersonalRotacion._renderTablero();
   },
 });
