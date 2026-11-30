@@ -655,6 +655,7 @@ Router.register('personal-rotacion', {
     this._renderAusentismo();
     this._renderAusentismoIncapacidad();
     this._renderEvaluacionContratos();
+    this._cargarMedicionesGH();
     // El tablero se pinta ya con lo que se calcula en el cliente (1, 9 y 10)
     // y lo vuelven a llamar las dos consultas de arriba cuando responden,
     // para llenar el 2 y el 4. Asi no hay que coordinar tres asincronias:
@@ -722,6 +723,59 @@ Router.register('personal-rotacion', {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   },
 
+  // Las mediciones que Gestión Humana reportó a mano. Van aparte y sin
+  // bloquear: si esta consulta falla, el tablero sigue mostrando los cinco
+  // indicadores que el ERP calcula solo.
+  async _cargarMedicionesGH() {
+    try {
+      this._medicionesGH = await DB.getMedicionesGH(18);
+    } catch {
+      this._medicionesGH = [];
+    }
+    this._renderTableroGerencia();
+  },
+
+  // La medición que Gestión Humana reportó a mano para ese indicador y mes,
+  // o null. Se usa SOLO cuando el ERP no puede calcularlo: el valor medido
+  // manda siempre sobre el reportado.
+  _medicionReportada(n, key) {
+    return (this._medicionesGH || []).find(
+      (m) => Number(m.indicador) === n && String(m.mes || '').slice(0, 7) === key) || null;
+  },
+
+  // Qué mostrar en la celda. Devuelve el texto y de dónde salió, porque un
+  // número medido y uno recordado no se pueden leer igual.
+  _celdaTablero(ind, key) {
+    const medido = this._valorTablero(ind.fuente, key);
+    if (medido !== null && medido !== undefined) {
+      return { valor: Number(medido), texto: this._formatoValor(medido, ind.unidad), fuente: 'medido' };
+    }
+    const rep = this._medicionReportada(ind.n, key);
+    if (!rep) return { valor: null, texto: '', fuente: null };
+
+    const unidad = rep.unidad === 'dias' ? 'días' : ind.unidad;
+    // Un rango se muestra como rango. Guardarlo como su punto medio y
+    // pintarlo como "4,5 días" le inventa una precisión que nadie midió.
+    const texto = rep.es_rango
+      ? `${this._numero(rep.valor_min)} a ${this._numero(rep.valor_max)}${unidad === 'días' ? ' días' : (unidad === '%' ? '%' : '')}`
+      : this._formatoValor(rep.valor, unidad);
+    return { valor: Number(rep.valor), texto, fuente: rep.origen, rango: rep.es_rango, obs: rep.observacion };
+  },
+
+  _numero(v) {
+    if (v === null || v === undefined) return '';
+    const n = Number(v);
+    return (n % 1 === 0 ? String(n) : n.toFixed(1)).replace('.', ',');
+  },
+
+  _formatoValor(v, unidad) {
+    if (v === null || v === undefined) return '';
+    const t = Number(v).toFixed(1).replace('.', ',');
+    if (unidad === 'días') return `${t} días`;
+    if (unidad === 'numero') return t;
+    return `${t}%`;
+  },
+
   _montarSelectorTablero() {
     const sel = document.getElementById('pr-tablero-mes');
     if (!sel || sel.dataset.listo) return;
@@ -736,6 +790,180 @@ Router.register('personal-rotacion', {
 
     const btn = document.getElementById('pr-tablero-imprimir');
     if (btn) btn.addEventListener('click', () => this._imprimirTablero());
+
+    const reg = document.getElementById('pr-tablero-registrar');
+    if (reg) {
+      reg.classList.toggle('hidden', !this._puedeRegistrar());
+      reg.addEventListener('click', () => this._abrirRegistrarMedicion());
+    }
+  },
+
+  _puedeRegistrar() {
+    if (window.APP_ROLE === 'admin') return true;
+    if (window.APP_GRUPO === 'GESTION HUMANA') return true;
+    const p = (window.APP_PERMISOS_MODULOS || {})['personal-rotacion'];
+    return !!(p && (p.agregar || p.editar));
+  },
+
+  // Registrar a mano la medición de un mes. Solo se ofrecen los indicadores
+  // que el ERP NO calcula solo: para los otros, dejar escribir un número a
+  // mano seria abrir la puerta a que alguien "corrija" una medición real.
+  _abrirRegistrarMedicion() {
+    const candidatos = this.TABLERO.filter((i) => !i.fuente);
+    const sel = document.getElementById('pr-tablero-mes');
+    const mes = (sel && sel.value) || this._mesAnterior(this._meses12[0]);
+
+    document.getElementById('modal-box').classList.add('modal-wide');
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+    document.getElementById('modal-body').innerHTML = `
+      <div class="detalle-header">
+        <div class="detalle-header-info">
+          <div class="detalle-nombre">Registrar medición</div>
+          <div class="detalle-sub">Para los indicadores que el ERP todavía no calcula solo.</div>
+        </div>
+      </div>
+      <div class="modal-section">
+        <form class="form" id="pr-med-form">
+          <div class="form-row">
+            <label>Indicador <span class="req-star">*</span>
+              <select id="pr-med-indicador">
+                ${candidatos.map((i) => `<option value="${i.n}" data-unidad="${i.unidad}">${i.n}. ${prEscapeHtml(i.nombre)}</option>`).join('')}
+              </select>
+            </label>
+            <label>Mes <span class="req-star">*</span>
+              <select id="pr-med-mes">
+                ${this._meses12.map((k) => `<option value="${k}"${k === mes ? ' selected' : ''}>${prEscapeHtml(prEtiquetaMesLarga(k))}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+
+          <label>Cómo viene el dato
+            <select id="pr-med-forma">
+              <option value="conteo">Un conteo: X de Y cumplieron</option>
+              <option value="rango">Un rango: entre X e Y</option>
+              <option value="unico">Un solo número</option>
+            </select>
+          </label>
+
+          <div class="form-row" id="pr-med-conteo">
+            <label>Cuántos cumplieron
+              <input type="number" id="pr-med-num" min="0" step="1" />
+            </label>
+            <label>De cuántos
+              <input type="number" id="pr-med-den" min="1" step="1" />
+            </label>
+          </div>
+
+          <div class="form-row hidden" id="pr-med-rango">
+            <label>Desde
+              <input type="number" id="pr-med-min" min="0" step="0.1" />
+            </label>
+            <label>Hasta
+              <input type="number" id="pr-med-max" min="0" step="0.1" />
+            </label>
+          </div>
+
+          <label>Qué tan firme es
+            <select id="pr-med-origen">
+              <option value="reportado">Reportado: está contado por fuera del ERP</option>
+              <option value="estimado">Estimado: es un cálculo grueso o un recuerdo</option>
+            </select>
+          </label>
+          <p class="empty-note">La diferencia sale impresa en el tablero de Gerencia. Un número
+            estimado que se presenta como medido es peor que una celda vacía.</p>
+
+          <label>Observación
+            <textarea id="pr-med-obs" rows="2" placeholder="De dónde salió el dato."></textarea>
+          </label>
+
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.8rem">
+            <button type="submit" id="pr-med-guardar">Guardar</button>
+            <button type="button" class="btn-secondary" id="pr-med-cerrar">Cancelar</button>
+          </div>
+          <p id="pr-med-msg" class="form-msg"></p>
+        </form>
+      </div>`;
+
+    const forma = document.getElementById('pr-med-forma');
+    const cajaConteo = document.getElementById('pr-med-conteo');
+    const cajaRango = document.getElementById('pr-med-rango');
+    const etiquetaMax = cajaRango.querySelectorAll('label')[1];
+    const pintarForma = () => {
+      const v = forma.value;
+      cajaConteo.classList.toggle('hidden', v !== 'conteo');
+      cajaRango.classList.toggle('hidden', v === 'conteo');
+      // "Un solo número" es un rango de ancho cero: se reusa el mismo campo
+      // en vez de un tercer juego de inputs.
+      etiquetaMax.classList.toggle('hidden', v === 'unico');
+    };
+    forma.addEventListener('change', pintarForma);
+    // El 6 viene en días, así que para él el conteo no aplica.
+    document.getElementById('pr-med-indicador').addEventListener('change', (e) => {
+      const unidad = e.target.selectedOptions[0].dataset.unidad;
+      if (unidad === 'días' && forma.value === 'conteo') {
+        forma.value = 'rango';
+        pintarForma();
+      }
+    });
+    pintarForma();
+
+    document.getElementById('pr-med-cerrar').addEventListener('click', () => {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+    });
+    document.getElementById('pr-med-form')
+      .addEventListener('submit', (e) => this._guardarMedicion(e));
+  },
+
+  async _guardarMedicion(evento) {
+    evento.preventDefault();
+    const msg = document.getElementById('pr-med-msg');
+    const fallar = (t) => { msg.textContent = t; msg.className = 'form-msg error'; };
+    msg.textContent = '';
+    msg.className = 'form-msg';
+
+    const opcion = document.getElementById('pr-med-indicador').selectedOptions[0];
+    const indicador = Number(opcion.value);
+    const unidad = opcion.dataset.unidad === 'días' ? 'dias' : 'porcentaje';
+    const mes = document.getElementById('pr-med-mes').value + '-01';
+    const forma = document.getElementById('pr-med-forma').value;
+
+    const datos = { indicador, mes, unidad, origen: document.getElementById('pr-med-origen').value,
+      observacion: document.getElementById('pr-med-obs').value.trim() || null };
+
+    if (forma === 'conteo') {
+      const num = Number(document.getElementById('pr-med-num').value);
+      const den = Number(document.getElementById('pr-med-den').value);
+      if (!Number.isFinite(den) || den <= 0) return fallar('El total tiene que ser mayor que cero.');
+      if (!Number.isFinite(num) || num < 0) return fallar('Cuántos cumplieron no puede ir vacío.');
+      if (num > den) return fallar('No pueden cumplir más de los que había.');
+      datos.numerador = num;
+      datos.denominador = den;
+      datos.unidad = 'porcentaje';
+    } else {
+      const min = Number(document.getElementById('pr-med-min').value);
+      const max = forma === 'unico' ? min : Number(document.getElementById('pr-med-max').value);
+      if (!Number.isFinite(min) || min < 0) return fallar('Falta el valor.');
+      if (!Number.isFinite(max) || max < min) return fallar('El "hasta" no puede ser menor que el "desde".');
+      datos.valorMin = min;
+      datos.valorMax = max;
+    }
+
+    const boton = document.getElementById('pr-med-guardar');
+    boton.disabled = true;
+    Loading.show('Guardando…');
+    try {
+      await DB.guardarMedicionGH(datos);
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      await this._cargarMedicionesGH();
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      fallar(/42501|permiso/i.test(texto)
+        ? 'Tu cuenta no tiene permiso para registrar mediciones.'
+        : texto || 'No se pudo guardar.');
+    } finally {
+      boton.disabled = false;
+      Loading.hide();
+    }
   },
 
   _filasTablero() {
@@ -747,11 +975,15 @@ Router.register('personal-rotacion', {
       actual,
       anterior,
       filas: this.TABLERO.map((ind) => {
-        const vActual = this._valorTablero(ind.fuente, actual);
-        const vAnterior = this._valorTablero(ind.fuente, anterior);
-        const variacion = (vActual === null || vAnterior === null)
-          ? null : vActual - vAnterior;
-        return { ...ind, vActual, vAnterior, variacion };
+        const cActual = this._celdaTablero(ind, actual);
+        const cAnterior = this._celdaTablero(ind, anterior);
+        const variacion = (cActual.valor === null || cAnterior.valor === null)
+          ? null : cActual.valor - cAnterior.valor;
+        // La variación entre dos números medidos es un hecho; entre uno
+        // reportado de memoria y otro, es un orden de magnitud. Se calcula
+        // igual, pero se marca, y la pantalla no la pinta de verde.
+        const exacta = cActual.fuente === 'medido' && cAnterior.fuente === 'medido';
+        return { ...ind, cActual, cAnterior, variacion, exacta };
       }),
     };
   },
@@ -762,35 +994,44 @@ Router.register('personal-rotacion', {
     this._montarSelectorTablero();
 
     const { actual, anterior, filas } = this._filasTablero();
-    const num = (v, unidad) => {
-      if (v === null || v === undefined) return '';
-      const t = Number(v).toFixed(1).replace('.', ',');
-      return unidad === 'días' ? `${t} días` : `${t}%`;
+    const celdaVacia = '<span class="muted">—</span>';
+
+    // El origen va pegado al numero y no en una nota al pie: quien lee el
+    // tablero tiene que ver ahi mismo si eso se midio o se recordo.
+    const conOrigen = (c) => {
+      if (!c.texto) return celdaVacia;
+      if (c.fuente === 'medido') return prEscapeHtml(c.texto);
+      const etiqueta = c.fuente === 'estimado' ? 'estimado' : 'reportado';
+      return `${prEscapeHtml(c.texto)} <span class="muted">(${etiqueta})</span>`;
     };
 
     tbody.innerHTML = filas.map((f) => {
-      const celdaVacia = '<span class="muted">—</span>';
       let variacion = celdaVacia;
       if (f.variacion !== null) {
         const sube = f.variacion > 0;
         const plano = Math.abs(f.variacion) < 0.05;
+        const sufijo = f.unidad === 'días' ? ' días' : ' p.p.';
         // Sin signo cuando no se movio: un "+0,0" se lee como que subio.
         if (plano) {
           variacion = '<span class="muted">sin cambio</span>';
+        } else if (!f.exacta) {
+          // Alguno de los dos meses no se midio: se muestra el movimiento
+          // pero sin el verde/rojo, que afirmaria mas de lo que se sabe.
+          const signo = sube ? '+' : '−';
+          variacion = `<span class="muted">≈ ${signo}${Math.abs(f.variacion).toFixed(1).replace('.', ',')}${sufijo}</span>`;
         } else {
           const mejora = (f.mejor === 'menor') ? !sube : sube;
           const signo = sube ? '+' : '−';
           variacion = `<span class="tag ${mejora ? 'activo' : 'pendiente'}">`
-            + `${signo}${Math.abs(f.variacion).toFixed(1).replace('.', ',')}`
-            + `${f.unidad === 'días' ? '' : ' p.p.'}</span>`;
+            + `${signo}${Math.abs(f.variacion).toFixed(1).replace('.', ',')}${sufijo}</span>`;
         }
       }
       return `
       <tr>
         <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
         <td>${prEscapeHtml(f.meta)}</td>
-        <td>${f.vAnterior === null ? celdaVacia : num(f.vAnterior, f.unidad)}</td>
-        <td>${f.vActual === null ? celdaVacia : num(f.vActual, f.unidad)}</td>
+        <td>${conOrigen(f.cAnterior)}</td>
+        <td>${conOrigen(f.cActual)}</td>
         <td>${variacion}</td>
       </tr>`;
     }).join('');
@@ -802,15 +1043,37 @@ Router.register('personal-rotacion', {
         + `Ámbito: consolidado · Generado el ${new Date().toLocaleDateString('es-CO')}`;
     }
 
-    const sinDatos = filas.filter((f) => !f.fuente).map((f) => f.n);
-    document.getElementById('pr-tablero-nota').textContent =
-      `Los indicadores ${sinDatos.join(', ')} salen vacíos porque el ERP todavía no registra ese dato `
-      + '(evaluaciones de desempeño, planes de mejora, fecha de aprobación de la requisición, programa de '
-      + 'capacitación y accidentes de trabajo validados por SST). Vacío no es cero: se diligencian a mano '
-      + 'con datos verificados. '
-      + 'La variación va en puntos porcentuales y se pinta en verde cuando el indicador se movió hacia su meta. '
-      + 'El ámbito es consolidado: el documento pide una vista por ruta 700 y aeropuerto, rutas urbanas y '
-      + 'administrativo, y eso no se puede separar todavía porque el campo de área está incompleto en Empleados.';
+    const vacios = filas.filter((f) => !f.cActual.texto).map((f) => f.n);
+    const reportados = filas
+      .filter((f) => f.cActual.fuente && f.cActual.fuente !== 'medido').map((f) => f.n);
+
+    // "El indicador 6, 7 viene" no se puede leer. La lista y el verbo
+    // concuerdan, igual que se hizo con los días en las sanciones.
+    const lista = (ns) => (ns.length === 1
+      ? String(ns[0])
+      : `${ns.slice(0, -1).join(', ')} y ${ns[ns.length - 1]}`);
+
+    const partes = [];
+    if (vacios.length) {
+      partes.push(vacios.length === 1
+        ? `El indicador ${lista(vacios)} sale vacío porque el ERP todavía no registra ese dato y nadie `
+          + 'lo ha reportado. Vacío no es cero: se diligencia con datos verificados.'
+        : `Los indicadores ${lista(vacios)} salen vacíos porque el ERP todavía no registra ese dato y `
+          + 'nadie los ha reportado. Vacío no es cero: se diligencian con datos verificados.');
+    }
+    if (reportados.length) {
+      partes.push((reportados.length === 1
+        ? `El indicador ${lista(reportados)} viene reportado a mano por Gestión Humana, no medido `
+        : `Los indicadores ${lista(reportados)} vienen reportados a mano por Gestión Humana, no medidos `)
+        + 'por el sistema: por eso pueden venir como rango y su variación va con «≈» y sin color. '
+        + 'Cuando el ERP empiece a medirlos, el valor medido reemplaza al reportado.');
+    }
+    partes.push('La variación se pinta en verde solo cuando los dos meses están medidos y el indicador '
+      + 'se movió hacia su meta.');
+    partes.push('El ámbito es consolidado: el documento pide una vista por ruta 700 y aeropuerto, rutas '
+      + 'urbanas y administrativo, y eso no se puede separar todavía porque el campo de área está '
+      + 'incompleto en Empleados.');
+    document.getElementById('pr-tablero-nota').textContent = partes.join(' ');
   },
 
   async _imprimirTablero() {
@@ -820,17 +1083,20 @@ Router.register('personal-rotacion', {
     // de quién lo escriba a mano después de imprimirlo.
     let elaboro = '';
     try { elaboro = await DB.getMyDisplayName(); } catch { elaboro = ''; }
-    const num = (v, unidad) => {
-      if (v === null || v === undefined) return '';
-      const t = Number(v).toFixed(1).replace('.', ',');
-      return unidad === 'días' ? `${t} días` : `${t}%`;
+    // En el papel el origen va igual que en pantalla: si Gerencia lee
+    // "4 a 5 días" sin saber que nadie lo midió, lo trata como una medición.
+    const celda = (c) => {
+      if (!c.texto) return '';
+      if (c.fuente === 'medido') return c.texto;
+      return `${c.texto} (${c.fuente === 'estimado' ? 'estimado' : 'reportado'})`;
     };
     const variacionTexto = (f) => {
       if (f.variacion === null) return '';
       if (Math.abs(f.variacion) < 0.05) return 'sin cambio';
       const signo = f.variacion > 0 ? '+' : '−';
-      return `${signo}${Math.abs(f.variacion).toFixed(1).replace('.', ',')}`
-        + (f.unidad === 'días' ? '' : ' p.p.');
+      const sufijo = f.unidad === 'días' ? ' días' : ' p.p.';
+      return `${f.exacta ? '' : '≈ '}${signo}`
+        + `${Math.abs(f.variacion).toFixed(1).replace('.', ',')}${sufijo}`;
     };
 
     const cuerpo = `
@@ -849,8 +1115,8 @@ Router.register('personal-rotacion', {
           ${filas.map((f) => `<tr>
             <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
             <td>${prEscapeHtml(f.meta)}</td>
-            <td class="n">${num(f.vAnterior, f.unidad)}</td>
-            <td class="n">${num(f.vActual, f.unidad)}</td>
+            <td class="n">${prEscapeHtml(celda(f.cAnterior))}</td>
+            <td class="n">${prEscapeHtml(celda(f.cActual))}</td>
             <td class="n">${prEscapeHtml(variacionTexto(f))}</td>
           </tr>`).join('')}
         </tbody>

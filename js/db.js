@@ -1440,6 +1440,40 @@ const DB = {
     return data || [];
   },
 
+  // ---- Mediciones reportadas a mano de los indicadores de GH ------------
+  // Ver sql/gh_mediciones_reportadas_2026-11-29.sql. Son los indicadores que
+  // el ERP todavía no calcula solo pero Gestión Humana sí tiene contados.
+  async getMedicionesGH(meses = 18) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_mediciones_listar', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  // El correo de quien la registra lo pone el servidor con la sesión: un
+  // número que va a un informe de Gerencia tiene que poder responder quién
+  // lo puso.
+  async guardarMedicionGH({ indicador, mes, numerador = null, denominador = null,
+                            valorMin = null, valorMax = null, unidad = 'porcentaje',
+                            origen = 'reportado', observacion = null }) {
+    const nombre = await this.getMyDisplayName();
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_medicion_guardar', {
+        p_indicador: indicador,
+        p_mes: mes,
+        p_numerador: numerador,
+        p_denominador: denominador,
+        p_valor_min: valorMin,
+        p_valor_max: valorMax,
+        p_unidad: unidad,
+        p_origen: origen,
+        p_observacion: observacion,
+        p_nombre: nombre,
+      });
+    if (error) throw error;
+    return data;
+  },
+
   // ---- Actividades ------------------------------------------------------------
   // Ver sql/actividades_2026-09-22.sql. Una actividad agrupa muchos
   // registros individuales de "a quién se le dio esto" (firma + foto del
