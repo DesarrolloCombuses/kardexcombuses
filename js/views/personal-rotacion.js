@@ -655,6 +655,7 @@ Router.register('personal-rotacion', {
     this._renderAusentismo();
     this._renderAusentismoIncapacidad();
     this._renderEvaluacionContratos();
+    this._renderPlanesMejora();
     this._renderCoberturaVacantes();
     this._cargarMedicionesGH();
     // El tablero se pinta ya con lo que se calcula en el cliente (1, 9 y 10)
@@ -688,7 +689,10 @@ Router.register('personal-rotacion', {
     { n: 2, nombre: 'Ausentismo laboral', meta: '≤ 3%', unidad: '%', mejor: 'menor', fuente: 'ausentismo' },
     { n: 3, nombre: 'Cumplimiento de evaluaciones de desempeño', meta: '100%', unidad: '%', mejor: 'mayor', fuente: null },
     { n: 4, nombre: 'Seguimiento a contratos de 3 meses', meta: '100%', unidad: '%', mejor: 'mayor', fuente: 'contratos' },
-    { n: 5, nombre: 'Cumplimiento de planes de mejora', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: null },
+    // Como el 6: lo mide el ERP sobre las acciones registradas, pero un mes
+    // sin acciones registradas no tiene medición, y ahí el número de
+    // Gestión Humana sigue siendo el único que hay.
+    { n: 5, nombre: 'Cumplimiento de planes de mejora', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: 'planes', reportable: true },
     // El 6 es el único que se mide Y se puede reportar a mano. Lo mide
     // kardex_vacantes, pero esa tabla solo conoce las vacantes que alguien
     // registró: un mes sin vacantes registradas no tiene medición, y ahí el
@@ -717,6 +721,11 @@ Router.register('personal-rotacion', {
     }
     if (fuente === 'contratos') {
       const f = (this._evalMeses || []).find((m) => String(m.mes || '').slice(0, 7) === key);
+      return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
+    }
+    if (fuente === 'planes') {
+      const f = (this._planesMeses || []).find(
+        (m) => String(m.mes || '').slice(0, 7) === key);
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
     }
     if (fuente === 'vacantes') {
@@ -1245,6 +1254,82 @@ Router.register('personal-rotacion', {
       + 'El denominador son solo los contratos que TIENEN fecha interna: al que no se le puso, no se le exige y no se cuenta. '
       + (curso && Number(curso.pendientes_por_vencer) > 0
         ? `El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a subir.`
+        : '');
+  },
+
+  // Indicador 5: cumplimiento de planes de mejora. Lo calcula la base
+  // (kardex_gh_indicador_planes) sobre las ACCIONES, no sobre los planes: un
+  // plan no vence, lo que vence es cada acción.
+  async _renderPlanesMejora() {
+    const tbody = document.getElementById('pr-plan-tbody');
+    const msg = document.getElementById('pr-plan-msg');
+    if (!tbody || !msg) return;
+
+    let filas;
+    try {
+      filas = await DB.getIndicadorPlanes(12);
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      if (/42501|permiso/i.test(texto)) {
+        msg.textContent = 'Tu cuenta no tiene permiso para ver los planes de mejora.';
+      } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
+        msg.textContent = 'Falta correr sql/planes_mejora_2026-11-29.sql en la base de datos.';
+      } else {
+        msg.textContent = 'No se pudo consultar el indicador de planes: ' + texto;
+      }
+      msg.className = 'form-msg error';
+      tbody.innerHTML = '';
+      return;
+    }
+
+    this._planesMeses = filas;
+    this._renderTableroGerencia();
+
+    if (!filas.length) {
+      msg.textContent = 'Todavía no hay acciones de planes de mejora con fecha de compromiso. '
+        + 'Se registran en Personal → Planes de mejora, y desde ahí empieza a medirse.';
+      msg.className = 'form-msg';
+      tbody.innerHTML = '';
+      document.getElementById('pr-plan-nota').textContent = '';
+      return;
+    }
+    msg.className = 'form-msg hidden';
+
+    const dec = (v) => (v === null || v === undefined
+      ? '—' : Number(v).toFixed(1).replace('.', ','));
+
+    tbody.innerHTML = filas.slice().reverse().map((f) => {
+      const pct = f.pct === null || f.pct === undefined ? null : Number(f.pct);
+      const tag = pct === null
+        ? '<span class="muted">—</span>'
+        : `<span class="tag ${pct >= 90 ? 'activo' : 'pendiente'}">${dec(pct)}%</span>`;
+      const vencidas = Number(f.pendientes_vencidas) || 0;
+      const porVencer = Number(f.pendientes_por_vencer) || 0;
+      const repro = Number(f.reprogramadas_hacia_el_mes) || 0;
+      const mes = String(f.mes || '').slice(0, 7);
+      return `
+      <tr>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}
+          ${repro ? `<br><span class="muted">${repro} reprogramada${repro === 1 ? '' : 's'}</span>` : ''}</td>
+        <td>${Number(f.debian) || 0}</td>
+        <td>${Number(f.cumplidas_en_plazo) || 0}</td>
+        <td>${Number(f.cumplidas_tarde) || 0}</td>
+        <td>${Number(f.cumplidas_sin_evidencia) || 0}</td>
+        <td>${Number(f.no_cumplidas) || 0}</td>
+        <td>${vencidas + porVencer} <span class="muted">(${vencidas} / ${porVencer})</span></td>
+        <td>${tag}</td>
+      </tr>`;
+    }).join('');
+
+    const curso = filas.find((f) => f.mes_en_curso);
+    document.getElementById('pr-plan-nota').textContent =
+      'Acciones que vencían en el mes cerradas en plazo y con evidencia ÷ acciones que vencían en el mes. '
+      + 'Cerrar tarde y cerrar sin evidencia salen en columnas aparte porque las dos cosas cuentan como incumplimiento, '
+      + 'pero no son el mismo problema: una es de tiempo y la otra de soporte. '
+      + 'Las reprogramadas se cuentan debajo del mes: mover la fecha saca la acción del mes en que vencía, '
+      + 'y sin esa cuenta un 100% conseguido corriendo plazos se leería igual que uno limpio.'
+      + (curso && Number(curso.pendientes_por_vencer) > 0
+        ? ` El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a cambiar.`
         : '');
   },
 

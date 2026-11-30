@@ -1,0 +1,647 @@
+// Planes de mejora de desempeño (indicador 5).
+//
+// Ver sql/planes_mejora_2026-11-29.sql. Dos niveles: el PLAN es el objetivo
+// del mes y la ACCIÓN es lo que alguien tiene que hacer, con fecha y
+// evidencia. El indicador se mide sobre las acciones, nunca sobre los
+// planes: un plan no vence, lo que vence es cada acción.
+//
+// La regla que manda en toda esta pantalla: una acción solo cuenta como
+// cumplida si se cerró EN PLAZO y CON EVIDENCIA. Está en la fórmula del
+// documento y la exigen tanto la función como un CHECK de la tabla, así que
+// la pantalla no es el único sitio donde se cuida.
+
+function pmEscapeHtml(v) {
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Ojo con new Date("2026-01-01") a secas: lo interpreta como medianoche UTC
+// y en Colombia (UTC-5) muestra el día anterior.
+function pmFecha(iso) {
+  if (!iso) return '—';
+  const conHora = String(iso).includes('T') ? iso : `${iso}T00:00:00`;
+  return new Date(conHora).toLocaleDateString('es-CO');
+}
+
+function pmMesLargo(iso) {
+  if (!iso) return '';
+  const [a, m] = String(iso).slice(0, 7).split('-').map(Number);
+  const d = new Date(a, m - 1, 1);
+  const t = d.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function pmHoyIso() {
+  const h = new Date();
+  return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+}
+
+Router.register('planes-mejora', {
+  title: 'Planes de mejora',
+
+  async onEnter() {
+    if (!this._bound) {
+      document.getElementById('pm-mes').addEventListener('change', () => this._pintar());
+      document.getElementById('pm-nuevo').addEventListener('click', () => this._abrirPlan(null));
+      document.getElementById('pm-lista').addEventListener('click', (e) => this._click(e));
+      this._bound = true;
+    }
+    await this._load();
+  },
+
+  _puedeEditar() {
+    if (window.APP_ROLE === 'admin') return true;
+    if (window.APP_GRUPO === 'GESTION HUMANA') return true;
+    const p = (window.APP_PERMISOS_MODULOS || {})['planes-mejora'];
+    return !!(p && (p.agregar || p.editar));
+  },
+
+  _puedeBorrar() {
+    if (window.APP_ROLE === 'admin') return true;
+    if (window.APP_GRUPO === 'GESTION HUMANA') return true;
+    const p = (window.APP_PERMISOS_MODULOS || {})['planes-mejora'];
+    return !!(p && p.borrar);
+  },
+
+  async _load() {
+    const msg = document.getElementById('pm-msg');
+    try {
+      const [planes, indicador] = await Promise.all([
+        DB.getPlanesMejora(12),
+        DB.getIndicadorPlanes(12),
+      ]);
+      this._planes = planes;
+      this._indicador = indicador;
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      if (/42501|permiso/i.test(texto)) {
+        msg.textContent = 'Tu cuenta no tiene permiso para ver los planes de mejora.';
+      } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
+        msg.textContent = 'Falta correr sql/planes_mejora_2026-11-29.sql en la base de datos.';
+      } else {
+        msg.textContent = 'No se pudieron cargar los planes: ' + texto;
+      }
+      msg.className = 'form-msg error';
+      document.getElementById('pm-lista').innerHTML = '';
+      return;
+    }
+
+    // Las acciones de cada plan se piden de a uno: son pocas por plan y así
+    // la pantalla no depende de una consulta gigante.
+    this._acciones = {};
+    await Promise.all(this._planes.map(async (p) => {
+      try {
+        this._acciones[p.id] = await DB.getAccionesPlan(p.id);
+      } catch {
+        this._acciones[p.id] = [];
+      }
+    }));
+
+    this._montarMeses();
+    this._pintar();
+  },
+
+  _montarMeses() {
+    const sel = document.getElementById('pm-mes');
+    const previo = sel.value;
+    const meses = [...new Set(this._planes.map((p) => String(p.mes).slice(0, 7)))]
+      .sort().reverse();
+    // El mes actual siempre está en la lista aunque todavía no tenga planes:
+    // es donde se va a crear el primero.
+    const hoy = pmHoyIso().slice(0, 7);
+    if (!meses.includes(hoy)) meses.unshift(hoy);
+    sel.innerHTML = meses.map((m) => `<option value="${m}">${pmEscapeHtml(pmMesLargo(m))}</option>`).join('');
+    sel.value = meses.includes(previo) ? previo : meses[0];
+  },
+
+  _pintar() {
+    const mes = document.getElementById('pm-mes').value;
+    const msg = document.getElementById('pm-msg');
+    const puede = this._puedeEditar();
+    document.getElementById('pm-nuevo').classList.toggle('hidden', !puede);
+
+    const delMes = (this._planes || []).filter((p) => String(p.mes).slice(0, 7) === mes);
+    const ind = (this._indicador || []).find((f) => String(f.mes).slice(0, 7) === mes);
+
+    const todasAcciones = delMes.flatMap((p) => this._acciones[p.id] || []);
+    const hoy = pmHoyIso();
+    const vencidas = todasAcciones.filter(
+      (a) => a.estado === 'pendiente' && String(a.fecha_compromiso) < hoy).length;
+    const reprogramadas = todasAcciones.filter(
+      (a) => (Number(a.veces_reprogramada) || 0) > 0).length;
+
+    document.getElementById('pm-kpi-planes').textContent = delMes.length;
+    document.getElementById('pm-kpi-vencidas').textContent = vencidas;
+    document.getElementById('pm-kpi-reprogramadas').textContent = reprogramadas;
+    document.getElementById('pm-kpi-cumplimiento').textContent =
+      ind && ind.pct !== null && ind.pct !== undefined
+        ? `${Number(ind.pct).toFixed(1).replace('.', ',')}%` : '—';
+    // Un 0% en el mes en curso casi nunca es un incumplimiento: es que
+    // todavía no ha vencido nada. Se dice en la etiqueta, porque el número
+    // solo no lo distingue de un 0% de verdad.
+    const porVencer = ind ? (Number(ind.pendientes_por_vencer) || 0) : 0;
+    document.getElementById('pm-kpi-cumplimiento-label').textContent =
+      ind && ind.mes_en_curso && porVencer
+        ? `Cumplimiento del mes · ${porVencer} con plazo por delante`
+        : 'Cumplimiento del mes (meta ≥ 90%)';
+
+    if (!delMes.length) {
+      msg.textContent = puede
+        ? 'No hay planes registrados para este mes. Crea el primero con "Nuevo plan".'
+        : 'No hay planes registrados para este mes.';
+      msg.className = 'form-msg';
+      document.getElementById('pm-lista').innerHTML = '';
+      document.getElementById('pm-nota').textContent = '';
+      return;
+    }
+    msg.className = 'form-msg hidden';
+
+    document.getElementById('pm-lista').innerHTML =
+      delMes.map((p) => this._tarjetaPlan(p, puede)).join('');
+
+    const curso = ind && ind.mes_en_curso;
+    document.getElementById('pm-nota').textContent =
+      'Indicador 5 = acciones que vencían en el mes cerradas en plazo y con evidencia ÷ acciones que vencían en el mes. '
+      + 'Cerrar una acción después de su fecha de compromiso cuenta como incumplimiento, y marcarla cumplida sin evidencia no cuenta. '
+      + 'Reprogramar mueve la acción al mes nuevo: por eso se cuenta aparte, para que un 100% logrado moviendo fechas no se lea como un 100% limpio.'
+      + (curso ? ' El mes en curso todavía tiene acciones con plazo por delante, así que su porcentaje va a cambiar.' : '');
+  },
+
+  _tarjetaPlan(p, puede) {
+    const acciones = this._acciones[p.id] || [];
+    const hoy = pmHoyIso();
+    const cuentan = acciones.filter((a) => a.cuenta_en_el_indicador).length;
+
+    const filas = acciones.length
+      ? acciones.map((a) => this._filaAccion(a, hoy, puede)).join('')
+      : `<tr><td colspan="5" class="muted">Este plan todavía no tiene acciones.
+           Sin acciones no entra al indicador: lo que se mide son las acciones.</td></tr>`;
+
+    const estadoTag = p.estado === 'cerrado'
+      ? '<span class="tag completo">Cerrado</span>'
+      : p.estado === 'anulado'
+        ? '<span class="tag descartado">Anulado</span>'
+        : '<span class="tag pendiente">Abierto</span>';
+
+    return `
+    <div class="panel-card chart-card" style="margin-bottom:1rem">
+      <div class="section-heading" style="display:flex;align-items:flex-start;gap:0.75rem;flex-wrap:wrap">
+        <h2 style="flex:1;min-width:14rem">${pmEscapeHtml(p.nombre)}</h2>
+        ${estadoTag}
+        ${puede ? `<button type="button" class="btn-secondary" data-pm-editar-plan="${p.id}">Editar</button>
+          <button type="button" class="btn-secondary" data-pm-nueva-accion="${p.id}">Agregar acción</button>` : ''}
+        ${this._puedeBorrar() ? `<button type="button" class="btn-secondary" data-pm-borrar-plan="${p.id}">Borrar</button>` : ''}
+      </div>
+
+      ${p.objetivo ? `<p class="empty-note">${pmEscapeHtml(p.objetivo)}</p>` : ''}
+      <p class="empty-note">
+        ${p.responsable ? `<strong>Responsable:</strong> ${pmEscapeHtml(p.responsable)}. ` : ''}
+        ${p.indicador ? `<strong>Indicador del plan:</strong> ${pmEscapeHtml(p.indicador)}. ` : ''}
+        ${p.meta ? `<strong>Meta:</strong> ${pmEscapeHtml(p.meta)}.` : ''}
+      </p>
+      <p class="empty-note">
+        ${acciones.length} ${acciones.length === 1 ? 'acción' : 'acciones'} ·
+        ${cuentan} ${cuentan === 1 ? 'cuenta' : 'cuentan'} para el indicador
+        ${Number(p.vencidas) ? ` · <strong>${p.vencidas} vencida${Number(p.vencidas) === 1 ? '' : 's'} sin cerrar</strong>` : ''}
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Acción</th>
+              <th>Vence</th>
+              <th>Cerrada</th>
+              <th>Estado</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>
+      ${p.observaciones ? `<p class="empty-note">${pmEscapeHtml(p.observaciones)}</p>` : ''}
+    </div>`;
+  },
+
+  _filaAccion(a, hoy, puede) {
+    const vencida = a.estado === 'pendiente' && String(a.fecha_compromiso) < hoy;
+    // Tres estados que no son lo mismo y por eso no comparten etiqueta:
+    // cumplida y contada, cumplida pero fuera de plazo o sin evidencia, y
+    // sin cerrar. La segunda es la que se pierde si solo se dice "cumplida".
+    let tag;
+    if (a.estado === 'cumplida') {
+      tag = a.cuenta_en_el_indicador
+        ? '<span class="tag activo">Cumplida en plazo</span>'
+        : `<span class="tag pendiente">Cumplida, no cuenta</span>`;
+    } else if (a.estado === 'no_cumplida') {
+      tag = '<span class="tag descartado">No cumplida</span>';
+    } else {
+      tag = vencida
+        ? '<span class="tag pendiente">Vencida</span>'
+        : '<span class="tag">Pendiente</span>';
+    }
+
+    const motivoNoCuenta = (a.estado === 'cumplida' && !a.cuenta_en_el_indicador)
+      ? (!a.evidencia ? '<br><span class="muted">No cuenta: sin evidencia</span>'
+                      : '<br><span class="muted">No cuenta: se cerró después de la fecha</span>')
+      : '';
+
+    const repro = Number(a.veces_reprogramada) || 0;
+    // El responsable va aquí dentro y no en columna propia: con columna, la
+    // tabla se pasaba de ancho y los botones quedaban detrás de un scroll.
+    const detalle = [
+      a.responsable ? pmEscapeHtml(a.responsable) : '',
+      a.empleado_nombre ? `Compromiso de ${pmEscapeHtml(a.empleado_nombre)}` : '',
+      a.evidencia ? `Evidencia: ${pmEscapeHtml(a.evidencia)}` : '',
+      repro ? `Reprogramada ${repro} ${repro === 1 ? 'vez' : 'veces'}`
+        + (a.fecha_compromiso_original ? ` (era ${pmFecha(a.fecha_compromiso_original)})` : '') : '',
+    ].filter(Boolean).join(' · ');
+
+    const acciones = !puede ? '' : (a.estado === 'pendiente'
+      ? `<button type="button" class="btn-secondary" data-pm-cerrar="${a.id}">Cerrar</button>
+         <button type="button" class="btn-secondary" data-pm-reprogramar="${a.id}">Aplazar</button>
+         <button type="button" class="btn-secondary" data-pm-editar-accion="${a.id}">Editar</button>`
+      : `<button type="button" class="btn-secondary" data-pm-cerrar="${a.id}">Corregir</button>
+         <button type="button" class="btn-secondary" data-pm-reabrir="${a.id}">Reabrir</button>`)
+      + (this._puedeBorrar()
+        ? ` <button type="button" class="btn-secondary" data-pm-borrar-accion="${a.id}">Borrar</button>` : '');
+
+    return `
+    <tr>
+      <td>${pmEscapeHtml(a.descripcion)}${detalle ? `<br><span class="muted">${detalle}</span>` : ''}</td>
+      <td>${pmFecha(a.fecha_compromiso)}</td>
+      <td>${a.fecha_verificacion ? pmFecha(a.fecha_verificacion) : '<span class="muted">—</span>'}</td>
+      <td>${tag}${motivoNoCuenta}</td>
+      <td style="white-space:nowrap">${acciones}</td>
+    </tr>`;
+  },
+
+  _accionPorId(id) {
+    for (const k of Object.keys(this._acciones || {})) {
+      const f = (this._acciones[k] || []).find((a) => a.id === id);
+      if (f) return f;
+    }
+    return null;
+  },
+
+  _click(e) {
+    const btn = e.target.closest('button[data-pm-editar-plan], button[data-pm-nueva-accion],'
+      + 'button[data-pm-borrar-plan], button[data-pm-cerrar], button[data-pm-reprogramar],'
+      + 'button[data-pm-editar-accion], button[data-pm-reabrir], button[data-pm-borrar-accion]');
+    if (!btn) return;
+    const d = btn.dataset;
+    if (d.pmEditarPlan) return this._abrirPlan(d.pmEditarPlan);
+    if (d.pmNuevaAccion) return this._abrirAccion(d.pmNuevaAccion, null);
+    if (d.pmBorrarPlan) return this._borrarPlan(d.pmBorrarPlan);
+    if (d.pmCerrar) return this._abrirCerrar(d.pmCerrar);
+    if (d.pmReprogramar) return this._reprogramar(d.pmReprogramar);
+    if (d.pmEditarAccion) {
+      const a = this._accionPorId(d.pmEditarAccion);
+      return a ? this._abrirAccion(a.plan_id, a) : undefined;
+    }
+    if (d.pmReabrir) return this._mover(d.pmReabrir, 'pendiente');
+    if (d.pmBorrarAccion) return this._borrarAccion(d.pmBorrarAccion);
+    return undefined;
+  },
+
+  _cerrarModal() {
+    document.getElementById('modal-backdrop').classList.add('hidden');
+  },
+
+  _abrirPlan(id) {
+    const p = id ? (this._planes || []).find((x) => x.id === id) : null;
+    const mes = document.getElementById('pm-mes').value;
+    // En el modal sí se ofrece el mes entrante: un plan se define antes de
+    // que empiece el mes. En el filtro de arriba no, para no dejar siempre
+    // un mes vacío a la vista.
+    const hoy = new Date();
+    const sig = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1);
+    const sigKey = `${sig.getFullYear()}-${String(sig.getMonth() + 1).padStart(2, '0')}`;
+    const meses = [...new Set([sigKey,
+      ...[...document.getElementById('pm-mes').options].map((o) => o.value)])]
+      .sort().reverse();
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">${p ? 'Editar plan' : 'Nuevo plan de mejora'}</span>
+      </div>
+      <div class="modal-section">
+        <form class="form" id="pm-plan-form">
+          <label>Nombre del plan <span class="req-star">*</span>
+            <input type="text" id="pm-p-nombre" value="${pmEscapeHtml(p ? p.nombre : '')}" required />
+          </label>
+          <label>Objetivo
+            <textarea id="pm-p-objetivo" rows="2">${pmEscapeHtml(p ? (p.objetivo || '') : '')}</textarea>
+          </label>
+          <div class="form-row">
+            <label>Indicador del plan
+              <input type="text" id="pm-p-indicador" value="${pmEscapeHtml(p ? (p.indicador || '') : '')}"
+                placeholder="Vacantes cubiertas / Vacantes solicitadas" />
+            </label>
+            <label>Meta
+              <input type="text" id="pm-p-meta" value="${pmEscapeHtml(p ? (p.meta || '') : '')}" placeholder="100%" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>Responsable
+              <input type="text" id="pm-p-responsable" value="${pmEscapeHtml(p ? (p.responsable || '') : '')}" />
+            </label>
+            <label>Mes
+              <select id="pm-p-mes">
+                ${meses.map((m) => `<option value="${m}"${(p ? String(p.mes).slice(0, 7) : mes) === m ? ' selected' : ''}>${pmEscapeHtml(pmMesLargo(m))}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <label>De dónde sale
+            <select id="pm-p-origen">
+              <option value="mensual">Del plan mensual de Gerencia</option>
+              <option value="evaluacion">De una evaluación de desempeño</option>
+              <option value="disciplinario">De un proceso disciplinario</option>
+              <option value="otro">Otro</option>
+            </select>
+          </label>
+          <label>Observaciones
+            <input type="text" id="pm-p-obs" value="${pmEscapeHtml(p ? (p.observaciones || '') : '')}" placeholder="Opcional" />
+          </label>
+          <div>
+            <button type="submit">${p ? 'Guardar cambios' : 'Crear plan'}</button>
+            <p id="pm-p-msg" class="form-msg"></p>
+          </div>
+        </form>
+      </div>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+    if (p) document.getElementById('pm-p-origen').value = p.origen || 'mensual';
+
+    document.getElementById('pm-plan-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = document.getElementById('pm-p-msg');
+      const nombre = document.getElementById('pm-p-nombre').value.trim();
+      if (!nombre) {
+        msg.textContent = 'El plan necesita un nombre.';
+        msg.className = 'form-msg error';
+        return;
+      }
+      Loading.show('Guardando…');
+      try {
+        await DB.guardarPlanMejora({
+          id: p ? p.id : null,
+          nombre,
+          objetivo: document.getElementById('pm-p-objetivo').value.trim() || null,
+          indicador: document.getElementById('pm-p-indicador').value.trim() || null,
+          meta: document.getElementById('pm-p-meta').value.trim() || null,
+          responsable: document.getElementById('pm-p-responsable').value.trim() || null,
+          mes: `${document.getElementById('pm-p-mes').value}-01`,
+          origen: document.getElementById('pm-p-origen').value,
+          observaciones: document.getElementById('pm-p-obs').value.trim() || null,
+        });
+        this._cerrarModal();
+        await this._load();
+      } catch (err) {
+        msg.textContent = this._error(err);
+        msg.className = 'form-msg error';
+      } finally {
+        Loading.hide();
+      }
+    });
+  },
+
+  _abrirAccion(planId, a) {
+    const plan = (this._planes || []).find((x) => x.id === planId);
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">${a ? 'Editar acción' : 'Nueva acción'}${plan ? ` — ${pmEscapeHtml(plan.nombre)}` : ''}</span>
+      </div>
+      <div class="modal-section">
+        <form class="form" id="pm-accion-form">
+          <label>Qué hay que hacer <span class="req-star">*</span>
+            <input type="text" id="pm-a-desc" value="${pmEscapeHtml(a ? a.descripcion : '')}" required />
+          </label>
+          <div class="form-row">
+            <label>Responsable
+              <input type="text" id="pm-a-resp" value="${pmEscapeHtml(a ? (a.responsable || '') : '')}" />
+            </label>
+            <label>Fecha de compromiso <span class="req-star">*</span>
+              <input type="date" id="pm-a-fecha" value="${pmEscapeHtml(a ? (a.fecha_compromiso || '') : '')}" required />
+            </label>
+          </div>
+          <label>Observación
+            <input type="text" id="pm-a-obs" value="${pmEscapeHtml(a ? (a.observacion || '') : '')}" placeholder="Opcional" />
+          </label>
+          ${a && a.estado !== 'pendiente'
+            ? '<p class="empty-note">La fecha de compromiso no se puede cambiar aquí porque la acción ya está cerrada: reábrela, o usa "Reprogramar" si se corrió el plazo.</p>'
+            : ''}
+          <div>
+            <button type="submit">${a ? 'Guardar cambios' : 'Agregar acción'}</button>
+            <p id="pm-a-msg" class="form-msg"></p>
+          </div>
+        </form>
+      </div>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    document.getElementById('pm-accion-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = document.getElementById('pm-a-msg');
+      const desc = document.getElementById('pm-a-desc').value.trim();
+      const fecha = document.getElementById('pm-a-fecha').value;
+      if (!desc || !fecha) {
+        msg.textContent = 'La acción necesita qué hay que hacer y para cuándo.';
+        msg.className = 'form-msg error';
+        return;
+      }
+      Loading.show('Guardando…');
+      try {
+        await DB.guardarAccionPlan({
+          id: a ? a.id : null,
+          planId,
+          descripcion: desc,
+          responsable: document.getElementById('pm-a-resp').value.trim() || null,
+          fechaCompromiso: fecha,
+          observacion: document.getElementById('pm-a-obs').value.trim() || null,
+        });
+        this._cerrarModal();
+        await this._load();
+      } catch (err) {
+        msg.textContent = this._error(err);
+        msg.className = 'form-msg error';
+      } finally {
+        Loading.hide();
+      }
+    });
+  },
+
+  _abrirCerrar(id) {
+    const a = this._accionPorId(id);
+    if (!a) return;
+    const hoy = pmHoyIso();
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">Cerrar acción</span>
+      </div>
+      <div class="modal-section">
+        <p class="prose-p">${pmEscapeHtml(a.descripcion)}</p>
+        <p class="empty-note">Vencía el ${pmFecha(a.fecha_compromiso)}.
+          Cerrarla después de esa fecha, o sin evidencia, la deja por fuera del indicador.</p>
+        <form class="form" id="pm-cerrar-form">
+          <label>Resultado
+            <select id="pm-c-estado">
+              <option value="cumplida">Se cumplió</option>
+              <option value="no_cumplida">No se cumplió</option>
+            </select>
+          </label>
+          <div class="form-row">
+            <label>Fecha de verificación <span class="req-star">*</span>
+              <input type="date" id="pm-c-fecha" value="${hoy}" max="${hoy}" required />
+            </label>
+          </div>
+          <label>Evidencia <span class="req-star" id="pm-c-ev-req">*</span>
+            <input type="text" id="pm-c-evidencia" value="${pmEscapeHtml(a.evidencia || '')}"
+              placeholder="Acta firmada del 12/11, correo a coordinadores, contrato…" />
+          </label>
+          <label>Enlace a la evidencia
+            <input type="url" id="pm-c-url" value="${pmEscapeHtml(a.evidencia_url || '')}" placeholder="Opcional" />
+          </label>
+          <label>Observación
+            <input type="text" id="pm-c-obs" placeholder="Opcional" />
+          </label>
+          <div>
+            <button type="submit">Cerrar la acción</button>
+            <p id="pm-c-msg" class="form-msg"></p>
+          </div>
+        </form>
+      </div>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    const estadoSel = document.getElementById('pm-c-estado');
+    // Si ya estaba cerrada, el modal abre con el resultado que tenía: esto
+    // también es el "Corregir cierre".
+    estadoSel.value = a.estado === 'no_cumplida' ? 'no_cumplida' : 'cumplida';
+
+    // La evidencia solo es obligatoria para dar algo por cumplido: a un
+    // incumplimiento no se le exige papel. Se esconde el asterisco, no se
+    // reescribe la etiqueta -- reescribirla destruiría el campo de adentro.
+    const req = document.getElementById('pm-c-ev-req');
+    const sincronizar = () => {
+      req.classList.toggle('hidden', estadoSel.value !== 'cumplida');
+    };
+    estadoSel.addEventListener('change', sincronizar);
+    sincronizar();
+
+    document.getElementById('pm-cerrar-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = document.getElementById('pm-c-msg');
+      const estado = estadoSel.value;
+      const evidencia = document.getElementById('pm-c-evidencia').value.trim();
+      if (estado === 'cumplida' && !evidencia) {
+        msg.textContent = 'Para darla por cumplida hay que decir con qué evidencia.';
+        msg.className = 'form-msg error';
+        return;
+      }
+      Loading.show('Guardando…');
+      try {
+        await DB.cerrarAccionPlan({
+          id,
+          estado,
+          fechaVerificacion: document.getElementById('pm-c-fecha').value || null,
+          evidencia: evidencia || null,
+          evidenciaUrl: document.getElementById('pm-c-url').value.trim() || null,
+          observacion: document.getElementById('pm-c-obs').value.trim() || null,
+        });
+        this._cerrarModal();
+        await this._load();
+      } catch (err) {
+        msg.textContent = this._error(err);
+        msg.className = 'form-msg error';
+      } finally {
+        Loading.hide();
+      }
+    });
+  },
+
+  async _reprogramar(id) {
+    const a = this._accionPorId(id);
+    if (!a) return;
+    const nueva = prompt(`Nueva fecha de compromiso (aaaa-mm-dd).\n\n`
+      + `Hoy vence el ${a.fecha_compromiso}. Mover la fecha saca esta acción del mes `
+      + `en el que vencía, así que la reprogramación queda contada.`);
+    if (nueva === null) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nueva.trim())) {
+      alert('La fecha va en formato aaaa-mm-dd.');
+      return;
+    }
+    const motivo = prompt('¿Por qué se reprograma?');
+    if (motivo === null) return;
+    if (!motivo.trim()) {
+      alert('Reprogramar exige decir por qué.');
+      return;
+    }
+    Loading.show('Guardando…');
+    try {
+      await DB.reprogramarAccionPlan({ id, nuevaFecha: nueva.trim(), motivo: motivo.trim() });
+      await this._load();
+    } catch (err) {
+      alert(this._error(err));
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  async _mover(id, estado) {
+    Loading.show('Guardando…');
+    try {
+      await DB.cerrarAccionPlan({ id, estado });
+      await this._load();
+    } catch (err) {
+      alert(this._error(err));
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  async _borrarPlan(id) {
+    const p = (this._planes || []).find((x) => x.id === id);
+    if (!p) return;
+    const n = (this._acciones[id] || []).length;
+    if (!confirm(`¿Borrar el plan "${p.nombre}"?\n\n`
+      + (n ? `Se borran también sus ${n} acción(es), y con ellas lo que aportaban al indicador 5 `
+           : 'No tiene acciones. ')
+      + 'de los meses en que vencían. Esto no se puede deshacer.')) return;
+    Loading.show('Borrando…');
+    try {
+      await DB.eliminarPlanMejora(id);
+      await this._load();
+    } catch (err) {
+      alert(this._error(err));
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  async _borrarAccion(id) {
+    const a = this._accionPorId(id);
+    if (!a) return;
+    if (!confirm(`¿Borrar la acción "${a.descripcion}"?\n\n`
+      + 'Sale del indicador del mes en que vencía. Si no se va a hacer, lo correcto '
+      + 'es cerrarla como "No se cumplió": así queda el registro.')) return;
+    Loading.show('Borrando…');
+    try {
+      await DB.eliminarAccionPlan(id);
+      await this._load();
+    } catch (err) {
+      alert(this._error(err));
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  _error(err) {
+    const t = String((err && err.message) || err || '');
+    if (/42501|permiso/i.test(t)) return 'Tu cuenta no tiene permiso para esta acción.';
+    if (/kardex_acciones_cumplida_completa/.test(t)) return 'Una acción cumplida necesita fecha de verificación y evidencia.';
+    if (/kardex_acciones_reprogramada_con_motivo/.test(t)) return 'Reprogramar exige decir por qué.';
+    if (/kardex_acciones_descripcion_no_vacia/.test(t)) return 'La acción necesita una descripción.';
+    if (/kardex_planes_nombre_no_vacio/.test(t)) return 'El plan necesita un nombre.';
+    return t.replace(/^.*?:\s*/, '') || 'No se pudo guardar.';
+  },
+});

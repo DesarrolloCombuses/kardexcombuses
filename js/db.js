@@ -1538,6 +1538,100 @@ const DB = {
     if (error) throw error;
   },
 
+  // ---- Planes de mejora (indicador 5) -----------------------------------
+  // Ver sql/planes_mejora_2026-11-29.sql. El indicador se mide sobre las
+  // acciones, no sobre los planes.
+
+  async getPlanesMejora(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_planes_listar', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getAccionesPlan(planId) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_plan_acciones_listar', { p_plan_id: planId });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getIndicadorPlanes(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_indicador_planes', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async guardarPlanMejora({ id = null, nombre, objetivo = null, indicador = null,
+                            meta = null, responsable = null, mes,
+                            origen = 'mensual', observaciones = null }) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_plan_guardar', {
+        p_id: id,
+        p_nombre: nombre,
+        p_objetivo: objetivo,
+        p_indicador: indicador,
+        p_meta: meta,
+        p_responsable: responsable,
+        p_mes: mes,
+        p_origen: origen,
+        p_observaciones: observaciones,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async guardarAccionPlan({ id = null, planId = null, descripcion, responsable = null,
+                            employeeId = null, fechaCompromiso, observacion = null }) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_accion_guardar', {
+        p_id: id,
+        p_plan_id: planId,
+        p_descripcion: descripcion,
+        p_responsable: responsable,
+        p_employee_id: employeeId,
+        p_fecha_compromiso: fechaCompromiso,
+        p_observacion: observacion,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async cerrarAccionPlan({ id, estado, fechaVerificacion = null, evidencia = null,
+                           evidenciaUrl = null, observacion = null }) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_accion_cerrar', {
+        p_id: id,
+        p_estado: estado,
+        p_fecha_verificacion: fechaVerificacion,
+        p_evidencia: evidencia,
+        p_evidencia_url: evidenciaUrl,
+        p_observacion: observacion,
+      });
+    if (error) throw error;
+  },
+
+  async reprogramarAccionPlan({ id, nuevaFecha, motivo }) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_accion_reprogramar', {
+        p_id: id,
+        p_nueva_fecha: nuevaFecha,
+        p_motivo: motivo,
+      });
+    if (error) throw error;
+  },
+
+  async eliminarPlanMejora(id) {
+    const { error } = await window.supabaseClient.rpc('kardex_plan_eliminar', { p_id: id });
+    if (error) throw error;
+  },
+
+  async eliminarAccionPlan(id) {
+    const { error } = await window.supabaseClient.rpc('kardex_accion_eliminar', { p_id: id });
+    if (error) throw error;
+  },
+
   // ---- Organigrama ------------------------------------------------------
   // Ver sql/organigrama_2026-11-29.sql. Devuelve la estructura con el conteo
   // de personas ya calculado contra employees: la pantalla no cuenta nada.
