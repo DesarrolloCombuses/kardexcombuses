@@ -820,6 +820,53 @@
             </div>
           </div>
 
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
+              <h2>Vacantes autorizadas</h2>
+              <span class="muted" style="margin-left:auto">La fecha de aprobación de la requisición es el día 0 del indicador 6</span>
+            </div>
+            <p class="form-msg" id="vac-msg">Consultando vacantes…</p>
+
+            <form id="vac-form" class="form" style="margin-bottom:0.75rem">
+              <div class="fieldset-grid">
+                <label>Cargo <span class="req-star">*</span><input type="text" id="vac-cargo" list="aspirante-cargo-list" /></label>
+                <label>Área<input type="text" id="vac-area" list="aspirante-area-list" placeholder="Opcional" /></label>
+                <label>Ámbito <span class="req-star">*</span>
+                  <select id="vac-ambito">
+                    <option value="conductores">Conductores</option>
+                    <option value="operativos">Cargos operativos</option>
+                    <option value="administrativos">Cargos administrativos</option>
+                  </select>
+                </label>
+                <label>Aprobación de la requisición <span class="req-star">*</span><input type="date" id="vac-fecha" /></label>
+                <label>Observaciones<input type="text" id="vac-obs" placeholder="Opcional" /></label>
+              </div>
+              <div>
+                <button type="submit" id="vac-guardar">Registrar vacante</button>
+                <button type="button" id="vac-cancelar" class="btn-secondary hidden">Cancelar edición</button>
+                <p id="vac-form-msg" class="form-msg"></p>
+              </div>
+            </form>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Cargo</th>
+                    <th>Ámbito</th>
+                    <th>Aprobada</th>
+                    <th>Ingreso</th>
+                    <th>Días</th>
+                    <th>Estado</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="vac-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="vac-nota"></p>
+          </div>
+
           <form id="aspirante-form" class="form panel-card" style="margin-bottom:1.25rem">
             <div class="fieldset-grid">
               <label>Nombre completo<input type="text" id="aspirante-nombre" required /></label>
@@ -1620,6 +1667,30 @@
               </table>
             </div>
             <p class="empty-note" id="pr-eval-nota"></p>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
+              <h2>6. Tiempo de cobertura de vacantes</h2>
+              <span class="muted" style="margin-left:auto">Días entre la aprobación de la requisición y el ingreso efectivo</span>
+            </div>
+            <p class="form-msg" id="pr-vac-msg">Consultando vacantes…</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th>Conductores<br><span class="muted">promedio (vacantes)</span></th>
+                    <th>Operativos<br><span class="muted">promedio (vacantes)</span></th>
+                    <th>Administrativos<br><span class="muted">promedio (vacantes)</span></th>
+                    <th>6. Promedio general<br><span class="muted">meta ≤ 15 días</span></th>
+                  </tr>
+                </thead>
+                <tbody id="pr-vac-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="pr-vac-abiertas"></p>
+            <p class="empty-note" id="pr-vac-nota"></p>
           </div>
 
           <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">

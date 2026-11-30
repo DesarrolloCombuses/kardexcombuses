@@ -1474,6 +1474,70 @@ const DB = {
     return data;
   },
 
+  // ---- Vacantes (indicador 6: tiempo de cobertura) ----------------------
+  // Ver sql/vacantes_cobertura_2026-11-29.sql. El reloj arranca con la
+  // aprobación de la requisición y lo para el ingreso efectivo.
+
+  async getVacantes(meses = 6, incluirCerradas = true) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_vacantes_listar', {
+        p_meses: meses,
+        p_incluir_cerradas: incluirCerradas,
+      });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getIndicadorCoberturaVacantes(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_indicador_cobertura', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  // El ámbito lo propone el servidor para que la pantalla y el indicador
+  // clasifiquen igual; si va null, la función lo deduce del cargo.
+  async sugerirAmbitoVacante(cargo, area = null) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_vacante_ambito_sugerido', { p_cargo: cargo, p_area: area });
+    if (error) throw error;
+    return data;
+  },
+
+  async guardarVacante({ id = null, cargo, area = null, ambito = null,
+                         fechaAprobacion, observaciones = null }) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_vacante_guardar', {
+        p_id: id,
+        p_cargo: cargo,
+        p_area: area,
+        p_ambito: ambito,
+        p_fecha_aprobacion: fechaAprobacion,
+        p_observaciones: observaciones,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async cambiarEstadoVacante({ id, estado, fechaCobertura = null,
+                               aspiranteId = null, motivo = null }) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_vacante_cambiar_estado', {
+        p_id: id,
+        p_estado: estado,
+        p_fecha_cobertura: fechaCobertura,
+        p_aspirante_id: aspiranteId,
+        p_motivo: motivo,
+      });
+    if (error) throw error;
+  },
+
+  async eliminarVacante(id) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_vacante_eliminar', { p_id: id });
+    if (error) throw error;
+  },
+
   // ---- Actividades ------------------------------------------------------------
   // Ver sql/actividades_2026-09-22.sql. Una actividad agrupa muchos
   // registros individuales de "a quién se le dio esto" (firma + foto del

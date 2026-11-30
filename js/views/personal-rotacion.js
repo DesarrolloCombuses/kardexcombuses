@@ -655,6 +655,7 @@ Router.register('personal-rotacion', {
     this._renderAusentismo();
     this._renderAusentismoIncapacidad();
     this._renderEvaluacionContratos();
+    this._renderCoberturaVacantes();
     this._cargarMedicionesGH();
     // El tablero se pinta ya con lo que se calcula en el cliente (1, 9 y 10)
     // y lo vuelven a llamar las dos consultas de arriba cuando responden,
@@ -688,7 +689,11 @@ Router.register('personal-rotacion', {
     { n: 3, nombre: 'Cumplimiento de evaluaciones de desempeño', meta: '100%', unidad: '%', mejor: 'mayor', fuente: null },
     { n: 4, nombre: 'Seguimiento a contratos de 3 meses', meta: '100%', unidad: '%', mejor: 'mayor', fuente: 'contratos' },
     { n: 5, nombre: 'Cumplimiento de planes de mejora', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: null },
-    { n: 6, nombre: 'Tiempo de cobertura de vacantes', meta: '≤ 15 días', unidad: 'días', mejor: 'menor', fuente: null },
+    // El 6 es el único que se mide Y se puede reportar a mano. Lo mide
+    // kardex_vacantes, pero esa tabla solo conoce las vacantes que alguien
+    // registró: un mes sin vacantes registradas no tiene medición, y ahí el
+    // número que reportó Gestión Humana sigue siendo el único que hay.
+    { n: 6, nombre: 'Tiempo de cobertura de vacantes', meta: '≤ 15 días', unidad: 'días', mejor: 'menor', fuente: 'vacantes', reportable: true },
     { n: 7, nombre: 'Cumplimiento de capacitación', meta: '≥ 95%', unidad: '%', mejor: 'mayor', fuente: null },
     { n: 8, nombre: 'Accidentalidad laboral', meta: 'Decreciente', unidad: '%', mejor: 'menor', fuente: null },
     { n: 9, nombre: 'Retención de personal nuevo', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: 'retencion' },
@@ -713,6 +718,14 @@ Router.register('personal-rotacion', {
     if (fuente === 'contratos') {
       const f = (this._evalMeses || []).find((m) => String(m.mes || '').slice(0, 7) === key);
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
+    }
+    if (fuente === 'vacantes') {
+      // La fila 'total' del mes. Si no hay, el mes no tiene vacantes
+      // cerradas registradas: se devuelve null para que el tablero caiga en
+      // lo que Gestión Humana reportó, en vez de pintar un cero.
+      const f = (this._coberturaMeses || []).find(
+        (m) => m.ambito === 'total' && String(m.mes || '').slice(0, 7) === key);
+      return f && f.promedio !== null && f.promedio !== undefined ? Number(f.promedio) : null;
     }
     return null;
   },
@@ -808,8 +821,12 @@ Router.register('personal-rotacion', {
   // Registrar a mano la medición de un mes. Solo se ofrecen los indicadores
   // que el ERP NO calcula solo: para los otros, dejar escribir un número a
   // mano seria abrir la puerta a que alguien "corrija" una medición real.
+  // La excepción es el 6, marcado `reportable`: se mide, pero solo sobre las
+  // vacantes registradas, así que un mes sin registrar sigue necesitando el
+  // número de Gestión Humana. Aun así el medido manda: lo que se escriba a
+  // mano no tapa un promedio calculado (ver _celdaTablero).
   _abrirRegistrarMedicion() {
-    const candidatos = this.TABLERO.filter((i) => !i.fuente);
+    const candidatos = this.TABLERO.filter((i) => !i.fuente || i.reportable);
     const sel = document.getElementById('pr-tablero-mes');
     const mes = (sel && sel.value) || this._mesAnterior(this._meses12[0]);
 
@@ -1220,6 +1237,118 @@ Router.register('personal-rotacion', {
       + (curso && Number(curso.pendientes_por_vencer) > 0
         ? `El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a subir.`
         : '');
+  },
+
+  // Indicador 6: tiempo de cobertura de vacantes. El reloj lo llevan las dos
+  // fechas de kardex_vacantes (aprobación de la requisición e ingreso
+  // efectivo); aquí solo se pinta. Va separado en los tres ámbitos que pide
+  // el documento, y con las vacantes abiertas al lado, porque un promedio
+  // bajo puede convivir con una vacante que lleva tres meses sin cubrirse:
+  // esa todavía no entró a ningún promedio.
+  async _renderCoberturaVacantes() {
+    const tbody = document.getElementById('pr-vac-tbody');
+    const msg = document.getElementById('pr-vac-msg');
+    if (!tbody || !msg) return;
+
+    let filas = [];
+    let abiertas = [];
+    try {
+      [filas, abiertas] = await Promise.all([
+        DB.getIndicadorCoberturaVacantes(12),
+        DB.getVacantes(12, false),
+      ]);
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      if (/42501|permiso/i.test(texto)) {
+        msg.textContent = 'Tu cuenta no tiene permiso para ver las vacantes.';
+      } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
+        msg.textContent = 'Falta correr sql/vacantes_cobertura_2026-11-29.sql en la base de datos.';
+      } else {
+        msg.textContent = 'No se pudo consultar el indicador de vacantes: ' + texto;
+      }
+      msg.className = 'form-msg error';
+      tbody.innerHTML = '';
+      return;
+    }
+
+    // El tablero de Gerencia relee de aquí, igual que el ausentismo y los
+    // contratos: cada consulta rellena lo suyo cuando llega.
+    this._coberturaMeses = filas;
+    this._renderTableroGerencia();
+
+    const AMBITOS = ['conductores', 'operativos', 'administrativos'];
+    const porMes = new Map();
+    filas.forEach((f) => {
+      const k = String(f.mes || '').slice(0, 7);
+      if (!porMes.has(k)) porMes.set(k, { mes: k, enCurso: !!f.mes_en_curso });
+      porMes.get(k)[f.ambito] = f;
+    });
+
+    const dec = (v) => (v === null || v === undefined
+      ? '—' : Number(v).toFixed(1).replace('.', ','));
+    const celda = (f) => (f
+      ? `${dec(f.promedio)} <span class="muted">(${Number(f.cubiertas) || 0})</span>`
+      : '<span class="muted">—</span>');
+
+    // Orden cronológico: la función devuelve del mes más reciente hacia
+    // atrás, igual que el indicador 4.
+    const meses = [...porMes.values()].reverse();
+
+    tbody.innerHTML = meses.map((m) => {
+      const total = m.total;
+      const prom = total && total.promedio !== null && total.promedio !== undefined
+        ? Number(total.promedio) : null;
+      const tag = prom === null
+        ? '<span class="muted">—</span>'
+        : `<span class="tag ${prom <= 15 ? 'activo' : 'pendiente'}">${dec(prom)} días</span>`;
+      return `
+      <tr>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(m.mes))}${m.enCurso ? ' <span class="muted">(en curso)</span>' : ''}</td>
+        ${AMBITOS.map((a) => `<td>${celda(m[a])}</td>`).join('')}
+        <td>${tag} <span class="muted">(${total ? (Number(total.cubiertas) || 0) : 0})</span></td>
+      </tr>`;
+    }).join('');
+
+    // Las vacantes abiertas y su antigüedad, que es lo que el documento pide
+    // reportar para que el promedio no oculte demoras.
+    const notaAbiertas = document.getElementById('pr-vac-abiertas');
+    if (notaAbiertas) {
+      if (!abiertas.length) {
+        notaAbiertas.textContent = 'No hay vacantes abiertas sin cubrir.';
+      } else {
+        const ordenadas = abiertas.slice()
+          .sort((a, b) => (Number(b.dias) || 0) - (Number(a.dias) || 0));
+        const detalle = ordenadas.slice(0, 5).map((v) => {
+          const d = Number(v.dias) || 0;
+          return `${prEscapeHtml(v.cargo || 'Sin cargo')} (${d} ${d === 1 ? 'día' : 'días'})`;
+        }).join(' · ');
+        const resto = ordenadas.length > 5 ? ` y ${ordenadas.length - 5} más` : '';
+        notaAbiertas.innerHTML = `<strong>${ordenadas.length} `
+          + `${ordenadas.length === 1 ? 'vacante abierta' : 'vacantes abiertas'} sin cubrir:</strong> `
+          + detalle + resto + '. Ninguna entra al promedio hasta que se cubra.';
+      }
+    }
+
+    const nota = document.getElementById('pr-vac-nota');
+    if (!meses.length) {
+      msg.textContent = 'Todavía no hay vacantes cubiertas registradas. '
+        + 'Se registran en Aspirantes → Vacantes autorizadas: la fecha de aprobación de la '
+        + 'requisición cuando se autoriza, y la de ingreso cuando entra la persona. '
+        + 'Mientras tanto el tablero muestra lo que Gestión Humana reportó a mano.';
+      msg.className = 'form-msg';
+      if (nota) nota.textContent = '';
+      return;
+    }
+    msg.className = 'form-msg hidden';
+
+    if (nota) {
+      nota.textContent = 'Suma de días calendario entre la aprobación de la requisición y el '
+        + 'ingreso efectivo ÷ vacantes cubiertas en el mes. Entre paréntesis, cuántas vacantes '
+        + 'hay detrás de cada promedio: un mes con una sola vacante no es un promedio, es esa '
+        + 'vacante. Solo cuenta lo que esté registrado aquí — una vacante que se cubra sin '
+        + 'registrarse no aparece ni en el promedio ni entre las demoras. Las anuladas (se cayó '
+        + 'la requisición, se cubrió con un traslado interno) no entran.';
+    }
   },
 
   // Tramos de antigüedad al momento de salir. El orden es el de los

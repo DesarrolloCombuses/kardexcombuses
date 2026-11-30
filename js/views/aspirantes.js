@@ -62,6 +62,14 @@ Router.register('aspirantes', {
         document.getElementById(id).addEventListener('change', () => this._render());
       });
       document.getElementById('aspirantes-filtros-limpiar').addEventListener('click', () => this._limpiarFiltros());
+
+      document.getElementById('vac-form').addEventListener('submit', (e) => this._submitVacante(e));
+      document.getElementById('vac-cancelar').addEventListener('click', () => this._limpiarFormVacante());
+      // El ámbito se propone al salir del cargo, no en cada tecla: es una
+      // consulta al servidor.
+      document.getElementById('vac-cargo').addEventListener('change', () => this._sugerirAmbito());
+      document.getElementById('vac-tbody').addEventListener('click', (e) => this._clickVacantes(e));
+
       this._bound = true;
     }
     await this._load();
@@ -80,6 +88,9 @@ Router.register('aspirantes', {
     this._llenarFiltros(aspirantes);
     this._pintarStats(aspirantes);
     this._render();
+    // Sin await: consulta otra tabla y no tiene por qué retrasar el pintado
+    // de los aspirantes, que es lo que se viene a ver.
+    this._cargarVacantes();
   },
 
   // Sugiere el cargo/área que ya existen en Empleados (datalist: autocompleta
@@ -622,5 +633,344 @@ Router.register('aspirantes', {
       submitBtn.disabled = false;
       Loading.hide();
     }
+  },
+
+  // ---- Vacantes autorizadas (indicador 6) -------------------------------
+  //
+  // Por qué una lista aparte de los aspirantes: una vacante existe desde que
+  // se aprueba la requisición, cuando todavía no hay a quién registrar como
+  // aspirante, y puede pasar por varios candidatos antes de cerrarse. Las
+  // dos fechas de aquí son el reloj del indicador 6 de Gestión Humana (ver
+  // sql/vacantes_cobertura_2026-11-29.sql).
+
+  _puedeEditarVacantes() {
+    if (window.APP_ROLE === 'admin') return true;
+    if (window.APP_GRUPO === 'GESTION HUMANA') return true;
+    const p = (window.APP_PERMISOS_MODULOS || {}).aspirantes;
+    return !!(p && (p.agregar || p.editar));
+  },
+
+  _puedeBorrarVacantes() {
+    if (window.APP_ROLE === 'admin') return true;
+    if (window.APP_GRUPO === 'GESTION HUMANA') return true;
+    const p = (window.APP_PERMISOS_MODULOS || {}).aspirantes;
+    return !!(p && p.borrar);
+  },
+
+  async _cargarVacantes() {
+    const msg = document.getElementById('vac-msg');
+    const tbody = document.getElementById('vac-tbody');
+    if (!msg || !tbody) return;
+
+    try {
+      this._vacantes = await DB.getVacantes(6, true);
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      if (/42501|permiso/i.test(texto)) {
+        msg.textContent = 'Tu cuenta no tiene permiso para ver las vacantes.';
+      } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
+        msg.textContent = 'Falta correr sql/vacantes_cobertura_2026-11-29.sql en la base de datos.';
+      } else {
+        msg.textContent = 'No se pudieron consultar las vacantes: ' + texto;
+      }
+      msg.className = 'form-msg error';
+      tbody.innerHTML = '';
+      document.getElementById('vac-form').classList.add('hidden');
+      return;
+    }
+    this._pintarVacantes();
+  },
+
+  _pintarVacantes() {
+    const msg = document.getElementById('vac-msg');
+    const tbody = document.getElementById('vac-tbody');
+    const form = document.getElementById('vac-form');
+    const puede = this._puedeEditarVacantes();
+    form.classList.toggle('hidden', !puede);
+
+    const filas = this._vacantes || [];
+    const abiertas = filas.filter((v) => v.estado === 'abierta');
+
+    const ETIQUETA = {
+      conductores: 'Conductores',
+      operativos: 'Operativos',
+      administrativos: 'Administrativos',
+    };
+    const esc = (v) => String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+    tbody.innerHTML = filas.map((v) => {
+      const dias = Number(v.dias) || 0;
+      // Una abierta que ya pasó la meta se marca: es la demora que el
+      // promedio del mes todavía no ve, porque esa vacante no ha cerrado.
+      const tagEstado = v.estado === 'abierta'
+        ? `<span class="tag ${dias > 15 ? 'pendiente' : 'activo'}">Abierta</span>`
+        : v.estado === 'cubierta'
+          ? '<span class="tag completo">Cubierta</span>'
+          : '<span class="tag descartado">Anulada</span>';
+
+      const acciones = !puede ? '' : (v.estado === 'abierta'
+        ? `<button type="button" class="btn-secondary" data-vac-cubrir="${v.id}">Cubrir</button>
+           <button type="button" class="btn-secondary" data-vac-anular="${v.id}">Anular</button>
+           <button type="button" class="btn-secondary" data-vac-editar="${v.id}">Editar</button>`
+        : `${v.estado === 'cubierta'
+            ? `<button type="button" class="btn-secondary" data-vac-cubrir="${v.id}">Corregir ingreso</button>` : ''}
+           <button type="button" class="btn-secondary" data-vac-editar="${v.id}">Editar</button>
+           <button type="button" class="btn-secondary" data-vac-reabrir="${v.id}">Reabrir</button>`)
+        + (this._puedeBorrarVacantes()
+          ? ` <button type="button" class="btn-secondary" data-vac-borrar="${v.id}">Borrar</button>` : '');
+
+      const detalle = [v.area, v.aspirante_nombre ? `cubrió ${v.aspirante_nombre}` : '', v.motivo_anulacion]
+        .filter(Boolean).map(esc).join(' · ');
+
+      return `
+      <tr>
+        <td>${esc(v.cargo)}${detalle ? `<br><span class="muted">${detalle}</span>` : ''}</td>
+        <td>${esc(ETIQUETA[v.ambito] || v.ambito)}</td>
+        <td>${formatFechaAspirante(v.fecha_aprobacion)}</td>
+        <td>${v.fecha_cobertura ? formatFechaAspirante(v.fecha_cobertura) : '<span class="muted">—</span>'}</td>
+        <td>${v.estado === 'anulada' ? '<span class="muted">—</span>' : `${dias}`}</td>
+        <td>${tagEstado}</td>
+        <td style="white-space:nowrap">${acciones}</td>
+      </tr>`;
+    }).join('');
+
+    if (!filas.length) {
+      msg.textContent = puede
+        ? 'Todavía no hay vacantes registradas. Registra la primera cuando se apruebe una requisición: '
+          + 'con esa fecha y la del ingreso, el indicador 6 se calcula solo.'
+        : 'Todavía no hay vacantes registradas.';
+      msg.className = 'form-msg';
+    } else {
+      msg.className = 'form-msg hidden';
+    }
+
+    const nota = document.getElementById('vac-nota');
+    const vencidas = abiertas.filter((v) => (Number(v.dias) || 0) > 15).length;
+    nota.textContent = filas.length
+      ? `${abiertas.length} ${abiertas.length === 1 ? 'vacante abierta' : 'vacantes abiertas'}`
+        + (vencidas
+          ? `, ${vencidas} ${vencidas === 1 ? 'de ellas ya pasó' : 'de ellas ya pasaron'} de 15 días`
+          : '')
+        + '. Se listan todas las abiertas y las cerradas de los últimos 6 meses. '
+        + 'Anular es para la vacante que se cerró sin cubrirse (se cayó la requisición, '
+        + 'se cubrió con un traslado interno): no entra al promedio ni sigue contando como demora.'
+      : '';
+  },
+
+  // El ámbito lo propone el servidor con la misma función que usa el
+  // indicador, para que la pantalla y el cálculo clasifiquen igual. Solo
+  // propone: lo que se guarda es lo que quede en el select.
+  async _sugerirAmbito() {
+    const cargo = document.getElementById('vac-cargo').value.trim();
+    if (!cargo) return;
+    try {
+      const ambito = await DB.sugerirAmbitoVacante(cargo, document.getElementById('vac-area').value.trim() || null);
+      if (ambito) document.getElementById('vac-ambito').value = ambito;
+    } catch {
+      // Si falla, el select se queda como esté: no vale la pena molestar por
+      // una sugerencia.
+    }
+  },
+
+  _limpiarFormVacante() {
+    document.getElementById('vac-form').reset();
+    delete document.getElementById('vac-form').dataset.editando;
+    document.getElementById('vac-guardar').textContent = 'Registrar vacante';
+    document.getElementById('vac-cancelar').classList.add('hidden');
+    document.getElementById('vac-form-msg').textContent = '';
+    document.getElementById('vac-form-msg').className = 'form-msg';
+  },
+
+  _editarVacante(id) {
+    const v = (this._vacantes || []).find((x) => x.id === id);
+    if (!v) return;
+    document.getElementById('vac-cargo').value = v.cargo || '';
+    document.getElementById('vac-area').value = v.area || '';
+    document.getElementById('vac-ambito').value = v.ambito || 'operativos';
+    document.getElementById('vac-fecha').value = v.fecha_aprobacion || '';
+    document.getElementById('vac-obs').value = v.observaciones || '';
+    document.getElementById('vac-form').dataset.editando = id;
+    document.getElementById('vac-guardar').textContent = 'Guardar cambios';
+    document.getElementById('vac-cancelar').classList.remove('hidden');
+    document.getElementById('vac-cargo').focus();
+  },
+
+  async _submitVacante(e) {
+    e.preventDefault();
+    const msg = document.getElementById('vac-form-msg');
+    const cargo = document.getElementById('vac-cargo').value.trim();
+    const fecha = document.getElementById('vac-fecha').value;
+
+    if (!cargo || !fecha) {
+      msg.textContent = 'El cargo y la fecha de aprobación de la requisición son obligatorios.';
+      msg.className = 'form-msg error';
+      return;
+    }
+
+    const btn = document.getElementById('vac-guardar');
+    btn.disabled = true;
+    Loading.show('Guardando…');
+    try {
+      await DB.guardarVacante({
+        id: document.getElementById('vac-form').dataset.editando || null,
+        cargo,
+        area: document.getElementById('vac-area').value.trim() || null,
+        ambito: document.getElementById('vac-ambito').value,
+        fechaAprobacion: fecha,
+        observaciones: document.getElementById('vac-obs').value.trim() || null,
+      });
+      this._limpiarFormVacante();
+      await this._cargarVacantes();
+      msg.textContent = 'Vacante guardada.';
+      msg.className = 'form-msg success';
+    } catch (err) {
+      msg.textContent = this._errorVacante(err);
+      msg.className = 'form-msg error';
+    } finally {
+      btn.disabled = false;
+      Loading.hide();
+    }
+  },
+
+  // Los mensajes que levanta la base dicen qué pasó, pero vienen con el
+  // ruido de PostgREST. Se traducen a lo que hay que hacer.
+  _errorVacante(err) {
+    const t = String((err && err.message) || err || '');
+    if (/42501|permiso/i.test(t)) return 'Tu cuenta no tiene permiso para mover vacantes.';
+    if (/kardex_vacantes_cubierta_con_fecha/.test(t)) return 'Una vacante cubierta necesita la fecha de ingreso.';
+    if (/kardex_vacantes_cobertura_no_antes/.test(t)) return 'El ingreso no puede ser anterior a la aprobación de la requisición.';
+    if (/kardex_vacantes_anulada_con_motivo/.test(t)) return 'Para anular la vacante hay que decir por qué.';
+    if (/kardex_vacantes_cargo_no_vacio/.test(t)) return 'La vacante necesita el cargo.';
+    if (/kardex_vacantes_ambito_check|ambito/.test(t) && /check/i.test(t)) return 'Ese ámbito no es válido.';
+    // Los raise del servidor ya vienen en español; se devuelve el texto sin
+    // el prefijo técnico.
+    return t.replace(/^.*?:\s*/, '') || 'No se pudo guardar.';
+  },
+
+  // Cerrar la vacante: la fecha de ingreso efectivo y, si quedó registrado,
+  // quién la cubrió. El vínculo con el aspirante es opcional -- el indicador
+  // no depende de él.
+  _abrirCubrirVacante(id) {
+    const v = (this._vacantes || []).find((x) => x.id === id);
+    if (!v) return;
+    const esc = (s) => String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+    // Solo los aspirantes contratados: la vacante la cierra quien entró.
+    const contratados = (this._aspirantes || [])
+      .filter((a) => a.estado === 'Contratado')
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .slice(0, 60);
+
+    const hoy = new Date();
+    const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">Cubrir vacante — ${esc(v.cargo)}</span>
+      </div>
+      <div class="modal-section">
+        <p class="prose-p">Requisición aprobada el ${formatFechaAspirante(v.fecha_aprobacion)}.
+        Lleva ${Number(v.dias) || 0} día(s) abierta.</p>
+        <form class="form" id="vac-cubrir-form">
+          <label>Fecha de ingreso efectivo <span class="req-star">*</span>
+            <input type="date" id="vac-cubrir-fecha" min="${esc(v.fecha_aprobacion)}" max="${hoyIso}" required />
+          </label>
+          <label>Quién la cubrió
+            <select id="vac-cubrir-aspirante">
+              <option value="">Sin registrar aquí</option>
+              ${contratados.map((a) => `<option value="${esc(a.id)}">${esc(a.nombre)}${a.cargo_aspirado ? ` — ${esc(a.cargo_aspirado)}` : ''}</option>`).join('')}
+            </select>
+          </label>
+          <label>Observación<input type="text" id="vac-cubrir-obs" placeholder="Opcional" /></label>
+          <div>
+            <button type="submit">Cerrar la vacante</button>
+            <p id="vac-cubrir-msg" class="form-msg"></p>
+          </div>
+        </form>
+      </div>
+    `;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    document.getElementById('vac-cubrir-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const msg = document.getElementById('vac-cubrir-msg');
+      const fecha = document.getElementById('vac-cubrir-fecha').value;
+      if (!fecha) {
+        msg.textContent = 'Falta la fecha de ingreso efectivo.';
+        msg.className = 'form-msg error';
+        return;
+      }
+      Loading.show('Guardando…');
+      try {
+        await DB.cambiarEstadoVacante({
+          id,
+          estado: 'cubierta',
+          fechaCobertura: fecha,
+          aspiranteId: document.getElementById('vac-cubrir-aspirante').value || null,
+          motivo: document.getElementById('vac-cubrir-obs').value.trim() || null,
+        });
+        document.getElementById('modal-backdrop').classList.add('hidden');
+        await this._cargarVacantes();
+      } catch (err) {
+        msg.textContent = this._errorVacante(err);
+        msg.className = 'form-msg error';
+      } finally {
+        Loading.hide();
+      }
+    });
+  },
+
+  async _moverVacante(id, estado, motivo = null) {
+    Loading.show('Guardando…');
+    try {
+      await DB.cambiarEstadoVacante({ id, estado, motivo });
+      await this._cargarVacantes();
+    } catch (err) {
+      alert(this._errorVacante(err));
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  async _borrarVacante(id) {
+    const v = (this._vacantes || []).find((x) => x.id === id);
+    if (!v) return;
+    if (!confirm(`¿Borrar la vacante de ${v.cargo}?\n\nBorrarla la saca del indicador 6 para siempre. `
+      + 'Si se cerró sin cubrirse, lo correcto es anularla: así queda el registro de que existió.')) return;
+    Loading.show('Borrando…');
+    try {
+      await DB.eliminarVacante(id);
+      await this._cargarVacantes();
+    } catch (err) {
+      alert(this._errorVacante(err));
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  _clickVacantes(e) {
+    const btn = e.target.closest('button[data-vac-cubrir], button[data-vac-anular], '
+      + 'button[data-vac-editar], button[data-vac-reabrir], button[data-vac-borrar]');
+    if (!btn) return;
+    const d = btn.dataset;
+    if (d.vacCubrir) return this._abrirCubrirVacante(d.vacCubrir);
+    if (d.vacEditar) return this._editarVacante(d.vacEditar);
+    if (d.vacBorrar) return this._borrarVacante(d.vacBorrar);
+    if (d.vacReabrir) return this._moverVacante(d.vacReabrir, 'abierta');
+    if (d.vacAnular) {
+      const motivo = prompt('¿Por qué se cierra la vacante sin cubrirla?\n\n'
+        + '(Se cayó la requisición, se cubrió con un traslado interno, etc.)');
+      if (motivo === null) return;
+      if (!motivo.trim()) {
+        alert('Para anular la vacante hay que decir por qué.');
+        return;
+      }
+      return this._moverVacante(d.vacAnular, 'anulada', motivo.trim());
+    }
+    return undefined;
   },
 });
