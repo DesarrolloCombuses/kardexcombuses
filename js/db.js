@@ -2029,29 +2029,25 @@ const DB = {
   // permisos: array de { modulo, ver, agregar, editar, borrar }. Se
   // reemplazan todas las filas de ese empleado por las que traigan al
   // menos un flag en true (más simple que ir comparando fila por fila).
+  // Va por RPC y no por delete + insert desde acá a propósito. Eran dos
+  // llamadas, o sea dos transacciones: el 01/12/2026 un módulo que la base
+  // no conocía hizo fallar el insert cuando el delete YA había borrado, y la
+  // cuenta se quedó sin ningún permiso mostrando solo un error en rojo.
+  // Dentro de la función las dos cosas son una sola operación: o quedan los
+  // permisos nuevos o se quedan los que había (ver
+  // sql/permisos_modulos_2026-12-01.sql).
   async guardarPermisosUsuario(employeeId, permisos) {
-    const { data: sessionData } = await window.supabaseClient.auth.getSession();
-    const { error: delError } = await window.supabaseClient
-      .from('kardex_permisos_usuario')
-      .delete()
-      .eq('employee_id', employeeId);
-    if (delError) throw delError;
-
-    const filas = permisos
-      .filter((p) => p.ver || p.agregar || p.editar || p.borrar)
-      .map((p) => ({
-        employee_id: employeeId,
+    const { error } = await window.supabaseClient.rpc('kardex_permisos_usuario_guardar', {
+      p_employee_id: employeeId,
+      p_filas: permisos.map((p) => ({
         modulo: p.modulo,
         ver: !!p.ver,
         agregar: !!p.agregar,
         editar: !!p.editar,
         borrar: !!p.borrar,
-        creado_por_email: sessionData.session.user.email,
-      }));
-    if (filas.length === 0) return;
-
-    const { error: insError } = await window.supabaseClient.from('kardex_permisos_usuario').insert(filas);
-    if (insError) throw insError;
+      })),
+    });
+    if (error) throw error;
   },
 
   // ---- Tiempo real ------------------------------------------------------------
