@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Entrevista de retiro — COMBUSES</title>
+  <meta name="theme-color" content="#0a1930" />
+  <!-- Esta página se abre con un token en la URL. Que no la indexe nadie. -->
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    /* Mismo look que perfil-publico.html: es la otra cara de cara a la
+       persona, no una pantalla administrativa. */
+    .pp-body { min-height: 100vh; background: var(--slate-100); display: flex; flex-direction: column; }
+    .pp-header {
+      background: var(--navy-900);
+      background-image: linear-gradient(135deg, var(--navy-900), var(--navy-800));
+      color: #fff; padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 0.8rem;
+    }
+    .pp-header-mark {
+      width: 40px; height: 40px; flex: none; border-radius: 11px;
+      background: rgba(255, 255, 255, 0.12);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pp-header-mark svg { width: 22px; height: 22px; }
+    .pp-header-text { display: flex; flex-direction: column; line-height: 1.3; }
+    .pp-header-text strong { font-size: 0.95rem; letter-spacing: 0.03em; }
+    .pp-header-text span { font-size: 0.78rem; color: rgba(255, 255, 255, 0.68); }
+
+    .pp-main { flex: 1; display: flex; justify-content: center; padding: 1.75rem 1rem 3rem; }
+    .pp-card {
+      width: 100%; max-width: 680px;
+      background: var(--white); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md); padding: 1.85rem 1.6rem; align-self: flex-start;
+    }
+    .pp-card.hidden { display: none; }
+    .pp-card h2 { font-size: 1.3rem; }
+    .pp-subtitle { color: var(--slate-500); margin: 0.35rem 0 1.5rem; font-size: 0.92rem; line-height: 1.5; }
+    .pp-footer { text-align: center; color: var(--slate-400); font-size: 0.78rem; padding: 0 1rem 1.5rem; }
+
+    /* .er-identidad, .er-seccion, .er-escala, .er-confidencial y compañía
+       viven en css/styles.css: son las mismas clases que usa el modal de la
+       entrevista presencial dentro de la app, y tenerlas duplicadas acá ya
+       hizo que la rejilla de 1 a 5 se viera distinta en cada lado. Acá solo
+       queda lo propio de esta página. */
+    .er-cierre { color: var(--slate-500); font-size: 0.88rem; line-height: 1.55; }
+
+    .er-gracias { text-align: center; padding: 1rem 0 0.5rem; }
+    .er-gracias-marca {
+      width: 56px; height: 56px; margin: 0 auto 1rem; border-radius: 50%;
+      background: var(--green-50, #e7f6ec); color: var(--green-600, #198754);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .er-gracias-marca svg { width: 30px; height: 30px; }
+
+    @media (max-width: 560px) {
+      .pp-card { padding: 1.4rem 1.05rem; border-radius: var(--radius); }
+    }
+  </style>
+</head>
+<body class="pp-body">
+  <header class="pp-header">
+    <span class="pp-header-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M4 7l8-4 8 4v10l-8 4-8-4V7z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </span>
+    <div class="pp-header-text">
+      <strong>COMBUSES SA</strong>
+      <span>Entrevista de retiro</span>
+    </div>
+  </header>
+
+  <main class="pp-main">
+    <!-- Mientras se valida el token -->
+    <div class="pp-card" id="er-cargando">
+      <h2>Un momento…</h2>
+      <p class="pp-subtitle">Estamos abriendo su formulario.</p>
+    </div>
+
+    <!-- Link inválido, vencido o ya contestado -->
+    <div class="pp-card hidden" id="er-aviso">
+      <h2 id="er-aviso-titulo"></h2>
+      <p class="pp-subtitle" id="er-aviso-texto"></p>
+    </div>
+
+    <!-- El formulario -->
+    <div class="pp-card hidden" id="er-form-card">
+      <h2>Entrevista de retiro</h2>
+      <p class="pp-subtitle">Gracias por su tiempo y por el trabajo que realizó en COMBUSES.
+        Sus respuestas nos ayudan a mejorar. Responda con tranquilidad y sinceridad.</p>
+
+      <dl class="er-identidad" id="er-identidad"></dl>
+
+      <form id="er-form" class="form">
+        <div id="er-secciones"></div>
+
+        <fieldset class="er-seccion">
+          <legend>6. Cierre</legend>
+          <p class="er-cierre">Agradecemos su tiempo, su trabajo y su compromiso durante el tiempo que
+            hizo parte de COMBUSES. Le deseamos muchos éxitos en lo que viene.</p>
+          <p class="er-confidencial"><strong>Confidencialidad:</strong> la información suministrada será
+            usada únicamente para mejorar nuestros procesos.</p>
+          <div class="er-firma-bloque">
+            <span class="er-label">Su firma</span>
+            <canvas id="er-firma-canvas" class="signature-canvas"></canvas>
+            <div class="er-firma-acciones">
+              <button type="button" class="btn-secondary" id="er-firma-limpiar">Borrar firma</button>
+            </div>
+          </div>
+        </fieldset>
+
+        <p class="er-nota" id="er-avance"></p>
+        <button type="submit" class="btn-block" id="er-enviar"><span>Enviar la entrevista</span></button>
+        <p id="er-msg" class="form-msg"></p>
+      </form>
+    </div>
+
+    <!-- Enviada -->
+    <div class="pp-card hidden" id="er-gracias-card">
+      <div class="er-gracias">
+        <span class="er-gracias-marca" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <h2>Entrevista enviada</h2>
+        <p class="pp-subtitle" id="er-gracias-texto">Gracias por su tiempo. Sus respuestas quedaron registradas.</p>
+      </div>
+    </div>
+  </main>
+
+  <p class="pp-footer">© <span id="er-year"></span> Combuses SA</p>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/connectivity.js"></script>
+  <script src="js/loading-overlay.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/signature-pad.js"></script>
+  <script src="js/entrevista-retiro-campos.js"></script>
+  <script src="js/entrevista-retiro-publica.js"></script>
+</body>
+</html>

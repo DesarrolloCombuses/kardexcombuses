@@ -2061,6 +2061,97 @@ const DB = {
     if (error) throw error;
   },
 
+  // --- Entrevista de retiro -------------------------------------------------
+  // Las dos primeras las llama entrevista-retiro.html SIN sesión iniciada (rol
+  // anon). Lo que autoriza es el token; la validación vive en el servidor, que
+  // es el único que puede hacerla cumplir (ver
+  // sql/entrevista_retiro_2026-12-02.sql).
+
+  async entrevistaRetiroPublicaObtener(token) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_publica_obtener', { p_token: token });
+    if (error) throw error;
+    return data;
+  },
+
+  async entrevistaRetiroPublicaGuardar(token, datos, calificaciones, firma) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_publica_guardar', {
+        p_token: token,
+        p_datos: datos || {},
+        p_calificaciones: calificaciones || {},
+        p_firma: firma || null,
+      });
+    if (error) throw error;
+  },
+
+  async getEntrevistasRetiro(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_listar', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getEntrevistasRetiroPendientes(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_pendientes', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getEntrevistaRetiro(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_obtener', { p_id: id });
+    if (error) throw error;
+    return data;
+  },
+
+  async getResumenEntrevistasRetiro(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_resumen', { p_meses: meses });
+    if (error) throw error;
+    return data || {};
+  },
+
+  // Devuelve { id, token, nombre }: el token solo viaja acá y en el detalle,
+  // nunca en el listado.
+  async crearEntrevistaRetiro(employeeId, entrevistador) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_crear', {
+        p_employee_id: employeeId,
+        p_entrevistador: entrevistador || null,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async renovarTokenEntrevistaRetiro(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_token_renovar', { p_id: id });
+    if (error) throw error;
+    return data;
+  },
+
+  async guardarEntrevistaRetiroPresencial({ id, datos, calificaciones, entrevistador, fechaEntrevista, firmaColaborador, firmaEntrevistador }) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_presencial_guardar', {
+        p_id: id,
+        p_datos: datos || {},
+        p_calificaciones: calificaciones || {},
+        p_entrevistador: entrevistador || null,
+        p_fecha_entrevista: fechaEntrevista || null,
+        p_firma_colaborador: firmaColaborador || null,
+        p_firma_entrevistador: firmaEntrevistador || null,
+      });
+    if (error) throw error;
+  },
+
+  async eliminarEntrevistaRetiro(id) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_eliminar', { p_id: id });
+    if (error) throw error;
+  },
+
   async getPermisosUsuario(employeeId) {
     const { data, error } = await window.supabaseClient
       .from('kardex_permisos_usuario')

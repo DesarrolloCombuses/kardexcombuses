@@ -2444,3 +2444,139 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
   .ind-ficha { gap: 0.75rem; padding: 0.7rem 0.75rem; }
   .ind-ficha > div { flex-basis: 100%; }
 }
+
+/* =====================================================================
+   Entrevista de retiro
+   ---------------------------------------------------------------------
+   Las mismas clases sirven en dos sitios: el link publico
+   (entrevista-retiro.html, sin sesion) y el modal de la entrevista
+   presencial dentro de la app. Viven aca y no en el <style> de la pagina
+   publica justamente por eso -- cuando estaban duplicadas, la rejilla de
+   1 a 5 se veia distinta en cada lado.
+   ===================================================================== */
+
+/* Filas de las tablas de la vista interna */
+.er-nombre { font-weight: 600; }
+.er-meta { color: var(--slate-500); font-size: 0.78rem; margin-top: 0.1rem; }
+.er-acciones { white-space: nowrap; }
+
+/* Los datos que ya sabe el ERP: se muestran para confirmar, no para
+   escribirlos. */
+.er-identidad {
+  background: var(--slate-50); border: 1px solid var(--slate-200);
+  border-radius: var(--radius); padding: 0.9rem 1rem; margin: 0 0 1.5rem;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.75rem 1.25rem;
+}
+.er-identidad div { min-width: 0; }
+.er-identidad dt { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--slate-400); }
+.er-identidad dd { margin: 0.1rem 0 0; font-weight: 600; font-size: 0.93rem; overflow-wrap: break-word; }
+
+.er-seccion {
+  border: 1px solid var(--slate-200); border-radius: var(--radius);
+  padding: 1rem 1.1rem 1.1rem; margin: 0 0 1.25rem;
+}
+.er-seccion > legend {
+  font-weight: 700; font-size: 0.95rem; color: var(--navy-900);
+  padding: 0 0.45rem; margin-left: -0.45rem;
+}
+.er-nota { color: var(--slate-500); font-size: 0.85rem; line-height: 1.5; margin: 0 0 0.9rem; }
+.er-ayuda { color: var(--slate-500); font-size: 0.8rem; margin: 0 0 0.4rem; }
+.er-pregunta { margin-bottom: 1.1rem; }
+.er-pregunta:last-child { margin-bottom: 0; }
+.er-label { display: block; font-weight: 600; font-size: 0.89rem; margin: 0 0 0.4rem; }
+.er-pregunta textarea { width: 100%; }
+
+/* Opciones (radio). Cada una es un bloque tocable completo, no solo el
+   circulito: esto se contesta desde un celular. */
+.er-opciones { display: flex; flex-direction: column; gap: 0.35rem; }
+.er-opciones-linea { flex-direction: row; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+.er-opcion {
+  display: flex; align-items: center; gap: 0.55rem; cursor: pointer;
+  padding: 0.45rem 0.6rem; border: 1px solid var(--slate-200);
+  border-radius: var(--radius-sm); font-size: 0.88rem; background: var(--white);
+}
+.er-opcion:hover { background: var(--slate-50); }
+.er-opcion input { margin: 0; flex: none; width: 1.05rem; height: 1.05rem; }
+.er-opcion:has(input:checked) { border-color: var(--blue-600); background: var(--blue-50); font-weight: 600; }
+.er-opciones-linea .er-opcion { min-width: 6rem; }
+.er-opcion-otro { margin-top: 0.3rem; }
+
+/* La rejilla de 1 a 5. En escritorio, aspecto a la izquierda y los cinco
+   valores a la derecha; en celular el aspecto queda encima y los cinco
+   botones debajo, a lo ancho -- una tabla de 6 columnas en 360px no se
+   puede marcar con el dedo. */
+.er-escala { display: flex; flex-direction: column; gap: 0.4rem; }
+.er-esc-encabezado {
+  display: flex; justify-content: space-between;
+  font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--slate-400); padding: 0 0.1rem 0.2rem;
+}
+.er-esc-fila {
+  display: flex; align-items: center; gap: 0.75rem;
+  border: 1px solid var(--slate-200); border-radius: var(--radius-sm);
+  padding: 0.5rem 0.65rem; background: var(--white);
+}
+.er-esc-aspecto { flex: 1 1 auto; min-width: 0; font-size: 0.87rem; }
+.er-esc-celdas { flex: none; display: flex; gap: 0.3rem; }
+.er-esc-celda {
+  position: relative; cursor: pointer;
+  width: 2.3rem; height: 2.3rem; border-radius: var(--radius-sm);
+  border: 1px solid var(--slate-300); background: var(--slate-50);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.85rem; font-weight: 600; color: var(--slate-600);
+}
+.er-esc-celda:hover { background: var(--slate-100); }
+/* El radio de verdad sigue ahi (accesible por teclado), solo invisible. */
+.er-esc-celda input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.er-esc-celda:has(input:checked) { background: var(--navy-900); border-color: var(--navy-900); color: #fff; }
+.er-esc-celda input:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
+
+@media (max-width: 620px) {
+  .er-esc-fila { flex-direction: column; align-items: stretch; gap: 0.5rem; }
+  .er-esc-celdas { justify-content: space-between; }
+  .er-esc-celda { flex: 1 1 0; }
+}
+
+.er-confidencial {
+  border-left: 3px solid var(--navy-800); background: var(--slate-50);
+  padding: 0.7rem 0.9rem; border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 0.85rem; color: var(--slate-600); margin: 1.1rem 0;
+}
+
+.er-firmas { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.er-firma-bloque { flex: 1 1 15rem; min-width: 0; }
+.er-firma-acciones { margin-top: 0.45rem; }
+
+/* Detalle de una entrevista contestada */
+.er-det-bloque { margin-bottom: 0.9rem; }
+.er-det-label { font-weight: 600; font-size: 0.85rem; color: var(--slate-600); }
+.er-det-texto {
+  margin-top: 0.2rem; font-size: 0.91rem; line-height: 1.55;
+  background: var(--slate-50); border-radius: var(--radius-sm); padding: 0.5rem 0.7rem;
+}
+.er-det-valor { text-align: right; white-space: nowrap; font-weight: 600; }
+
+/* Resumen: barras horizontales. No se usa una libreria de graficas porque
+   son dos listas ordenadas, y una barra con su numero al lado se lee mejor
+   que una torta. */
+.er-resumen-grid {
+  display: grid; gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+}
+.er-barras { display: flex; flex-direction: column; gap: 0.5rem; }
+.er-barra-fila { display: flex; align-items: center; gap: 0.6rem; font-size: 0.84rem; }
+.er-barra-label { flex: 0 0 9.5rem; min-width: 0; overflow-wrap: break-word; }
+.er-barra-pista { flex: 1 1 auto; height: 0.6rem; background: var(--slate-100); border-radius: 999px; overflow: hidden; }
+.er-barra-valor { height: 100%; background: var(--blue-600); border-radius: 999px; min-width: 2px; }
+.er-barra-valor[data-tono="malo"] { background: var(--danger); }
+.er-barra-valor[data-tono="regular"] { background: #e0a008; }
+.er-barra-valor[data-tono="bueno"] { background: var(--success-text); }
+.er-barra-n { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; min-width: 4.2rem; text-align: right; }
+
+.er-cifras { display: flex; flex-wrap: wrap; gap: 1.25rem; }
+.er-cifras > div { flex: 1 1 10rem; min-width: 0; }
+
+@media (max-width: 560px) {
+  .er-barra-label { flex-basis: 7rem; }
+  .er-seccion { padding: 0.85rem 0.8rem 0.9rem; }
+}

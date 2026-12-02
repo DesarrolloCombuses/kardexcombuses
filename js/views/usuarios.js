@@ -37,6 +37,9 @@ const SECCIONES_PERMISOS = [
     // de Gerencia leen lo mismo y el servidor pregunta por esta clave.
     { key: 'personal-rotacion', label: 'Rotación de personal y Tablero de Gerencia' },
     { key: 'capacitacion', label: 'Capacitación de ingreso' },
+    // No se cuelga de 'personal-rotacion' a propósito: tener el tablero de
+    // rotación no debería dar acceso a leer cómo un exempleado calificó a su jefe.
+    { key: 'entrevistas-retiro', label: 'Entrevistas de retiro' },
     { key: 'organigrama', label: 'Organigrama' },
     { key: 'evaluaciones', label: 'Evaluaciones de desempeño' },
     { key: 'planes-mejora', label: 'Planes de mejora' },

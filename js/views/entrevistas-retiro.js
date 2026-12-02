@@ -1,0 +1,767 @@
+// Entrevistas de retiro. El indicador 1 dice CUÁNTA gente se va; esto dice
+// POR QUÉ, que es lo único sobre lo que se puede actuar.
+//
+// Dos caminos al mismo formulario, igual que el perfil público:
+//  - Se le manda el link y la persona contesta desde su celular (medio 'link').
+//  - La entrevista se hace cara a cara y el entrevistador la registra acá
+//    (medio 'presencial'). Es lo que de verdad pasa con la mayoría de
+//    conductores, y el formato lo contempla: tiene campo "Entrevistador(a)".
+//
+// Las preguntas NO viven acá: salen de js/entrevista-retiro-campos.js, la
+// misma definición que usa el link público.
+//
+// La pantalla tiene dos mitades a propósito. Arriba, QUIÉN FALTA: los que se
+// retiraron y no tienen entrevista. Sin esa mitad la pantalla solo mostraría
+// las entrevistas que alguien se acordó de abrir, y nunca las que no --
+// exactamente el problema que tiene hoy la carpeta de formatos en papel.
+
+const ER_MESES_OPCIONES = [3, 6, 12, 24];
+
+// Hoy en Colombia. new Date().toISOString() es UTC y Colombia es UTC-5, así
+// que entre las 7pm y la medianoche devuelve mañana. Ese mismo error infló el
+// ausentismo de noviembre del 2,07% real al 5,28%.
+function erHoyColombia() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+}
+
+function erFecha(iso) {
+  if (!iso) return '—';
+  const p = String(iso).slice(0, 10).split('-');
+  if (p.length !== 3) return String(iso);
+  return `${p[2]}/${p[1]}/${p[0]}`;
+}
+
+function erAntiguedad(ingreso, salida) {
+  if (!ingreso || !salida) return '';
+  const a = new Date(String(ingreso).slice(0, 10) + 'T00:00:00');
+  const b = new Date(String(salida).slice(0, 10) + 'T00:00:00');
+  const meses = Math.max(0, Math.round((b - a) / (1000 * 60 * 60 * 24 * 30.44)));
+  if (meses < 1) return 'menos de 1 mes';
+  if (meses < 12) return `${meses} ${meses === 1 ? 'mes' : 'meses'}`;
+  const anios = Math.floor(meses / 12);
+  const resto = meses % 12;
+  return `${anios} ${anios === 1 ? 'año' : 'años'}${resto ? ` y ${resto} ${resto === 1 ? 'mes' : 'meses'}` : ''}`;
+}
+
+const EntrevistasRetiro = {
+  _entrevistas: [],
+  _pendientes: [],
+  _resumen: {},
+  _meses: 12,
+  _detalle: null,
+  _firmaColab: null,
+  _firmaEntr: null,
+
+  async onEnter() {
+    await this._load();
+  },
+
+  async _load() {
+    const msg = document.getElementById('er-msg');
+    msg.className = 'form-msg';
+    msg.textContent = 'Cargando…';
+    try {
+      const [entrevistas, pendientes, resumen] = await Promise.all([
+        DB.getEntrevistasRetiro(this._meses),
+        DB.getEntrevistasRetiroPendientes(this._meses),
+        DB.getResumenEntrevistasRetiro(this._meses),
+      ]);
+      this._entrevistas = entrevistas;
+      this._pendientes = pendientes;
+      this._resumen = resumen || {};
+      msg.textContent = '';
+      msg.classList.add('hidden');
+      this._render();
+    } catch (err) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'No se pudo cargar: ' + err.message;
+    }
+  },
+
+  _render() {
+    this._pintarKpis();
+    this._pintarFaltan();
+    this._pintarLista();
+    this._pintarResumen();
+    this._engancharToolbar();
+  },
+
+  _engancharToolbar() {
+    const sel = document.getElementById('er-meses');
+    if (sel && !sel.dataset.listo) {
+      sel.innerHTML = ER_MESES_OPCIONES
+        .map((m) => `<option value="${m}" ${m === this._meses ? 'selected' : ''}>Últimos ${m} meses</option>`).join('');
+      sel.addEventListener('change', () => {
+        this._meses = Number(sel.value);
+        this._load();
+      });
+      sel.dataset.listo = '1';
+    }
+    ['er-buscar', 'er-filtro'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && !el.dataset.listo) {
+        el.addEventListener('input', () => this._pintarLista());
+        el.addEventListener('change', () => this._pintarLista());
+        el.dataset.listo = '1';
+      }
+    });
+  },
+
+  _pintarKpis() {
+    const r = this._resumen;
+    const promedios = (r.aspectos || []).filter((a) => a.promedio != null);
+    const general = promedios.length
+      ? (promedios.reduce((s, a) => s + Number(a.promedio) * Number(a.respuestas), 0)
+         / promedios.reduce((s, a) => s + Number(a.respuestas), 0))
+      : null;
+
+    document.getElementById('er-kpi-retirados').textContent = r.retirados ?? '—';
+    document.getElementById('er-kpi-respondidas').textContent = r.respondidas ?? '—';
+    document.getElementById('er-kpi-cobertura').textContent =
+      r.cobertura_pct == null ? '—' : `${Number(r.cobertura_pct).toFixed(1)}%`;
+    document.getElementById('er-kpi-promedio').textContent =
+      general == null ? '—' : general.toFixed(2);
+  },
+
+  // Los que se fueron y no tienen entrevista. Se ordenan por fecha de salida
+  // descendente (lo trae así el servidor): los más recientes son los que
+  // todavía se pueden alcanzar.
+  _pintarFaltan() {
+    const cont = document.getElementById('er-faltan');
+    const resumen = document.getElementById('er-faltan-resumen');
+    if (!this._pendientes.length) {
+      resumen.textContent = 'Toda la gente que se retiró en el período tiene su entrevista abierta.';
+      cont.innerHTML = '';
+      return;
+    }
+
+    resumen.innerHTML = `<strong>${this._pendientes.length}</strong> `
+      + `${this._pendientes.length === 1 ? 'persona se retiró' : 'personas se retiraron'} en el período `
+      + 'y no tienen entrevista de retiro. Abrir una genera el link para enviarle, '
+      + 'o se puede registrar la entrevista presencial.';
+
+    const filas = this._pendientes.map((p) => `
+      <tr>
+        <td data-label="Quién">
+          <div class="er-nombre">${erEsc(p.nombre)}</div>
+          <div class="er-meta">${erEsc(p.cargo || 'Sin cargo')}${p.area ? ` · ${erEsc(p.area)}` : ''}</div>
+        </td>
+        <td data-label="Salió">${erFecha(p.fecha_salida)}<div class="er-meta">${p.dias_desde_salida != null ? `hace ${p.dias_desde_salida} día(s)` : ''}</div></td>
+        <td data-label="Alcanzó a estar">${erEsc(erAntiguedad(p.fecha_ingreso, p.fecha_salida) || '—')}</td>
+        <td data-label="Motivo registrado">${erEsc(p.motivo_renuncia || '—')}</td>
+        <td class="er-acciones">
+          <button type="button" class="btn-secondary btn-sm" data-er-abrir="${p.employee_id}">Abrir entrevista</button>
+        </td>
+      </tr>`).join('');
+
+    cont.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Quién</th><th>Salió</th><th>Alcanzó a estar</th>
+            <th>Motivo registrado</th><th></th>
+          </tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>`;
+
+    cont.querySelectorAll('[data-er-abrir]').forEach((b) => {
+      b.addEventListener('click', () => this._abrirEntrevista(b.dataset.erAbrir));
+    });
+  },
+
+  _pintarLista() {
+    const cont = document.getElementById('er-lista');
+    const texto = (document.getElementById('er-buscar')?.value || '').trim().toLowerCase();
+    const filtro = document.getElementById('er-filtro')?.value || 'todas';
+
+    const lista = this._entrevistas.filter((e) => {
+      if (filtro === 'pendientes' && e.estado !== 'pendiente') return false;
+      if (filtro === 'respondidas' && e.estado !== 'respondida') return false;
+      if (!texto) return true;
+      return [e.nombre, e.cedula, e.cargo, e.ruta_zona, e.razon_principal]
+        .filter(Boolean).join(' ').toLowerCase().includes(texto);
+    });
+
+    if (!lista.length) {
+      cont.innerHTML = '<p class="empty-note">No hay entrevistas que coincidan.</p>';
+      return;
+    }
+
+    const filas = lista.map((e) => {
+      const etiqueta = e.estado === 'respondida'
+        ? `<span class="tag completo">Contestada</span>`
+        : (e.link_vencido
+          ? `<span class="tag descartado">Link vencido</span>`
+          : `<span class="tag pendiente">Esperando respuesta</span>`);
+      const medio = e.estado === 'respondida'
+        ? `<div class="er-meta">${e.medio === 'presencial' ? 'Presencial' : 'Por el link'} · ${erFecha(e.fecha_entrevista)}</div>`
+        : '';
+      const acciones = e.estado === 'respondida'
+        ? `<button type="button" class="btn-secondary btn-sm" data-er-ver="${e.id}">Ver</button>`
+        : `<button type="button" class="btn-secondary btn-sm" data-er-link="${e.id}">Link</button>
+           <button type="button" class="btn-secondary btn-sm" data-er-llenar="${e.id}">Registrar</button>`;
+      return `
+        <tr>
+          <td data-label="Quién">
+            <div class="er-nombre">${erEsc(e.nombre)}</div>
+            <div class="er-meta">${erEsc(e.cargo || 'Sin cargo')}${e.ruta_zona ? ` · ${erEsc(e.ruta_zona)}` : ''}</div>
+          </td>
+          <td data-label="Fecha de retiro">${erFecha(e.fecha_retiro)}</td>
+          <td data-label="Estado">${etiqueta}${medio}</td>
+          <td data-label="Razón principal">${erEsc(e.razon_principal || '—')}</td>
+          <td data-label="Calificación">${e.promedio == null ? '—' : Number(e.promedio).toFixed(2)}</td>
+          <td class="er-acciones">${acciones}</td>
+        </tr>`;
+    }).join('');
+
+    cont.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Quién</th><th>Fecha de retiro</th><th>Estado</th>
+            <th>Razón principal</th><th>Calificación</th><th></th>
+          </tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>`;
+
+    cont.querySelectorAll('[data-er-ver]').forEach((b) =>
+      b.addEventListener('click', () => this._verDetalle(b.dataset.erVer)));
+    cont.querySelectorAll('[data-er-link]').forEach((b) =>
+      b.addEventListener('click', () => this._verLink(b.dataset.erLink)));
+    cont.querySelectorAll('[data-er-llenar]').forEach((b) =>
+      b.addEventListener('click', () => this._llenarPresencial(b.dataset.erLlenar)));
+  },
+
+  // El resumen: para esto sirve todo lo demás. Se pinta solo con las
+  // entrevistas CONTESTADAS -- una abierta y sin responder no explica nada.
+  _pintarResumen() {
+    const r = this._resumen;
+    const cont = document.getElementById('er-resumen');
+
+    if (!r.respondidas) {
+      cont.innerHTML = `<p class="empty-note">Todavía no hay entrevistas contestadas en el período.
+        Cuando haya, acá aparecen las razones de salida ordenadas, el promedio de cada aspecto
+        y cuántos recomendarían la empresa.</p>`;
+      return;
+    }
+
+    const total = Number(r.respondidas) || 1;
+    const razones = (r.razones || []).map((x) => {
+      const pct = (100 * Number(x.n) / total);
+      return `
+        <div class="er-barra-fila">
+          <div class="er-barra-label">${erEsc(x.razon)}</div>
+          <div class="er-barra-pista"><div class="er-barra-valor" style="width:${pct.toFixed(1)}%"></div></div>
+          <div class="er-barra-n">${x.n} · ${pct.toFixed(0)}%</div>
+        </div>`;
+    }).join('');
+
+    // Ordenados del peor al mejor (lo hace el servidor): lo que hay que
+    // arreglar va primero, no lo que salió bien.
+    const nombreAspecto = (id) => (ER_ASPECTOS.find((a) => a.id === id) || {}).label || id;
+    const aspectos = (r.aspectos || []).map((a) => {
+      const v = Number(a.promedio);
+      const tono = v < 3 ? 'malo' : (v < 4 ? 'regular' : 'bueno');
+      return `
+        <div class="er-barra-fila">
+          <div class="er-barra-label">${erEsc(nombreAspecto(a.aspecto))}</div>
+          <div class="er-barra-pista"><div class="er-barra-valor" data-tono="${tono}" style="width:${(100 * v / 5).toFixed(1)}%"></div></div>
+          <div class="er-barra-n">${v.toFixed(2)} <span class="muted">(${a.respuestas})</span></div>
+        </div>`;
+    }).join('');
+
+    const rec = r.recomendaria || {};
+    const vol = r.volveria || {};
+    const conResp = (Number(rec.si) || 0) + (Number(rec.no) || 0);
+    const pctRec = conResp ? (100 * (Number(rec.si) || 0) / conResp) : null;
+
+    cont.innerHTML = `
+      <div class="er-resumen-grid">
+        <div class="panel-card">
+          <div class="section-heading"><h3>Por qué se van</h3></div>
+          <div class="er-barras">${razones || '<p class="empty-note">Sin respuestas.</p>'}</div>
+          <p class="empty-note">Sobre ${total} ${total === 1 ? 'entrevista contestada' : 'entrevistas contestadas'}.</p>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-heading"><h3>Qué calificaron peor</h3></div>
+          <div class="er-barras">${aspectos || '<p class="empty-note">Sin calificaciones.</p>'}</div>
+          <p class="empty-note">Promedio de 1 a 5, del peor al mejor. Entre paréntesis, cuántas personas
+            calificaron ese aspecto: un promedio de una sola respuesta no es una tendencia.</p>
+        </div>
+
+        <div class="panel-card">
+          <div class="section-heading"><h3>Qué dicen de la empresa</h3></div>
+          <div class="er-cifras">
+            <div>
+              <div class="card-value">${pctRec == null ? '—' : pctRec.toFixed(0) + '%'}</div>
+              <div class="card-label">La recomendaría como lugar de trabajo</div>
+              <div class="er-meta">${rec.si || 0} sí · ${rec.no || 0} no${rec.sin_responder ? ` · ${rec.sin_responder} sin responder` : ''}</div>
+            </div>
+            <div>
+              <div class="card-value">${(Number(vol.si) || 0) + (Number(vol.tal_vez) || 0)}</div>
+              <div class="card-label">Volverían a trabajar aquí (sí o tal vez)</div>
+              <div class="er-meta">${vol.si || 0} sí · ${vol.tal_vez || 0} tal vez · ${vol.no || 0} no${vol.sin_responder ? ` · ${vol.sin_responder} sin responder` : ''}</div>
+            </div>
+          </div>
+          <p class="empty-note">El formato pide nombre y firma, así que estas respuestas no son anónimas.
+            Una encuesta firmada califica más alto que una anónima, siempre: conviene leerla sabiéndolo.</p>
+        </div>
+      </div>`;
+  },
+
+  // --- Crear y enviar el link ----------------------------------------------
+  async _abrirEntrevista(employeeId) {
+    const persona = this._pendientes.find((p) => p.employee_id === employeeId);
+    if (!persona) return;
+    if (!confirm(`¿Abrir la entrevista de retiro de ${persona.nombre}?`)) return;
+
+    Loading.show('Abriendo entrevista…');
+    try {
+      // El "entrevistador" se deja VACÍO a propósito: quien abre la entrevista
+      // no es necesariamente quien la hace, y si la persona la contesta sola
+      // por el link no hubo entrevistador. Poner aquí el nombre de quien dio
+      // clic haría que el documento impreso de una encuesta autocontestada
+      // dijera que alguien la entrevistó. Quién la abrió queda igual
+      // registrado, en creada_por_email.
+      const res = await DB.crearEntrevistaRetiro(employeeId);
+      await this._load();
+      this._modalLink(res.nombre, res.token, false);
+    } catch (err) {
+      alert('No se pudo abrir: ' + err.message);
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  async _verLink(id) {
+    Loading.show('Buscando el link…');
+    try {
+      const d = await DB.getEntrevistaRetiro(id);
+      this._modalLink(d.nombre, d.token, d.link_vencido, id, d.token_expira_at);
+    } catch (err) {
+      alert('No se pudo abrir: ' + err.message);
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  _urlEntrevista(token) {
+    const url = new URL('entrevista-retiro.html', window.location.href);
+    url.searchParams.set('t', token);
+    return url.toString();
+  },
+
+  async _copiarTexto(texto) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  _modalLink(nombre, token, vencido, id, expira) {
+    const url = this._urlEntrevista(token);
+    const puedeCompartir = typeof navigator.share === 'function';
+    const nombreCorto = String(nombre || '').split(' ')[0] || 'la persona';
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">Entrevista de retiro — ${erEsc(nombre)}</span>
+      </div>
+      <div class="modal-section">
+        ${vencido ? `<p class="form-msg error">Este link ya venció y no se puede contestar.
+          Renuévalo para poder reenviarlo.</p>` : ''}
+        <p class="prose-p">Envíale este link a ${erEsc(nombreCorto)} por WhatsApp o correo.
+          Lo abre sin usuario ni contraseña, y <strong>solo funciona una vez</strong>: cuando lo
+          envíe, el link deja de servir y nadie más podrá ver lo que respondió.</p>
+        <input type="text" id="er-link-input" value="${erEsc(url)}" readonly />
+        ${expira ? `<p class="empty-note">Vence el ${erFecha(String(expira).slice(0, 10))}.</p>` : ''}
+        <div style="display:flex; gap:0.6rem; margin-top:0.75rem; flex-wrap:wrap">
+          <button type="button" class="btn-secondary" id="er-link-copiar">Copiar link</button>
+          ${puedeCompartir ? '<button type="button" class="btn-secondary" id="er-link-compartir">Compartir…</button>' : ''}
+          ${id ? '<button type="button" class="btn-secondary" id="er-link-renovar">Renovar el link</button>' : ''}
+        </div>
+        <p id="er-link-msg" class="form-msg"></p>
+        <p class="empty-note">El link lleva un código aleatorio, no la cédula. Es a propósito:
+          estas respuestas califican al jefe inmediato, y una cédula la conoce cualquiera.</p>
+      </div>`;
+
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    const input = document.getElementById('er-link-input');
+    const msg = document.getElementById('er-link-msg');
+    document.getElementById('er-link-copiar').addEventListener('click', async () => {
+      const ok = await this._copiarTexto(url);
+      msg.className = ok ? 'form-msg success' : 'form-msg error';
+      msg.textContent = ok ? 'Link copiado.' : 'No se pudo copiar: selecciónalo y cópialo a mano.';
+      if (!ok) { input.focus(); input.select(); }
+    });
+    document.getElementById('er-link-compartir')?.addEventListener('click', () => {
+      navigator.share({ title: 'Entrevista de retiro — COMBUSES', url }).catch(() => {});
+    });
+    document.getElementById('er-link-renovar')?.addEventListener('click', async () => {
+      if (!confirm('Se genera un link NUEVO y el anterior deja de funcionar. ¿Continuar?')) return;
+      try {
+        const res = await DB.renovarTokenEntrevistaRetiro(id);
+        await this._load();
+        this._modalLink(nombre, res.token, false, id);
+      } catch (err) {
+        msg.className = 'form-msg error';
+        msg.textContent = 'No se pudo renovar: ' + err.message;
+      }
+    });
+  },
+
+  // --- Registrar la entrevista presencial ----------------------------------
+  async _llenarPresencial(id) {
+    Loading.show('Abriendo el formulario…');
+    let d;
+    try {
+      d = await DB.getEntrevistaRetiro(id);
+    } catch (err) {
+      Loading.hide();
+      alert('No se pudo abrir: ' + err.message);
+      return;
+    }
+    let nombreQuien = d.entrevistador;
+    if (!nombreQuien) {
+      try { nombreQuien = await DB.getMyDisplayName(); } catch { nombreQuien = ''; }
+    }
+    Loading.hide();
+    this._detalle = d;
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">Entrevista de retiro — ${erEsc(d.nombre)}</span>
+      </div>
+      <div class="modal-section">
+        <p class="prose-p">Entrevista presencial: la registras tú, no la persona.
+          Si ya le enviaste el link y lo va a contestar, mejor espera — al guardar acá,
+          el link deja de servir.</p>
+        <dl class="er-identidad">
+          <div><dt>Cargo</dt><dd>${erEsc(d.cargo || '—')}</dd></div>
+          <div><dt>Ruta o zona</dt><dd>${erEsc(d.ruta_zona || '—')}</dd></div>
+          <div><dt>Ingresó</dt><dd>${erFecha(d.fecha_ingreso)}</dd></div>
+          <div><dt>Se retiró</dt><dd>${erFecha(d.fecha_retiro)}</dd></div>
+        </dl>
+        <form id="er-pres-form" class="form">
+          <div class="fieldset-grid">
+            <label>Entrevistador(a)
+              <input type="text" id="er-pres-entrevistador" value="${erEsc(nombreQuien || '')}" />
+            </label>
+            <label>Fecha de la entrevista
+              <input type="date" id="er-pres-fecha" value="${erHoyColombia()}" max="${erHoyColombia()}" />
+            </label>
+          </div>
+          <div id="er-pres-secciones"></div>
+          <fieldset class="er-seccion">
+            <legend>6. Cierre</legend>
+            <p class="er-confidencial"><strong>Confidencialidad:</strong> la información suministrada
+              será usada únicamente para mejorar nuestros procesos.</p>
+            <div class="er-firmas">
+              <div class="er-firma-bloque">
+                <span class="er-label">Firma del colaborador</span>
+                <canvas id="er-pres-firma-colab" class="signature-canvas"></canvas>
+                <div class="er-firma-acciones">
+                  <button type="button" class="btn-secondary btn-sm" data-er-limpiar="colab">Borrar</button>
+                </div>
+              </div>
+              <div class="er-firma-bloque">
+                <span class="er-label">Firma del entrevistador(a)</span>
+                <canvas id="er-pres-firma-entr" class="signature-canvas"></canvas>
+                <div class="er-firma-acciones">
+                  <button type="button" class="btn-secondary btn-sm" data-er-limpiar="entr">Borrar</button>
+                </div>
+              </div>
+            </div>
+            ${d.firma_colaborador || d.firma_entrevistador ? `<p class="empty-note">
+              Ya hay firma guardada. Si dejas los recuadros en blanco, se conserva la anterior.</p>` : ''}
+          </fieldset>
+          <button type="submit" class="btn-block"><span>Guardar la entrevista</span></button>
+          <p id="er-pres-msg" class="form-msg"></p>
+        </form>
+      </div>`;
+
+    document.getElementById('er-pres-secciones').innerHTML =
+      erFormularioHtml(d, d.calificaciones || {}, 'er', 2);
+    erEngancharOtros('er');
+
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    this._firmaColab = new SignaturePad(document.getElementById('er-pres-firma-colab'));
+    this._firmaEntr = new SignaturePad(document.getElementById('er-pres-firma-entr'));
+    document.querySelectorAll('[data-er-limpiar]').forEach((b) => {
+      b.addEventListener('click', () => {
+        (b.dataset.erLimpiar === 'colab' ? this._firmaColab : this._firmaEntr).clear();
+      });
+    });
+
+    document.getElementById('er-pres-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this._guardarPresencial(id);
+    });
+  },
+
+  async _guardarPresencial(id) {
+    const msg = document.getElementById('er-pres-msg');
+    const { datos, calificaciones } = erLeerFormulario('er');
+    const c = erContarRespondidas(datos, calificaciones);
+    if (c.respondidas === 0 && c.calificados === 0) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'No hay ninguna respuesta registrada.';
+      return;
+    }
+
+    Loading.show('Guardando…');
+    try {
+      await DB.guardarEntrevistaRetiroPresencial({
+        id,
+        datos,
+        calificaciones,
+        entrevistador: document.getElementById('er-pres-entrevistador').value.trim() || null,
+        fechaEntrevista: document.getElementById('er-pres-fecha').value || null,
+        firmaColaborador: this._firmaColab && !this._firmaColab.isEmpty() ? this._firmaColab.toDataURL() : null,
+        firmaEntrevistador: this._firmaEntr && !this._firmaEntr.isEmpty() ? this._firmaEntr.toDataURL() : null,
+      });
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      await this._load();
+    } catch (err) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'No se pudo guardar: ' + err.message;
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  // --- Ver una entrevista contestada ---------------------------------------
+  async _verDetalle(id) {
+    Loading.show('Abriendo…');
+    let d;
+    try {
+      d = await DB.getEntrevistaRetiro(id);
+    } catch (err) {
+      Loading.hide();
+      alert('No se pudo abrir: ' + err.message);
+      return;
+    }
+    Loading.hide();
+    this._detalle = d;
+
+    const c = erContarRespondidas(d, d.calificaciones || {});
+    const cal = (aspectos) => aspectos.map((a) => {
+      const v = (d.calificaciones || {})[a.id];
+      return `<tr><td>${erEsc(a.label)}</td><td class="er-det-valor">${v == null ? '<span class="muted">sin responder</span>' : `${v} / 5`}</td></tr>`;
+    }).join('');
+
+    const respuesta = (etiqueta, valor) => `
+      <div class="er-det-bloque">
+        <div class="er-det-label">${erEsc(etiqueta)}</div>
+        <div class="er-det-texto">${valor ? erEsc(valor).replace(/\n/g, '<br>') : '<span class="muted">Sin responder</span>'}</div>
+      </div>`;
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">Entrevista de retiro — ${erEsc(d.nombre)}</span>
+      </div>
+      <div class="modal-section">
+        <dl class="er-identidad">
+          <div><dt>Cédula</dt><dd>${erEsc(d.cedula || '—')}</dd></div>
+          <div><dt>Cargo</dt><dd>${erEsc(d.cargo || '—')}</dd></div>
+          <div><dt>Ruta o zona</dt><dd>${erEsc(d.ruta_zona || '—')}</dd></div>
+          <div><dt>Ingresó</dt><dd>${erFecha(d.fecha_ingreso)}</dd></div>
+          <div><dt>Se retiró</dt><dd>${erFecha(d.fecha_retiro)}</dd></div>
+          <div><dt>Alcanzó a estar</dt><dd>${erEsc(erAntiguedad(d.fecha_ingreso, d.fecha_retiro) || '—')}</dd></div>
+          <div><dt>Entrevista</dt><dd>${erFecha(d.fecha_entrevista)} · ${d.medio === 'presencial' ? 'presencial' : 'por el link'}</dd></div>
+          <div><dt>Entrevistador(a)</dt><dd>${erEsc(d.entrevistador || '—')}</dd></div>
+        </dl>
+
+        <p class="empty-note">Contestó ${c.respondidas} de ${c.preguntas} preguntas
+          y ${c.calificados} de ${c.aspectos} calificaciones.</p>
+
+        <div class="section-heading"><h3>2. Motivo del retiro</h3></div>
+        ${respuesta('Tipo de salida', d.tipo_salida)}
+        ${respuesta('Razón principal', d.razon_principal)}
+        ${respuesta('¿Qué fue lo que más influyó en su decisión?', d.influyo)}
+        ${respuesta('¿Hubo algo que la compañía pudo hacer para que se quedara?', d.pudo_hacer)}
+
+        <div class="section-heading"><h3>3. Su experiencia en el trabajo</h3></div>
+        <div class="table-wrap"><table><tbody>${cal(ER_ASPECTOS_TRABAJO)}</tbody></table></div>
+
+        <div class="section-heading"><h3>4. Relación con el equipo y la compañía</h3></div>
+        <div class="table-wrap"><table><tbody>${cal(ER_ASPECTOS_EQUIPO)}</tbody></table></div>
+
+        <div class="section-heading"><h3>5. Sus opiniones</h3></div>
+        ${respuesta('¿Qué fue lo mejor de trabajar en COMBUSES?', d.lo_mejor)}
+        ${respuesta('¿Qué cambiaría o mejoraría?', d.cambiaria)}
+        ${respuesta('¿Recomendaría COMBUSES como lugar de trabajo?', d.recomendaria)}
+        ${respuesta('¿Por qué?', d.recomendaria_por_que)}
+        ${respuesta('¿Volvería a trabajar con nosotros?', d.volveria)}
+        ${respuesta('Comentario o sugerencia adicional', d.comentario)}
+
+        <div style="display:flex; gap:0.6rem; margin-top:1.25rem; flex-wrap:wrap">
+          <button type="button" class="btn-secondary" id="er-det-imprimir">Imprimir / PDF</button>
+          <button type="button" class="btn-secondary" id="er-det-editar">Corregir</button>
+          <button type="button" class="btn-secondary btn-sm" id="er-det-borrar">Eliminar</button>
+        </div>
+        <p id="er-det-msg" class="form-msg"></p>
+      </div>`;
+
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+    document.getElementById('er-det-imprimir').addEventListener('click', () => this._imprimir(d));
+    document.getElementById('er-det-editar').addEventListener('click', () => this._llenarPresencial(id));
+    document.getElementById('er-det-borrar').addEventListener('click', () => this._borrar(id, d.nombre));
+  },
+
+  async _borrar(id, nombre) {
+    if (!confirm(`¿Eliminar la entrevista de retiro de ${nombre}? Se borran las respuestas y no se pueden recuperar.`)) return;
+    Loading.show('Eliminando…');
+    try {
+      await DB.eliminarEntrevistaRetiro(id);
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      await this._load();
+    } catch (err) {
+      const msg = document.getElementById('er-det-msg');
+      if (msg) { msg.className = 'form-msg error'; msg.textContent = 'No se pudo eliminar: ' + err.message; }
+    } finally {
+      Loading.hide();
+    }
+  },
+
+  // --- El documento, como el formato en papel ------------------------------
+  // Se reproduce el formato para que lo archivado digital y lo archivado en
+  // papel sean la misma hoja. Las casillas marcadas se dibujan marcadas: una
+  // hoja que solo listara la respuesta elegida no se podría cotejar contra el
+  // formato original.
+  _imprimir(d) {
+    const marca = (activo) => `<span class="ck">${activo ? '&#9632;' : ''}</span>`;
+    const fila = (etiqueta, valor) => `
+      <tr><th>${erEsc(etiqueta)}</th><td>${erEsc(valor || '')}</td></tr>`;
+
+    const opcionesInline = (pregunta, valor) => {
+      const fijas = pregunta.opciones.map((o) => `${marca(valor === o)} ${erEsc(o)}`).join('&nbsp;&nbsp;&nbsp;');
+      const esOtro = valor && !pregunta.opciones.includes(valor);
+      const otro = pregunta.otro
+        ? `&nbsp;&nbsp;&nbsp;${marca(esOtro)} ${erEsc(pregunta.otro.label)}: <span class="lin">${esOtro ? erEsc(valor) : ''}</span>`
+        : '';
+      return `<p class="opts">${fijas}${otro}</p>`;
+    };
+
+    const buscar = (id) => erPreguntasPlanas().find((p) => p.id === id);
+    const abierta = (etiqueta, valor) => `
+      <p class="q">${erEsc(etiqueta)}</p>
+      <div class="caja">${valor ? erEsc(valor).replace(/\n/g, '<br>') : ''}</div>`;
+
+    const escala = (titulo, numero, nota, aspectos) => `
+      <h2>${numero}. ${erEsc(titulo)}</h2>
+      <p class="nota">${erEsc(nota)}</p>
+      <table class="esc">
+        <thead><tr><th>Aspecto</th><th>1<br><small>Muy mala</small></th><th>2</th><th>3</th><th>4</th><th>5<br><small>Excelente</small></th></tr></thead>
+        <tbody>${aspectos.map((a) => {
+          const v = (d.calificaciones || {})[a.id];
+          return `<tr><td class="asp">${erEsc(a.label)}</td>${[1, 2, 3, 4, 5]
+            .map((n) => `<td>${marca(String(v) === String(n))}</td>`).join('')}</tr>`;
+        }).join('')}</tbody>
+      </table>`;
+
+    const firma = (url, pie) => `
+      <div class="fir">
+        ${url ? `<img src="${erEsc(url)}" alt="" />` : '<div class="fir-vacia"></div>'}
+        <div class="fir-linea"></div>
+        <div class="fir-pie">${pie}</div>
+      </div>`;
+
+    const cuerpoHtml = `
+      <style>@page { size: letter; margin: 0; }</style>
+      <h1>ENTREVISTA DE RETIRO</h1>
+      <p class="intro">Gracias por su tiempo y por el trabajo que realizó en COMBUSES.
+        Sus respuestas nos ayudan a mejorar.</p>
+
+      <h2>1. Datos generales</h2>
+      <table class="datos">
+        ${fila('Nombre completo', d.nombre)}
+        ${fila('Cédula', d.cedula)}
+        ${fila('Fecha de ingreso', erFecha(d.fecha_ingreso))}
+        ${fila('Fecha de retiro', erFecha(d.fecha_retiro))}
+        ${fila('Ruta o zona de trabajo', d.ruta_zona)}
+        ${fila('Fecha de la entrevista', erFecha(d.fecha_entrevista))}
+        ${fila('Cargo', d.cargo)}
+        ${fila('Entrevistador(a)', d.entrevistador)}
+      </table>
+
+      <h2>2. Motivo del retiro</h2>
+      <p class="q">Tipo de salida:</p>
+      ${opcionesInline(buscar('tipo_salida'), d.tipo_salida)}
+      <p class="q">Razón principal de su retiro (marque la que más pesó):</p>
+      ${opcionesInline(buscar('razon_principal'), d.razon_principal)}
+      ${abierta('¿Qué fue lo que más influyó en su decisión?', d.influyo)}
+      ${abierta('¿Hubo algo que la compañía pudo hacer para que usted se quedara?', d.pudo_hacer)}
+
+      ${escala('Su experiencia en el trabajo', 3, 'Califique de 1 a 5, donde 1 es muy mala y 5 es excelente.', ER_ASPECTOS_TRABAJO)}
+      ${escala('Relación con el equipo y la compañía', 4, 'Use la misma escala: 1 es muy mala y 5 es excelente.', ER_ASPECTOS_EQUIPO)}
+
+      <h2>5. Sus opiniones</h2>
+      ${abierta('¿Qué fue lo mejor de trabajar en COMBUSES?', d.lo_mejor)}
+      ${abierta('¿Qué cambiaría o mejoraría?', d.cambiaria)}
+      <p class="q">¿Recomendaría COMBUSES como lugar de trabajo a un conocido?</p>
+      ${opcionesInline(buscar('recomendaria'), d.recomendaria)}
+      ${abierta('¿Por qué?', d.recomendaria_por_que)}
+      <p class="q">¿Volvería a trabajar con nosotros en el futuro?</p>
+      ${opcionesInline(buscar('volveria'), d.volveria)}
+      ${abierta('¿Algún comentario o sugerencia adicional?', d.comentario)}
+
+      <h2>6. Cierre</h2>
+      <p class="intro">Agradecemos su tiempo, su trabajo y su compromiso durante el tiempo que hizo
+        parte de COMBUSES. Le deseamos muchos éxitos en lo que viene.</p>
+      <p class="conf"><strong>Confidencialidad:</strong> la información suministrada será usada
+        únicamente para mejorar nuestros procesos.</p>
+      <div class="firmas">
+        ${firma(d.firma_colaborador, `Firma del Colaborador<br>C.C. ${erEsc(d.cedula || '')}`)}
+        ${firma(d.firma_entrevistador, `Firma del entrevistador(a)<br>${erEsc(d.entrevistador || '')}`)}
+      </div>
+      <p class="pie">Registrada en el ERP Combuses el ${erFecha(String(d.respondida_at || '').slice(0, 10))}
+        · ${d.medio === 'presencial' ? 'entrevista presencial' : 'contestada por la persona desde el link'}</p>`;
+
+    const estilos = `
+      body { font-family: Arial, Helvetica, sans-serif; color: #1a1a1a; font-size: 10.5pt; line-height: 1.45; }
+      h1 { font-size: 15pt; text-align: center; letter-spacing: 0.06em; margin: 0 0 0.5rem; }
+      h2 { font-size: 11pt; background: #0a1930; color: #fff; padding: 0.22rem 0.5rem; margin: 1rem 0 0.45rem; }
+      .intro, .nota { font-size: 9.5pt; color: #444; margin: 0 0 0.5rem; }
+      .q { font-weight: bold; margin: 0.55rem 0 0.2rem; }
+      .opts { margin: 0 0 0.45rem; }
+      .ck { display: inline-block; width: 11px; height: 11px; border: 1px solid #333; text-align: center;
+            line-height: 9px; font-size: 8px; vertical-align: -1px; }
+      .lin { display: inline-block; min-width: 9rem; border-bottom: 1px solid #999; }
+      .caja { border: 1px solid #bbb; min-height: 2.6rem; padding: 0.3rem 0.4rem; margin-bottom: 0.45rem; }
+      table { width: 100%; border-collapse: collapse; }
+      .datos th, .datos td { border: 1px solid #bbb; padding: 0.22rem 0.4rem; text-align: left; font-size: 9.5pt; }
+      .datos th { background: #f1f3f7; width: 32%; font-weight: bold; }
+      .esc { margin-bottom: 0.5rem; }
+      .esc th, .esc td { border: 1px solid #bbb; padding: 0.2rem 0.3rem; text-align: center; font-size: 9pt; }
+      .esc th { background: #f1f3f7; }
+      .esc .asp { text-align: left; width: 46%; }
+      .conf { border-left: 3px solid #0a1930; background: #f1f3f7; padding: 0.4rem 0.55rem; font-size: 9.5pt; }
+      .firmas { display: flex; gap: 2rem; margin-top: 1.6rem; }
+      .fir { flex: 1; text-align: center; }
+      .fir img { max-height: 58px; max-width: 100%; display: block; margin: 0 auto; }
+      .fir-vacia { height: 58px; }
+      .fir-linea { border-top: 1px solid #333; margin-top: 0.15rem; }
+      .fir-pie { font-size: 8.5pt; padding-top: 0.2rem; }
+      .pie { margin-top: 1.4rem; font-size: 8pt; color: #777; text-align: center; }`;
+
+    const w = window.open('', '_blank');
+    if (!w) { alert('El navegador bloqueó la ventana. Permite las ventanas emergentes e intenta de nuevo.'); return; }
+    w.document.write(paginaImprimible({
+      titulo: `Entrevista de retiro — ${d.nombre}`,
+      estilos,
+      cuerpoHtml,
+      archivo: `entrevista-retiro-${String(d.nombre || '').replace(/\s+/g, '-').toLowerCase()}.pdf`,
+    }));
+    w.document.close();
+  },
+};
+
+Router.register('entrevistas-retiro', EntrevistasRetiro);
