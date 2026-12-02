@@ -319,11 +319,13 @@ const PR_FICHAS = {
       + 'Gestión Humana reporte a mano.',
   },
   7: {
-    mide: 'Cuánto del plan de formación del año se está ejecutando.',
-    formula: 'Capacitaciones ejecutadas <strong>÷</strong> capacitaciones programadas para el período.',
-    falta: 'Falta cargar la <strong>programación de capacitaciones del año</strong>. Sin el plan no '
-      + 'hay denominador: "ejecutadas sobre programadas" no se puede calcular si nadie dijo cuántas '
-      + 'se programaron. Mientras tanto el valor se registra a mano.',
+    mide: 'Si la gente que entró a la empresa quedó capacitada.',
+    formula: 'Ingresos del mes que recibieron la inducción <strong>÷</strong> ingresos del mes.',
+    origen: 'El denominador <strong>no se digita</strong>: son los ingresos del mes, que salen de la '
+      + 'fecha de ingreso del perfil sociodemográfico — la misma del indicador 1. El numerador se '
+      + 'registra en <strong>Capacitación de ingreso</strong>, persona por persona. El mes se cuenta '
+      + 'por la fecha de INGRESO, no por la de la capacitación, así que el porcentaje de un mes puede '
+      + 'subir después si se registra una inducción que se dio tarde.',
   },
   8: {
     mide: 'Cómo evoluciona la accidentalidad de un mes a otro.',
@@ -831,6 +833,7 @@ const PersonalRotacion = {
     this._renderEvaluaciones();
     this._renderPlanesMejora();
     this._renderCoberturaVacantes();
+    this._renderCapacitacion();
     this._cargarMedicionesGH();
     // El tablero se pinta ya con lo que se calcula en el cliente (1, 9 y 10)
     // y lo vuelven a llamar las consultas de arriba cuando responden, para
@@ -875,7 +878,11 @@ const PersonalRotacion = {
     // registró: un mes sin vacantes registradas no tiene medición, y ahí el
     // número que reportó Gestión Humana sigue siendo el único que hay.
     { n: 6, nombre: 'Tiempo de cobertura de vacantes', meta: '≤ 15 días', unidad: 'días', mejor: 'menor', fuente: 'vacantes', reportable: true },
-    { n: 7, nombre: 'Cumplimiento de capacitación', meta: '≥ 95%', unidad: '%', mejor: 'mayor', fuente: null },
+    // Lo mide el ERP contra los ingresos del mes (ver js/views/capacitacion.js).
+  // Sigue `reportable` por lo mismo que el 3, el 5 y el 6: un mes sin ningun
+  // ingreso no tiene denominador, y ahi el numero de Gestion Humana es el
+  // unico que hay.
+  { n: 7, nombre: 'Cumplimiento de capacitación', meta: '≥ 95%', unidad: '%', mejor: 'mayor', fuente: 'capacitacion', reportable: true },
     { n: 8, nombre: 'Accidentalidad laboral', meta: 'Decreciente', unidad: '%', mejor: 'menor', fuente: null },
     { n: 9, nombre: 'Retención de personal nuevo', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: 'retencion' },
     { n: 10, nombre: 'Rotación temprana del personal contratado', meta: '≤ 10%', unidad: '%', mejor: 'menor', fuente: 'temprana' },
@@ -937,6 +944,10 @@ const PersonalRotacion = {
     if (fuente === 'planes') {
       const f = (this._planesMeses || []).find(
         (m) => String(m.mes || '').slice(0, 7) === key);
+      return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
+    }
+    if (fuente === 'capacitacion') {
+      const f = (this._capacitacionMeses || []).find((m) => m.mes === key);
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
     }
     if (fuente === 'vacantes') {
@@ -1735,6 +1746,72 @@ const PersonalRotacion = {
 
   // Tramos de antigüedad al momento de salir. El orden es el de los
   // tramos, no por magnitud (ver prRenderTramos).
+  // Indicador 7: capacitación de ingreso.
+  //
+  // El panel no deja registrar nada: para eso está la pantalla Capacitación
+  // de ingreso, donde se ve a quién le falta por nombre. Acá solo va la
+  // serie, igual que en los demás indicadores del tablero.
+  async _renderCapacitacion() {
+    const tbody = document.getElementById('pr-cap-tbody');
+    const msg = document.getElementById('pr-cap-msg');
+    if (!tbody || !msg) return;
+
+    let filas;
+    let cobertura = null;
+    try {
+      [filas, cobertura] = await Promise.all([
+        DB.getIndicadorCapacitacion(12),
+        DB.getCapacitacionSinFecha().catch(() => null),
+      ]);
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      msg.textContent = /does not exist|not find|PGRST202|PGRST205/i.test(texto)
+        ? 'Falta correr sql/capacitacion_ingreso_2026-12-02.sql en la base de datos.'
+        : 'No se pudo consultar la capacitación: ' + texto;
+      msg.className = 'form-msg error';
+      return;
+    }
+
+    this._capacitacionMeses = filas || [];
+    this._renderTableroGerencia();
+    msg.className = 'form-msg hidden';
+
+    const dec = (v, n) => (v === null || v === undefined
+      ? '—' : Number(v).toFixed(n).replace('.', ','));
+
+    tbody.innerHTML = (filas || []).length
+      ? [...filas].reverse().map((f) => {
+        const pct = f.pct === null || f.pct === undefined ? null : Number(f.pct);
+        const ok = pct !== null && pct >= 95;
+        return `<tr>
+          <td>${prEscapeHtml(prEtiquetaMesLarga(f.mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
+          <td>${f.ingresaron}</td>
+          <td>${f.capacitados}</td>
+          <td>${f.pendientes}</td>
+          <td>${dec(f.dias_promedio, 1)}</td>
+          <td>${pct === null ? '<span class="muted">—</span>'
+            : `<span class="tag ${ok ? 'activo' : 'pendiente'}">${dec(pct, 2)}%</span>`}</td>
+        </tr>`;
+      }).join('')
+      : '<tr><td colspan="6" class="muted">Todavía no hay ingresos en el período.</td></tr>';
+
+    const sin = Number(cobertura?.activos_sin_fecha) || 0;
+    const act = Number(cobertura?.activos) || 0;
+    const cob = document.getElementById('pr-cap-cobertura');
+    if (cob && sin > 0 && act > 0) {
+      cob.textContent = `${sin} de ${act} activos (${Math.round((sin / act) * 100)}%) no tienen fecha de `
+        + 'ingreso: no caen en ningún mes, así que no entran en este indicador ni lo bajan.';
+      cob.classList.remove('hidden');
+    }
+
+    document.getElementById('pr-cap-nota').textContent =
+      'Ingresos del mes que recibieron la inducción ÷ ingresos del mes. El denominador no se digita: '
+      + 'sale de la fecha de ingreso del perfil sociodemográfico, la misma del indicador 1. '
+      + 'El mes se cuenta por la fecha de INGRESO, no por la de la capacitación, así que el porcentaje '
+      + 'de un mes puede subir después si se registra una inducción que se dio tarde. '
+      + 'Quién falta, por nombre, está en la pantalla Capacitación de ingreso.';
+  },
+
   _tramosAntiguedad(egresos) {
     const tramos = [
       { label: 'Menos de 1 mes', count: 0, test: (d) => d < 30 },

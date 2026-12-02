@@ -2015,6 +2015,52 @@ const DB = {
     return mapa;
   },
 
+  // ---- Capacitación de ingreso (indicador 7) ---------------------------
+  //
+  // El denominador NO se pide: sale solo de la fecha de ingreso del perfil
+  // sociodemográfico, la misma que alimenta los indicadores 1 y 9. Acá solo
+  // se registra quién quedó capacitado.
+  async getCapacitacionIngresos(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_capacitacion_ingresos', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getIndicadorCapacitacion(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_indicador_capacitacion', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  // Cuánta gente queda fuera del indicador por no tener fecha de ingreso.
+  async getCapacitacionSinFecha() {
+    const { data, error } = await window.supabaseClient.rpc('kardex_capacitacion_sin_fecha');
+    if (error) throw error;
+    return (data && data[0]) || { activos_sin_fecha: 0, activos: 0 };
+  },
+
+  async guardarInduccion({ employeeId, fecha, tema, dictadaPor, observacion, evidenciaUrl }) {
+    const nombre = await this.getMyDisplayName();
+    const { error } = await window.supabaseClient.rpc('kardex_induccion_guardar', {
+      p_employee_id: employeeId,
+      p_fecha: fecha,
+      p_tema: tema || null,
+      p_dictada_por: dictadaPor || null,
+      p_observacion: observacion || null,
+      p_evidencia_url: evidenciaUrl || null,
+      p_registrado_por_nombre: nombre || null,
+    });
+    if (error) throw error;
+  },
+
+  async eliminarInduccion(employeeId) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_induccion_eliminar', { p_employee_id: employeeId });
+    if (error) throw error;
+  },
+
   async getPermisosUsuario(employeeId) {
     const { data, error } = await window.supabaseClient
       .from('kardex_permisos_usuario')

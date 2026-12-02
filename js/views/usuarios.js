@@ -36,6 +36,7 @@ const SECCIONES_PERMISOS = [
     // Un solo módulo para las dos pantallas: Rotación de personal y Tablero
     // de Gerencia leen lo mismo y el servidor pregunta por esta clave.
     { key: 'personal-rotacion', label: 'Rotación de personal y Tablero de Gerencia' },
+    { key: 'capacitacion', label: 'Capacitación de ingreso' },
     { key: 'organigrama', label: 'Organigrama' },
     { key: 'evaluaciones', label: 'Evaluaciones de desempeño' },
     { key: 'planes-mejora', label: 'Planes de mejora' },
