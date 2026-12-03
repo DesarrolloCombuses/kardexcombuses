@@ -1208,6 +1208,27 @@
             </div>
           </div>
 
+          <!-- Un contrato registrado solo se veia mientras caia dentro de una
+               de las tres alertas de arriba. Pasado el periodo de prueba y
+               entregado el preaviso, desaparecia de la aplicacion entera: no
+               habia ninguna pantalla donde listarlo, ni por donde abrirlo
+               para corregirle una fecha o ponerle la de evaluacion. Esta
+               tabla muestra lo que hay registrado, caiga o no en una alerta,
+               y es la unica que no depende del filtro de arriba. -->
+          <div class="stat-grid stat-grid--sola">
+            <div class="panel-card chart-card">
+              <div class="section-heading">
+                <h2>Contratos registrados</h2>
+                <p class="view-intro" id="ct-todos-subtitulo" style="margin:0.2rem 0 0">—</p>
+              </div>
+              <label class="filtro-inline" style="margin-bottom:0.7rem">
+                Buscar
+                <input type="search" id="ct-buscar" placeholder="Nombre o cédula…" autocomplete="off" />
+              </label>
+              <div id="ct-todos-lista" class="detalle-list detalle-list-scroll"></div>
+            </div>
+          </div>
+
           <div class="stat-grid">
             <div class="panel-card chart-card">
               <div class="section-heading">

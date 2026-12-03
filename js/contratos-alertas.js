@@ -16,6 +16,16 @@
 // filtro de arriba decide cuanto se quiere ver por delante, que es otra cosa.
 const CT_DIAS_PREAVISO_LEY = 30;
 
+// Los tipos van en un solo sitio porque se usan en dos: el selector del
+// formulario y la tabla de registrados. Escritos dos veces, un dia uno dice
+// "Obra o labor" y el otro "OBRA_LABOR".
+const CT_TIPOS = {
+  FIJO: 'Término fijo',
+  INDEFINIDO: 'Indefinido',
+  OBRA_LABOR: 'Obra o labor',
+  APRENDIZAJE: 'Aprendizaje',
+};
+
 function ctEscapeHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -165,6 +175,11 @@ const ContratosAlertas = {
     if (!this._bound) {
       document.getElementById('ct-ventana')
         .addEventListener('change', () => this._pintar());
+      // El buscador solo repinta la tabla de registrados: no toca las tres
+      // alertas de arriba, que son el trabajo pendiente y no se filtran por
+      // nombre.
+      document.getElementById('ct-buscar')
+        ?.addEventListener('input', () => this._pintarTodos());
       const nuevo = document.getElementById('ct-nuevo-btn');
       nuevo.addEventListener('click', () => this._abrirModal(null));
       nuevo.classList.toggle('hidden', !ctPuedeEditar());
@@ -198,8 +213,15 @@ const ContratosAlertas = {
 
     // Periodo de prueba: solo los que todavia no han vencido o vencieron
     // hace poco -- uno de hace seis meses ya no es una alerta, es historia.
+    //
+    // Con el filtro en "Todo" ese tope de 15 dias se levanta. Antes no: el
+    // filtro decia "Todo" y seguia escondiendo los vencidos hace mas de
+    // quince dias, asi que quien no veia su contrato lo ponia en Todo -- que
+    // es lo unico que se puede hacer desde la pantalla -- y seguia sin verlo.
+    const sinTope = ventana >= 9999;
     const prueba = activos
-      .filter((c) => c.dias_para_prueba !== null && c.dias_para_prueba <= ventana && c.dias_para_prueba >= -15)
+      .filter((c) => c.dias_para_prueba !== null && c.dias_para_prueba <= ventana
+        && (sinTope || c.dias_para_prueba >= -15))
       .sort((a, b) => a.dias_para_prueba - b.dias_para_prueba);
 
     // Preaviso: los que no se han entregado. Los vencidos van de primeros y
@@ -225,8 +247,13 @@ const ContratosAlertas = {
     document.getElementById('ct-kpi-total').textContent = fijos;
 
     const vencidos = preaviso.filter((c) => c.dias_para_preaviso < 0).length;
+    // Se dice cuantos ya vencieron, igual que en los otros dos paneles: el
+    // KPI de arriba cuenta solo los que estan POR vencer, asi que puede decir
+    // 0 mientras esta lista muestra cinco. Sin esta aclaracion los dos
+    // numeros se contradicen a la vista.
+    const pruebaVencidos = prueba.filter((c) => c.dias_para_prueba < 0).length;
     document.getElementById('ct-prueba-subtitulo').textContent = prueba.length
-      ? `${prueba.length} contrato(s)`
+      ? `${prueba.length} contrato(s)${pruebaVencidos ? ` — ${pruebaVencidos} con el plazo ya vencido` : ''}`
       : 'Ningún periodo de prueba vence en este plazo.';
     document.getElementById('ct-preaviso-subtitulo').textContent = preaviso.length
       ? `${preaviso.length} contrato(s)${vencidos ? ` — ${vencidos} con el plazo ya vencido` : ''}`
@@ -252,6 +279,113 @@ const ContratosAlertas = {
     this._pintarLista('ct-prueba-lista', prueba, 'prueba');
     this._pintarLista('ct-preaviso-lista', preaviso, 'preaviso');
     this._pintarLista('ct-eval-lista', evaluacion, 'evaluacion');
+    this._pintarTodos();
+  },
+
+  // ---- Lo que hay registrado --------------------------------------------
+  //
+  // Esta tabla no depende del filtro de arriba ni de ninguna fecha: lista
+  // todo lo que devuelve la base. Es la que responde "registre el contrato,
+  // ¿donde quedo?", que es la pregunta que las tres alertas no contestan
+  // cuando el contrato ya no cae en ninguna.
+  //
+  // La funcion de la base devuelve UN contrato por persona, el mas reciente
+  // (ver el "distinct on (employee_id)" de kardex_contratos_alertas): las
+  // prorrogas anteriores no vienen y por eso aca no se prometen.
+  _pintarTodos() {
+    const caja = document.getElementById('ct-todos-lista');
+    if (!caja) return;
+    const subtitulo = document.getElementById('ct-todos-subtitulo');
+    const todos = (this._contratos || [])
+      .slice()
+      .sort((a, b) => String(b.fecha_fin || '').localeCompare(String(a.fecha_fin || '')));
+
+    const busca = (document.getElementById('ct-buscar')?.value || '').trim().toLowerCase();
+    const filas = !busca ? todos : todos.filter((c) => {
+      const heno = `${c.nombre || ''} ${c.cedula || ''}`.toLowerCase();
+      return busca.split(/\s+/).every((t) => heno.includes(t));
+    });
+
+    if (subtitulo) {
+      subtitulo.textContent = !todos.length
+        ? 'Todavía no hay contratos registrados.'
+        : busca
+          ? `${filas.length} de ${todos.length} contrato(s)`
+          : `${todos.length} contrato(s) — el más reciente de cada persona`;
+    }
+
+    if (!todos.length) {
+      caja.innerHTML = `<p class="empty-note">Nada registrado todavía. Con el botón
+        <strong>Registrar contrato</strong> se crea el primero, y de sus fechas salen
+        las alertas de arriba.</p>`;
+      return;
+    }
+    if (!filas.length) {
+      caja.innerHTML = '<p class="empty-note">Ningún contrato coincide con lo buscado.</p>';
+      return;
+    }
+
+    caja.innerHTML = filas.map((c) => {
+      const partes = [];
+      partes.push(CT_TIPOS[c.tipo] || c.tipo || 'Sin tipo');
+      partes.push(c.fecha_fin
+        ? `${ctFormatFecha(c.fecha_inicio)} — ${ctFormatFecha(c.fecha_fin)}`
+        : `desde ${ctFormatFecha(c.fecha_inicio)}, sin fecha de terminación`);
+      if (c.numero_contrato > 1) partes.push(`contrato n.º ${c.numero_contrato}`);
+
+      // El estado se escribe en palabras y no con colores: esta tabla se lee
+      // para saber que falta, no para alarmar -- de alarmar se encargan los
+      // tres paneles de arriba.
+      const estados = [];
+      if (c.fin_periodo_prueba) {
+        estados.push(c.dias_para_prueba < 0
+          ? `prueba vencida el ${ctFormatFecha(c.fin_periodo_prueba)}`
+          : `prueba hasta el ${ctFormatFecha(c.fin_periodo_prueba)}`);
+      } else {
+        estados.push('sin periodo de prueba registrado');
+      }
+      if (c.fecha_fin) {
+        estados.push(c.preaviso_entregado_en
+          ? `preaviso entregado el ${ctFormatFecha(c.preaviso_entregado_en)}${
+            c.decision ? ` (${c.decision === 'RENOVAR' ? 'renovar' : 'no renovar'})` : ''}`
+          : `preaviso pendiente, antes del ${ctFormatFecha(c.fecha_limite_preaviso)}`);
+      }
+      if (c.evaluacion_realizada_en) {
+        estados.push(`evaluado el ${ctFormatFecha(c.evaluacion_realizada_en)}${
+          c.evaluacion_recomendacion
+            ? ` (${c.evaluacion_recomendacion === 'CONTINUAR' ? 'continuar' : 'no continuar'})` : ''}`);
+      } else if (c.fecha_evaluacion_interna) {
+        estados.push(`evaluar antes del ${ctFormatFecha(c.fecha_evaluacion_interna)}`);
+      } else if (c.tipo === 'FIJO' && c.fecha_fin) {
+        estados.push('sin fecha interna de evaluación');
+      }
+
+      const accion = ctPuedeEditar()
+        ? `<button type="button" class="btn-secondary" data-contrato="${c.id}">Abrir</button>`
+        : '';
+
+      return `
+        <div class="detalle-list-item">
+          <div style="min-width:0">
+            <div class="lc-item-texto">
+              <strong>${ctEscapeHtml(c.nombre)}</strong>${c.activo === false
+                ? ' <span class="item-retirado">retirado</span>' : ''}
+            </div>
+            <div class="person-meta">
+              <span>CC ${ctEscapeHtml(c.cedula || '—')}</span>
+              <span>${ctEscapeHtml(c.cargo || 'Sin cargo')}</span>
+            </div>
+            <div class="person-meta">${partes.map((t) => `<span>${ctEscapeHtml(t)}</span>`).join('')}</div>
+            <p class="empty-note" style="margin-top:0.2rem">${ctEscapeHtml(estados.join(' · '))}</p>
+          </div>
+          <div class="pa-doc-cell">${accion}</div>
+        </div>`;
+    }).join('');
+
+    caja.querySelectorAll('[data-contrato]').forEach((b) => {
+      b.addEventListener('click', () => this._abrirModal(
+        (this._contratos || []).find((c) => c.id === b.dataset.contrato)));
+    });
   },
 
   _pintarLista(elId, filas, clase) {
@@ -374,10 +508,8 @@ const ContratosAlertas = {
           <div class="form-row">
             <label>Tipo de contrato
               <select id="ct-tipo">
-                <option value="FIJO">Término fijo</option>
-                <option value="INDEFINIDO">Indefinido</option>
-                <option value="OBRA_LABOR">Obra o labor</option>
-                <option value="APRENDIZAJE">Aprendizaje</option>
+                ${Object.entries(CT_TIPOS).map(([v, t]) =>
+                  `<option value="${v}">${ctEscapeHtml(t)}</option>`).join('')}
               </select>
             </label>
             <label>Fecha de inicio <span class="req-star">*</span>
