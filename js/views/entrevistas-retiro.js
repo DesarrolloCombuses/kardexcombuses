@@ -637,9 +637,13 @@ const EntrevistasRetiro = {
     this._detalle = d;
 
     const c = erContarRespondidas(d, d.calificaciones || {});
+    // Dice "no aplica" y no "sin responder" porque desde que las
+    // calificaciones son obligatorias ya no hay otra forma de que falte una:
+    // o la persona puso un numero, o marco "No aplica". Las dos se guardan
+    // igual -- sin fila -- y por eso ninguna entra al promedio.
     const cal = (aspectos) => aspectos.map((a) => {
       const v = (d.calificaciones || {})[a.id];
-      return `<tr><td>${erEsc(a.label)}</td><td class="er-det-valor">${v == null ? '<span class="muted">sin responder</span>' : `${v} / 5`}</td></tr>`;
+      return `<tr><td>${erEsc(a.label)}</td><td class="er-det-valor">${v == null ? '<span class="muted">no aplica</span>' : `${v} / 5`}</td></tr>`;
     }).join('');
 
     const respuesta = (etiqueta, valor) => `
@@ -692,6 +696,12 @@ const EntrevistasRetiro = {
         ${respuesta('¿Volvería a trabajar con nosotros?', d.volveria)}
         ${respuesta('Comentario o sugerencia adicional', d.comentario)}
 
+        <div class="section-heading"><h3>Entrevista firmada en papel</h3></div>
+        <p class="empty-note">Lo de arriba es la transcripción. Si la entrevista
+          se hizo en papel, adjunte acá el documento con las firmas: el día que
+          alguien discuta lo que dijo, lo que vale es la hoja firmada.</p>
+        <div id="er-det-escaneo"></div>
+
         <div style="display:flex; gap:0.6rem; margin-top:1.25rem; flex-wrap:wrap">
           <button type="button" class="btn-secondary" id="er-det-imprimir">Imprimir / PDF</button>
           <button type="button" class="btn-secondary" id="er-det-editar">Corregir</button>
@@ -704,6 +714,89 @@ const EntrevistasRetiro = {
     document.getElementById('er-det-imprimir').addEventListener('click', () => this._imprimir(d));
     document.getElementById('er-det-editar').addEventListener('click', () => this._llenarPresencial(id));
     document.getElementById('er-det-borrar').addEventListener('click', () => this._borrar(id, d.nombre));
+    this._pintarEscaneo(id, d);
+  },
+
+  // El adjunto se pinta aparte porque la URL del archivo se pide firmada y
+  // vence: hay que armarla cada vez que se abre el detalle, no guardarla.
+  async _pintarEscaneo(id, d) {
+    const caja = document.getElementById('er-det-escaneo');
+    if (!caja) return;
+
+    if (!d.escaneo_path) {
+      caja.innerHTML = `
+        <label class="er-label" for="er-det-archivo">Adjuntar el escaneo (PDF o foto)</label>
+        <input type="file" id="er-det-archivo" accept="application/pdf,image/*" />
+        <p id="er-det-escaneo-msg" class="form-msg"></p>`;
+    } else {
+      const subido = d.escaneo_subido_at
+        ? ` el ${erFecha(d.escaneo_subido_at)}` : '';
+      const quien = d.escaneo_subido_por ? ` por ${erEsc(d.escaneo_subido_por)}` : '';
+      caja.innerHTML = `
+        <p><a id="er-det-ver" href="#" target="_blank" rel="noopener">Ver el documento firmado</a>
+          <span class="muted">— adjuntado${subido}${quien}</span></p>
+        <button type="button" class="btn-secondary btn-sm" id="er-det-quitar">Quitar el adjunto</button>
+        <p id="er-det-escaneo-msg" class="form-msg"></p>`;
+
+      const ver = document.getElementById('er-det-ver');
+      ver.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const msg = document.getElementById('er-det-escaneo-msg');
+        try {
+          // Se pide al pulsar y no al pintar: si se abre el detalle y no se
+          // mira el adjunto, no hay motivo para generar un enlace al archivo.
+          const url = await DB.urlEscaneoEntrevistaRetiro(d.escaneo_path);
+          window.open(url, '_blank', 'noopener');
+        } catch (err) {
+          msg.className = 'form-msg error';
+          msg.textContent = 'No se pudo abrir el documento: ' + err.message;
+        }
+      });
+
+      document.getElementById('er-det-quitar').addEventListener('click', async () => {
+        if (!confirm('¿Quitar el escaneo adjunto? El archivo no se borra, se '
+          + 'pierde el enlace desde esta entrevista.')) return;
+        const msg = document.getElementById('er-det-escaneo-msg');
+        try {
+          await DB.quitarEscaneoEntrevistaRetiro(id);
+          d.escaneo_path = null;
+          d.escaneo_subido_at = null;
+          d.escaneo_subido_por = null;
+          this._pintarEscaneo(id, d);
+        } catch (err) {
+          msg.className = 'form-msg error';
+          msg.textContent = 'No se pudo quitar: ' + err.message;
+        }
+      });
+      return;
+    }
+
+    document.getElementById('er-det-archivo').addEventListener('change', async (e) => {
+      const archivo = e.target.files && e.target.files[0];
+      if (!archivo) return;
+      const msg = document.getElementById('er-det-escaneo-msg');
+      // 12 MB: una hoja escaneada no pesa más, y un video subido por error sí.
+      if (archivo.size > 12 * 1024 * 1024) {
+        msg.className = 'form-msg error';
+        msg.textContent = 'El archivo pesa más de 12 MB. Escanéelo en blanco y '
+          + 'negro o baje la calidad de la foto.';
+        e.target.value = '';
+        return;
+      }
+      msg.className = 'form-msg';
+      msg.textContent = 'Subiendo…';
+      try {
+        const path = await DB.subirEscaneoEntrevistaRetiro(id, archivo);
+        d.escaneo_path = path;
+        d.escaneo_subido_at = new Date().toISOString();
+        d.escaneo_subido_por = null;
+        this._pintarEscaneo(id, d);
+      } catch (err) {
+        msg.className = 'form-msg error';
+        msg.textContent = 'No se pudo subir: ' + err.message;
+        e.target.value = '';
+      }
+    });
   },
 
   async _borrar(id, nombre) {
@@ -749,11 +842,15 @@ const EntrevistasRetiro = {
       <h2>${numero}. ${erEsc(titulo)}</h2>
       <p class="nota">${erEsc(nota)}</p>
       <table class="esc">
-        <thead><tr><th>Aspecto</th><th>1<br><small>Muy mala</small></th><th>2</th><th>3</th><th>4</th><th>5<br><small>Excelente</small></th></tr></thead>
+        <thead><tr><th>Aspecto</th><th>1<br><small>Muy mala</small></th><th>2</th><th>3</th><th>4</th><th>5<br><small>Excelente</small></th><th>No<br><small>aplica</small></th></tr></thead>
         <tbody>${aspectos.map((a) => {
           const v = (d.calificaciones || {})[a.id];
+          // La sexta casilla se marca sola cuando no hay valor. En el papel
+          // importa mas que en pantalla: una fila con las seis vacias se lee
+          // como que alguien se salto la pregunta, y esto es un documento que
+          // se firma.
           return `<tr><td class="asp">${erEsc(a.label)}</td>${[1, 2, 3, 4, 5]
-            .map((n) => `<td>${marca(String(v) === String(n))}</td>`).join('')}</tr>`;
+            .map((n) => `<td>${marca(String(v) === String(n))}</td>`).join('')}<td>${marca(v == null)}</td></tr>`;
         }).join('')}</tbody>
       </table>`;
 
@@ -790,8 +887,8 @@ const EntrevistasRetiro = {
       ${abierta('¿Qué fue lo que más influyó en su decisión?', d.influyo)}
       ${abierta('¿Hubo algo que la compañía pudo hacer para que usted se quedara?', d.pudo_hacer)}
 
-      ${escala('Su experiencia en el trabajo', 3, 'Califique de 1 a 5, donde 1 es muy mala y 5 es excelente.', ER_ASPECTOS_TRABAJO)}
-      ${escala('Relación con el equipo y la compañía', 4, 'Use la misma escala: 1 es muy mala y 5 es excelente.', ER_ASPECTOS_EQUIPO)}
+      ${escala('Su experiencia en el trabajo', 3, 'Califique de 1 a 5, donde 1 es muy mala y 5 es excelente. Si algo no corresponde a su cargo, marque "No aplica".', ER_ASPECTOS_TRABAJO)}
+      ${escala('Relación con el equipo y la compañía', 4, 'Use la misma escala: 1 es muy mala y 5 es excelente. Si algo no corresponde a su cargo, marque "No aplica".', ER_ASPECTOS_EQUIPO)}
 
       <h2>5. Sus opiniones</h2>
       ${abierta('¿Qué fue lo mejor de trabajar en COMBUSES?', d.lo_mejor)}

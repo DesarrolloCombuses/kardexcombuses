@@ -85,13 +85,15 @@ const ER_SECCIONES = [
   {
     id: 'experiencia',
     titulo: 'Su experiencia en el trabajo',
-    nota: 'Califique de 1 a 5, donde 1 es muy mala y 5 es excelente.',
+    nota: 'Califique de 1 a 5, donde 1 es muy mala y 5 es excelente. '
+        + 'Si algo no corresponde a su cargo, marque "No aplica".',
     preguntas: [{ tipo: 'escala', aspectos: ER_ASPECTOS_TRABAJO, obligatoria: true }],
   },
   {
     id: 'equipo',
     titulo: 'Relación con el equipo y la compañía',
-    nota: 'Use la misma escala: 1 es muy mala y 5 es excelente.',
+    nota: 'Use la misma escala: 1 es muy mala y 5 es excelente. '
+        + 'Si algo no corresponde a su cargo, marque "No aplica".',
     preguntas: [{ tipo: 'escala', aspectos: ER_ASPECTOS_EQUIPO, obligatoria: true }],
   },
   {
@@ -179,6 +181,20 @@ function erTextoHtml(pregunta, valor, prefijo) {
 // La rejilla de 1 a 5. En pantalla angosta (un celular) cada aspecto se
 // convierte en su propia tarjeta con los cinco botones debajo: una tabla de 6
 // columnas en 360px no se puede marcar con el dedo.
+// El "No aplica" de cada fila existe porque las 11 calificaciones son
+// obligatorias y no todas corresponden a todos: un AUXILIAR ADMINISTRATIVO no
+// tiene por qué calificar "Estado y mantenimiento de los buses". Sin esta
+// casilla, para poder enviar tendría que inventarse un número, y ese número
+// entraría al promedio de la empresa como si fuera una opinión.
+//
+// Marcarlo NO guarda fila, que es exactamente lo que ya significaba la tabla:
+// "sin fila = no entra al promedio". Por eso no hace falta tocar la base, ni
+// el detalle, ni el documento imprimible: los tres ya contaban filas.
+//
+// Lo que se pierde: al reabrir una entrevista con "Corregir", esas filas salen
+// en blanco, porque sin fila no hay cómo distinguir "no aplica" de "no
+// contestó". Hay que volver a marcarlas. Se acepta a cambio de no inventar un
+// valor nuevo en una columna que solo admite 1 a 5.
 function erEscalaHtml(pregunta, calificaciones, prefijo) {
   const filas = pregunta.aspectos.map((a) => {
     const valor = calificaciones?.[a.id];
@@ -187,10 +203,18 @@ function erEscalaHtml(pregunta, calificaciones, prefijo) {
         <input type="radio" name="${prefijo}-cal-${a.id}" value="${n}" ${String(valor) === String(n) ? 'checked' : ''} />
         <span>${n}</span>
       </label>`).join('');
+    // Va en el mismo grupo de radios a propósito: así "ya contestó esta fila"
+    // lo resuelve el propio navegador con :checked, y erFaltantes no necesita
+    // saber que el "No aplica" existe.
+    const na = `
+      <label class="er-esc-celda er-esc-na" title="No aplica a mi cargo">
+        <input type="radio" name="${prefijo}-cal-${a.id}" value="" />
+        <span>No aplica</span>
+      </label>`;
     return `
       <div class="er-esc-fila" data-er-aspecto="${a.id}">
         <div class="er-esc-aspecto">${erEsc(a.label)}${erEstrella(pregunta.obligatoria)}</div>
-        <div class="er-esc-celdas">${celdas}</div>
+        <div class="er-esc-celdas">${celdas}${na}</div>
       </div>`;
   }).join('');
   return `
@@ -264,7 +288,9 @@ function erLeerFormulario(prefijo, raiz) {
     if (p.tipo === 'escala') {
       p.aspectos.forEach((a) => {
         const marcado = contenedor.querySelector(`input[name="${prefijo}-cal-${a.id}"]:checked`);
-        if (marcado) calificaciones[a.id] = marcado.value;
+        // El "No aplica" vale '' y no se guarda: sin fila es como la tabla ya
+        // dice que se representa "esto no entra al promedio".
+        if (marcado && marcado.value) calificaciones[a.id] = marcado.value;
       });
       return;
     }

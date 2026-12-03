@@ -1086,18 +1086,19 @@ const DB = {
 
   // Mismo patrón borrar-todo-y-reinsertar que guardarPermisosUsuario --
   // más simple que llevar el control de qué campo se marcó/desmarcó.
-  async guardarColumnasOcultasEmpleado(employeeId, campos) {
-    const { error: delError } = await window.supabaseClient
-      .from('kardex_columnas_ocultas_empleados')
-      .delete()
-      .eq('employee_id', employeeId);
-    if (delError) throw delError;
-    if (!campos.length) return;
-    const { data: sessionData } = await window.supabaseClient.auth.getSession();
-    const creadoPorEmail = sessionData?.session?.user?.email || 'desconocido';
-    const { error } = await window.supabaseClient
-      .from('kardex_columnas_ocultas_empleados')
-      .insert(campos.map((campo) => ({ employee_id: employeeId, campo, creado_por_email: creadoPorEmail })));
+  // `gestionados` son TODOS los campos que la pantalla que llama sabe ofrecer.
+  // Va aparte de `campos` a propósito: la RPC borra solo dentro de esa lista,
+  // así que una columna que alguien oculte por SQL y la pantalla no muestre no
+  // se destapa al guardar. Antes esto eran un delete y un insert sueltos: si
+  // el insert fallaba, la cuenta quedaba viendo todo, y el delete se llevaba
+  // también los campos que la pantalla no conoce.
+  // Ver sql/columnas_ocultas_guardar_2026-12-03.sql.
+  async guardarColumnasOcultasEmpleado(employeeId, campos, gestionados) {
+    const { error } = await window.supabaseClient.rpc('kardex_columnas_ocultas_guardar', {
+      p_employee_id: employeeId,
+      p_campos: campos,
+      p_gestionados: gestionados,
+    });
     if (error) throw error;
   },
 
@@ -2130,6 +2131,34 @@ const DB = {
       .rpc('kardex_entrevista_retiro_token_renovar', { p_id: id });
     if (error) throw error;
     return data;
+  },
+
+  // El escaneo de la entrevista firmada en papel. Sube el archivo al bucket
+  // privado y guarda la RUTA, no la URL: las URL firmadas vencen, así que una
+  // guardada en la tabla sería un enlace muerto mañana. Para mostrarla se pide
+  // una nueva con getSignedUrl.
+  // Ver sql/entrevista_retiro_escaneo_2026-12-03.sql.
+  async subirEscaneoEntrevistaRetiro(id, archivo) {
+    const punto = (archivo.name || '').lastIndexOf('.');
+    const ext = punto > 0 ? archivo.name.slice(punto + 1).toLowerCase() : 'pdf';
+    const path = await DB.uploadToBucket('entrevistas-retiro', archivo, ext, id);
+    const { error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_escaneo_guardar', { p_id: id, p_path: path });
+    if (error) throw error;
+    return path;
+  },
+
+  // Quitar el adjunto deja el archivo en el bucket a propósito: si alguien
+  // borra el enlace por error, el documento firmado todavía está. Lo que se
+  // pierde es el camino hacia él, no el papel.
+  async quitarEscaneoEntrevistaRetiro(id) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_escaneo_guardar', { p_id: id, p_path: null });
+    if (error) throw error;
+  },
+
+  async urlEscaneoEntrevistaRetiro(path) {
+    return DB.getSignedUrl('entrevistas-retiro', path, 3600);
   },
 
   async guardarEntrevistaRetiroPresencial({ id, datos, calificaciones, entrevistador, fechaEntrevista, firmaColaborador, firmaEntrevistador }) {

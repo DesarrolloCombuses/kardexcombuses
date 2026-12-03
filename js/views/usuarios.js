@@ -371,7 +371,12 @@ Router.register('usuarios', {
       const get = (accion) => tr.querySelector(`input[data-accion="${accion}"]`).checked;
       return { modulo: tr.dataset.modulo, ver: get('ver'), agregar: get('agregar'), editar: get('editar'), borrar: get('borrar') };
     });
-    const columnasOcultas = [...document.querySelectorAll('#col-tabla tr[data-campo]')]
+    // Las dos listas: los campos que quedan ocultos y TODOS los que esta
+    // pantalla ofrece. La segunda es la que delimita el borrado en la base,
+    // para no tocar lo que la pantalla no muestra. Ver db.js.
+    const filasCampo = [...document.querySelectorAll('#col-tabla tr[data-campo]')];
+    const camposGestionados = filasCampo.map((tr) => tr.dataset.campo);
+    const columnasOcultas = filasCampo
       .filter((tr) => !tr.querySelector('input[data-campo-check]').checked)
       .map((tr) => tr.dataset.campo);
     const soloActivos = document.getElementById('col-solo-activos').checked;
@@ -380,7 +385,7 @@ Router.register('usuarios', {
     try {
       await Promise.all([
         DB.guardarPermisosUsuario(employeeId, filas),
-        DB.guardarColumnasOcultasEmpleado(employeeId, columnasOcultas),
+        DB.guardarColumnasOcultasEmpleado(employeeId, columnasOcultas, camposGestionados),
         DB.guardarSoloActivosEmpleado(employeeId, soloActivos),
       ]);
       msg.textContent = 'Permisos guardados.';

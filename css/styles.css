@@ -2543,23 +2543,46 @@ label.er-label { display: block; font-size: 0.89rem; }
 }
 .er-esc-aspecto { flex: 1 1 auto; min-width: 0; font-size: 0.87rem; }
 .er-esc-celdas { flex: none; display: flex; gap: 0.3rem; }
-.er-esc-celda {
+/* Va con ".er-esc-celdas" delante por lo mismo que ".er-opciones .er-opcion":
+   cada celda es un <label> dentro de un <form class="form">, y ".form label"
+   (0,1,1) le gana a ".er-esc-celda" a secas (0,1,0) y le imponia su propio
+   font-size. En un digito no se notaba -- 0.82rem contra 0.85rem --, pero la
+   regla no decia la verdad, y en cuanto una celda llevo una palabra ("No
+   aplica") la diferencia se volvio visible. */
+.er-esc-celdas .er-esc-celda {
   position: relative; cursor: pointer;
   width: 2.3rem; height: 2.3rem; border-radius: var(--radius-sm);
   border: 1px solid var(--slate-300); background: var(--slate-50);
-  display: flex; align-items: center; justify-content: center;
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
   font-size: 0.85rem; font-weight: 600; color: var(--slate-600);
 }
-.er-esc-celda:hover { background: var(--slate-100); }
+.er-esc-celdas .er-esc-celda:hover { background: var(--slate-100); }
+/* El "No aplica" no es un 6: es la salida para quien no puede opinar de ese
+   aspecto. Por eso se separa con un margen, lleva letra normal y no se pinta
+   oscuro al marcarlo -- si se viera igual que un numero, la fila parecria
+   calificada con un valor altisimo. */
+.er-esc-celdas .er-esc-na {
+  width: auto; min-width: 3.4rem; padding: 0 0.5rem;
+  margin-left: 0.5rem; font-size: 0.72rem; font-weight: 500;
+  line-height: 1.15; text-align: center; color: var(--slate-500);
+  border-style: dashed; background: var(--white);
+}
+.er-esc-celdas .er-esc-celda.er-esc-na:has(input:checked) {
+  background: var(--slate-200); border-color: var(--slate-400);
+  border-style: solid; color: var(--slate-700);
+}
 /* El radio de verdad sigue ahi (accesible por teclado), solo invisible. */
 .er-esc-celda input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-.er-esc-celda:has(input:checked) { background: var(--navy-900); border-color: var(--navy-900); color: #fff; }
+.er-esc-celdas .er-esc-celda:has(input:checked) { background: var(--navy-900); border-color: var(--navy-900); color: #fff; }
 .er-esc-celda input:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
 
 @media (max-width: 620px) {
   .er-esc-fila { flex-direction: column; align-items: stretch; gap: 0.5rem; }
   .er-esc-celdas { justify-content: space-between; }
-  .er-esc-celda { flex: 1 1 0; }
+  .er-esc-celdas .er-esc-celda { flex: 1 1 0; }
+  /* En celular las seis casillas se reparten el ancho. "No aplica" necesita
+     mas que un digito, y sin esto la palabra se corta. */
+  .er-esc-celdas .er-esc-na { flex: 1.7 1 0; min-width: 0; margin-left: 0.25rem; }
 }
 
 .er-confidencial {
