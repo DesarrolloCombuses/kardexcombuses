@@ -2484,16 +2484,28 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 .er-pregunta { margin-bottom: 1.1rem; }
 .er-pregunta:last-child { margin-bottom: 0; }
 .er-label { display: block; font-weight: 600; font-size: 0.89rem; margin: 0 0 0.4rem; }
+/* Las preguntas de texto abierto son <label> y las de opciones son <p>. Por
+   ".form label" las primeras salian mas chicas que las segundas, asi que dos
+   preguntas seguidas del mismo formulario se veian con letra distinta. */
+label.er-label { display: block; font-size: 0.89rem; }
 .er-pregunta textarea { width: 100%; }
 
 /* Opciones (radio). Cada una es un bloque tocable completo, no solo el
    circulito: esto se contesta desde un celular. */
 .er-opciones { display: flex; flex-direction: column; gap: 0.35rem; }
 .er-opciones-linea { flex-direction: row; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
-.er-opcion {
-  display: flex; align-items: center; gap: 0.55rem; cursor: pointer;
+/* Va con ".er-opciones" delante a proposito, y declara flex-direction y
+   font-weight aunque "row" y "500" parezcan lo normal: cada opcion es un
+   <label> dentro de un <form class="form">, y ".form label" (mas especifico
+   que ".er-opcion" a secas) las ponia en COLUMNA y en negrita. El circulito
+   quedaba encima del texto, centrado, en el link publico y en la entrevista
+   presencial -- y como todas salian en negrita, la que estaba marcada no se
+   distinguia de las demas. */
+.er-opciones .er-opcion {
+  display: flex; flex-direction: row; align-items: center; gap: 0.55rem; cursor: pointer;
   padding: 0.45rem 0.6rem; border: 1px solid var(--slate-200);
-  border-radius: var(--radius-sm); font-size: 0.88rem; background: var(--white);
+  border-radius: var(--radius-sm); font-size: 0.88rem; font-weight: 500;
+  background: var(--white);
 }
 .er-opcion:hover { background: var(--slate-50); }
 .er-opcion input { margin: 0; flex: none; width: 1.05rem; height: 1.05rem; }
