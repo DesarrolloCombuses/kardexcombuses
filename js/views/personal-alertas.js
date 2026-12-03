@@ -62,7 +62,9 @@ Router.register('personal-alertas', {
     // Los contratos a término fijo son un bloque aparte (ver
     // js/contratos-alertas.js): tienen su propio filtro y su propio modal.
     // Si ese archivo falla, las alertas de siempre siguen funcionando.
-    if (window.ContratosAlertas) await ContratosAlertas.montar();
+    // Se le pasan los empleados ya cargados: la alerta de personas nuevas
+    // sale de perfil_sociodemografico.fecha_ingreso, que viene ahi dentro.
+    if (window.ContratosAlertas) await ContratosAlertas.montar(this._empleadosAll);
   },
 
   // Cargo se llena con los valores que realmente existen en los datos (no

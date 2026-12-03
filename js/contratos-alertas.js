@@ -16,6 +16,24 @@
 // filtro de arriba decide cuanto se quiere ver por delante, que es otra cosa.
 const CT_DIAS_PREAVISO_LEY = 30;
 
+// REGLAS DE LA EMPRESA PARA QUIEN ENTRA NUEVO
+//   - el periodo de prueba es de 18 dias;
+//   - el primer contrato dura 2 meses;
+//   - cumplidos esos 2 meses, se renueva de 3 en 3 meses.
+//
+// Son politica de la empresa, no ley, y por eso la pantalla las PROPONE y
+// deja las tres fechas editables: manda lo que diga el contrato firmado.
+// La unica que si es ley es el tope de la prueba (ver ctTopePruebaLegal).
+const CT_PRUEBA_DIAS = 18;
+const CT_MESES_PRIMER_CONTRATO = 2;
+const CT_MESES_PRORROGA = 3;
+
+// Cuanto tiempo atras cuenta alguien como "persona nueva" para la alerta de
+// contratos sin registrar. 90 dias cubre de sobra los 18 de prueba y los 2
+// meses del primer contrato: mas atras de eso lo que hay no es una persona
+// nueva sino un registro atrasado, y eso se ve en "Contratos registrados".
+const CT_DIAS_NUEVO = 90;
+
 // Los tipos van en un solo sitio porque se usan en dos: el selector del
 // formulario y la tabla de registrados. Escritos dos veces, un dia uno dice
 // "Obra o labor" y el otro "OBRA_LABOR".
@@ -64,19 +82,61 @@ function ctDiasEntre(desde, hasta) {
   return Math.round((hasta - desde) / 86400000);
 }
 
-// El periodo de prueba que propone la pantalla: la quinta parte del plazo
-// pactado, sin pasar de dos meses. Es lo que exige el Codigo Sustantivo del
-// Trabajo para los contratos a termino fijo. Es una PROPUESTA: manda lo que
-// diga el contrato firmado, y por eso la fecha queda editable.
-function ctSugerirFinPrueba(isoInicio, isoFin) {
+// El periodo de prueba que propone la pantalla: los 18 dias de la empresa,
+// contados desde el dia de ingreso. Antes proponia la quinta parte del plazo
+// pactado, que en un contrato de 2 meses son 12 dias y no 18.
+//
+// Es una PROPUESTA y la fecha queda editable: manda lo que diga el contrato
+// firmado. Cuando 18 dias se pasan del tope legal, la pantalla lo avisa (ver
+// ctAvisoPrueba) en vez de corregir la fecha por su cuenta -- quien registra
+// tiene que ver lo que esta pasando, no encontrarse otro numero.
+function ctSugerirFinPrueba(isoInicio) {
   const inicio = ctParseFecha(isoInicio);
   if (!inicio) return '';
-  const tope = ctSumarMeses(inicio, 2);
+  return ctAIso(new Date(inicio.getFullYear(), inicio.getMonth(),
+    inicio.getDate() + CT_PRUEBA_DIAS));
+}
+
+// El tope que si es ley: en los contratos a termino fijo INFERIORES A UN AÑO
+// el periodo de prueba no puede exceder la quinta parte del termino pactado,
+// y en ningun caso dos meses (art. 78 del Codigo Sustantivo del Trabajo).
+// Lo que se pacte por encima de ese tope no vale, aunque este firmado.
+//
+// Con los 18 dias de la empresa esto solo aprieta en contratos de menos de
+// 90 dias: en el primer contrato, que es de 2 meses, la quinta parte son 12.
+// Devuelve null cuando no hay con que calcularlo (sin fecha de terminacion).
+function ctTopePruebaLegal(isoInicio, isoFin) {
+  const inicio = ctParseFecha(isoInicio);
   const fin = ctParseFecha(isoFin);
-  if (!fin) return ctAIso(tope);
-  const quintaParte = new Date(inicio.getFullYear(), inicio.getMonth(),
-    inicio.getDate() + Math.floor(ctDiasEntre(inicio, fin) / 5));
-  return ctAIso(quintaParte < tope ? quintaParte : tope);
+  if (!inicio || !fin) return null;
+  const dias = ctDiasEntre(inicio, fin);
+  if (dias <= 0) return null;
+  const quintaParte = Math.floor(dias / 5);
+  const dosMeses = ctDiasEntre(inicio, ctSumarMeses(inicio, 2));
+  const tope = Math.min(quintaParte, dosMeses);
+  return {
+    dias: tope,
+    iso: ctAIso(new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + tope)),
+    duracion: dias,
+  };
+}
+
+// El aviso cuando la fecha de prueba escrita se pasa del tope legal, o
+// cadena vacia. No bloquea el guardado: lo que se registra es lo que se
+// firmo, y si lo firmado excede el tope eso es justamente lo que hay que
+// saber -- y corregir en el contrato, no en la pantalla.
+function ctAvisoPrueba(isoInicio, isoFin, isoPrueba) {
+  const tope = ctTopePruebaLegal(isoInicio, isoFin);
+  if (!tope || !isoPrueba) return '';
+  const prueba = ctParseFecha(isoPrueba);
+  const inicio = ctParseFecha(isoInicio);
+  if (!prueba || !inicio) return '';
+  const dias = ctDiasEntre(inicio, prueba);
+  if (dias <= tope.dias) return '';
+  return `El contrato dura ${tope.duracion} día(s), así que el periodo de prueba no puede pasar `
+    + `de ${tope.dias} día(s) — hasta el ${ctFormatFecha(tope.iso)}. Lo que se pacte por encima `
+    + `de ese tope no vale aunque esté firmado (art. 78 del Código Sustantivo del Trabajo). `
+    + `Con los 18 días de la empresa, el contrato tendría que ser de 3 meses.`;
 }
 
 // Margen entre la fecha interna de evaluacion y el limite del preaviso.
@@ -169,8 +229,12 @@ function ctMensajeError(err) {
 }
 
 const ContratosAlertas = {
-  // Lo monta personal-alertas.js en su onEnter.
-  async montar() {
+  // Lo monta personal-alertas.js en su onEnter, y le pasa los empleados que
+  // ya cargo con su perfil: de ahi sale la fecha de ingreso, que es lo unico
+  // que permite saber quien es nuevo. No se vuelven a pedir aqui para no
+  // traer 374 filas dos veces en la misma pantalla.
+  async montar(empleados) {
+    if (Array.isArray(empleados)) this._personas = empleados;
     if (!document.getElementById('ct-prueba-lista')) return;
     if (!this._bound) {
       document.getElementById('ct-ventana')
@@ -279,7 +343,138 @@ const ContratosAlertas = {
     this._pintarLista('ct-prueba-lista', prueba, 'prueba');
     this._pintarLista('ct-preaviso-lista', preaviso, 'preaviso');
     this._pintarLista('ct-eval-lista', evaluacion, 'evaluacion');
+    this._pintarNuevos();
     this._pintarTodos();
+  },
+
+  // ---- Personas nuevas sin contrato registrado --------------------------
+  //
+  // Es el principio de la cadena y faltaba entero: las otras tres alertas
+  // salen de un contrato registrado, asi que de alguien a quien nadie le
+  // registro el contrato no avisaban nada -- ni de su periodo de prueba, ni
+  // de su preaviso. El 2026-12-03 eso eran 54 de las 57 personas que habian
+  // entrado en los ultimos 90 dias.
+  //
+  // El periodo de prueba de esta gente se calcula desde la fecha de ingreso
+  // (18 dias), sin esperar a que exista el contrato: la fecha se vence igual
+  // aunque nadie lo haya registrado.
+  _personasNuevas() {
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    const conContrato = new Set((this._contratos || []).map((c) => c.employee_id));
+    return (this._personas || [])
+      .filter((e) => e.activo !== false && !conContrato.has(e.id))
+      .map((e) => {
+        const iso = (e.perfil_sociodemografico || {}).fecha_ingreso || null;
+        const ingreso = ctParseFecha(iso);
+        if (!ingreso) return null;
+        const dias = ctDiasEntre(ingreso, hoy);
+        if (dias < 0 || dias > CT_DIAS_NUEVO) return null;
+        const finPrueba = new Date(ingreso.getFullYear(), ingreso.getMonth(),
+          ingreso.getDate() + CT_PRUEBA_DIAS);
+        return {
+          id: e.id,
+          nombre: e.nombre,
+          cedula: e.cedula,
+          cargo: e.cargo,
+          fecha_ingreso: iso,
+          dias_desde_ingreso: dias,
+          fin_prueba: ctAIso(finPrueba),
+          dias_para_prueba: ctDiasEntre(hoy, finPrueba),
+          fin_primer_contrato: ctAIso(ctSumarMeses(ingreso, CT_MESES_PRIMER_CONTRATO)),
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.dias_para_prueba - b.dias_para_prueba);
+  },
+
+  _pintarNuevos() {
+    const caja = document.getElementById('ct-nuevos-lista');
+    if (!caja) return;
+    const nuevas = this._personasNuevas();
+    const kpi = document.getElementById('ct-kpi-nuevos');
+    if (kpi) kpi.textContent = nuevas.length;
+
+    const subtitulo = document.getElementById('ct-nuevos-subtitulo');
+    if (subtitulo) {
+      const sinPrueba = nuevas.filter((p) => p.dias_para_prueba < 0).length;
+      subtitulo.textContent = nuevas.length
+        ? `${nuevas.length} persona(s) de los últimos ${CT_DIAS_NUEVO} días${
+          sinPrueba ? ` — a ${sinPrueba} ya se le pasó el periodo de prueba` : ''}`
+        : `Nadie entró en los últimos ${CT_DIAS_NUEVO} días sin contrato registrado.`;
+    }
+
+    // Sin fecha de ingreso no hay forma de saber si alguien es nuevo. Se
+    // dice cuantos son, porque son gente que esta alerta no puede ver: el
+    // dato se llena en el perfil sociodemografico del empleado.
+    const nota = document.getElementById('ct-nuevos-nota');
+    if (nota) {
+      const conContrato = new Set((this._contratos || []).map((c) => c.employee_id));
+      const sinFecha = (this._personas || []).filter((e) => e.activo !== false
+        && !conContrato.has(e.id)
+        && !(e.perfil_sociodemografico || {}).fecha_ingreso).length;
+      nota.textContent = sinFecha
+        ? `${sinFecha} persona(s) activas no tienen fecha de ingreso en su perfil, así que esta alerta no las puede mirar.`
+        : '';
+    }
+
+    if (!nuevas.length) {
+      caja.innerHTML = '<p class="empty-note">Nadie pendiente por ahora.</p>';
+      return;
+    }
+
+    caja.innerHTML = nuevas.map((p) => {
+      const d = p.dias_para_prueba;
+      const etiqueta = d < 0 ? `Prueba vencida hace ${Math.abs(d)} día(s)`
+        : d === 0 ? 'La prueba termina hoy'
+          : `Quedan ${d} día(s) de prueba`;
+      const tag = d <= 3 ? 'pendiente' : 'activo';
+      const accion = ctPuedeEditar()
+        ? `<button type="button" data-nuevo="${p.id}">Registrar contrato</button>`
+        : '';
+      return `
+        <div class="detalle-list-item">
+          <div style="min-width:0">
+            <div class="lc-item-texto"><strong>${ctEscapeHtml(p.nombre)}</strong></div>
+            <div class="person-meta">
+              <span>${ctEscapeHtml(p.cargo || 'Sin cargo')}</span>
+              <span>Entró el ${ctFormatFecha(p.fecha_ingreso)} (hace ${p.dias_desde_ingreso} día(s))</span>
+            </div>
+            <p class="empty-note" style="margin-top:0.2rem">Prueba de ${CT_PRUEBA_DIAS} días hasta el
+              ${ctFormatFecha(p.fin_prueba)} · primer contrato de ${CT_MESES_PRIMER_CONTRATO} meses
+              hasta el ${ctFormatFecha(p.fin_primer_contrato)}</p>
+          </div>
+          <div class="pa-doc-cell">
+            <span class="tag ${tag}">${ctEscapeHtml(etiqueta)}</span>
+            ${accion}
+          </div>
+        </div>`;
+    }).join('');
+
+    caja.querySelectorAll('[data-nuevo]').forEach((b) => {
+      b.addEventListener('click', () => this._registrarDeNuevo(
+        nuevas.find((p) => p.id === b.dataset.nuevo)));
+    });
+  },
+
+  // Abre el formulario ya diligenciado con la politica: empieza el dia que
+  // entro, dura 2 meses y la prueba son 18 dias. Todo queda editable.
+  async _registrarDeNuevo(persona) {
+    if (!persona) return;
+    await this._abrirModal(null);
+    const buscar = document.getElementById('ct-empleado-buscar');
+    const oculto = document.getElementById('ct-empleado-id');
+    if (!buscar || !oculto) return;
+    oculto.value = persona.id;
+    buscar.value = `${persona.nombre} — CC ${persona.cedula || ''}`.trim();
+    buscar.readOnly = true;
+    document.getElementById('ct-tipo').value = 'FIJO';
+    document.getElementById('ct-inicio').value = persona.fecha_ingreso;
+    const duracion = document.getElementById('ct-duracion');
+    duracion.value = String(CT_MESES_PRIMER_CONTRATO);
+    // Dispara el mismo recalculo que si lo hubiera elegido una persona, para
+    // que la terminacion, la prueba y la evaluacion salgan de un solo sitio.
+    duracion.dispatchEvent(new Event('change'));
   },
 
   // ---- Lo que hay registrado --------------------------------------------
@@ -521,7 +716,8 @@ const ContratosAlertas = {
             <label>Duración
               <select id="ct-duracion">
                 <option value="">Elegir para calcular…</option>
-                <option value="3">3 meses</option>
+                <option value="2">2 meses (primer contrato)</option>
+                <option value="3">3 meses (prórroga)</option>
                 <option value="4">4 meses</option>
                 <option value="6">6 meses</option>
                 <option value="12">1 año</option>
@@ -588,7 +784,7 @@ const ContratosAlertas = {
       const d = ctParseFecha(inicio.value);
       if (meses && d) fin.value = ctAIso(ctSumarMeses(d, meses));
       if (inicio.value && !prueba.dataset.tocado) {
-        prueba.value = ctSugerirFinPrueba(inicio.value, fin.value);
+        prueba.value = ctSugerirFinPrueba(inicio.value);
       }
       if (inicio.value && !evalInterna.dataset.tocado) {
         evalInterna.value = ctSugerirFechaEvaluacion(inicio.value, fin.value);
@@ -624,18 +820,22 @@ const ContratosAlertas = {
   // vencimiento y, por defecto, dura lo mismo que el que termina.
   //
   // Sin periodo de prueba: solo cabe en el primer contrato con la persona.
-  _prorrogar(contrato) {
+  async _prorrogar(contrato) {
     const fin = ctParseFecha(contrato.fecha_fin);
     if (!fin) return;
     const inicio = new Date(fin.getFullYear(), fin.getMonth(), fin.getDate() + 1);
-    const dias = Number(contrato.duracion_dias) || 0;
-    const nuevoFin = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + dias);
+    // La prorroga es de 3 meses, que es lo que renueva la empresa, y ya no
+    // "lo mismo que duro el anterior": el primer contrato dura 2 meses, de
+    // modo que copiar su duracion renovaba de 2 en 2.
+    const nuevoFin = ctSumarMeses(inicio, CT_MESES_PRORROGA);
 
-    this._abrirModal(null);
-    // _abrirModal es asincrono solo por la carga de empleados; cuando ya
-    // estan cargados el formulario esta listo en el mismo tick. Se espera
-    // al siguiente para no depender de eso.
-    setTimeout(() => {
+    // Se espera al modal en vez de confiar en el siguiente tick. _abrirModal
+    // carga la lista de empleados la primera vez, y esa espera es de red: el
+    // setTimeout(0) de antes corria con el formulario todavia sin pintar, no
+    // encontraba los campos y se devolvia sin llenar nada. O sea que la
+    // primera prorroga de cada sesion abria el formulario en blanco.
+    await this._abrirModal(null);
+    {
       const buscar = document.getElementById('ct-empleado-buscar');
       const oculto = document.getElementById('ct-empleado-id');
       if (!buscar || !oculto) return;
@@ -643,6 +843,7 @@ const ContratosAlertas = {
       buscar.value = `${contrato.nombre} — CC ${contrato.cedula}`;
       buscar.readOnly = true;
       document.getElementById('ct-tipo').value = contrato.tipo || 'FIJO';
+      document.getElementById('ct-duracion').value = String(CT_MESES_PRORROGA);
       document.getElementById('ct-inicio').value = ctAIso(inicio);
       document.getElementById('ct-fin').value = ctAIso(nuevoFin);
       // La prueba se deja vacia y marcada como tocada, para que el
@@ -651,14 +852,17 @@ const ContratosAlertas = {
       prueba.value = '';
       prueba.dataset.tocado = '1';
       const nota = document.getElementById('ct-prueba-nota');
-      if (nota) nota.textContent = 'En una prórroga no hay periodo de prueba: solo cabe en el primer contrato.';
+      if (nota) {
+        nota.className = 'empty-note';
+        nota.textContent = 'En una prórroga no hay periodo de prueba: solo cabe en el primer contrato.';
+      }
       const aviso = ctAvisoProrrogas(contrato);
       if (aviso) {
         const msg = document.getElementById('ct-form-msg');
         msg.textContent = aviso;
         msg.className = 'form-msg error';
       }
-    }, 0);
+    }
   },
 
   _notaPrueba() {
@@ -666,9 +870,19 @@ const ContratosAlertas = {
     if (!nota) return;
     const inicio = document.getElementById('ct-inicio').value;
     const fin = document.getElementById('ct-fin').value;
-    const sugerido = ctSugerirFinPrueba(inicio, fin);
+    const prueba = document.getElementById('ct-prueba').value;
+    const sugerido = ctSugerirFinPrueba(inicio);
+    // El aviso del tope legal pesa mas que la nota de donde sale el numero,
+    // asi que cuando aparece se queda con el renglon y se pinta en rojo.
+    const aviso = ctAvisoPrueba(inicio, fin, prueba || sugerido);
+    if (aviso) {
+      nota.textContent = aviso;
+      nota.className = 'form-msg error';
+      return;
+    }
+    nota.className = 'empty-note';
     nota.textContent = sugerido
-      ? `Por ley: la quinta parte del contrato, sin pasar de dos meses (daría ${ctFormatFecha(sugerido)}).`
+      ? `${CT_PRUEBA_DIAS} días desde el ingreso, que es la regla de la empresa: daría ${ctFormatFecha(sugerido)}.`
       : 'Pon la fecha de inicio para calcularlo.';
   },
 

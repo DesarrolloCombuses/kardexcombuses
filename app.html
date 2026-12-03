@@ -1101,7 +1101,7 @@
 
         <!-- ================= PERSONAL: ALERTAS ================= -->
         <section data-view="personal-alertas" class="view">
-          <p class="view-intro">Contratos a término fijo (fin del periodo de prueba y entrega del preaviso), personas mayores de 50 años, personas sin dotación entregada, personas con el perfil sin actualizar y conductores sin base asignada -- seguimiento para gestión humana, SG-SST y bodega.</p>
+          <p class="view-intro">Contratos a término fijo (personas nuevas sin contrato, fin del periodo de prueba y entrega del preaviso), personas mayores de 50 años, personas sin dotación entregada, personas con el perfil sin actualizar y conductores sin base asignada -- seguimiento para gestión humana, SG-SST y bodega.</p>
 
           <div class="toolbar">
             <label class="filtro-inline">
@@ -1158,6 +1158,15 @@
                 <div class="card-label">Contratos a término fijo</div>
               </div>
             </div>
+            <div class="card">
+              <span class="card-icon" data-tone="violet">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="8" cy="7.5" r="2.8" stroke="currentColor" stroke-width="1.5"/><path d="M3.5 16c0-2.3 2-4 4.5-4s4.5 1.7 4.5 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M15 6.5v4M13 8.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              </span>
+              <div>
+                <div class="card-value" id="ct-kpi-nuevos">—</div>
+                <div class="card-label">Personas nuevas sin contrato</div>
+              </div>
+            </div>
           </div>
 
           <div class="toolbar">
@@ -1175,6 +1184,23 @@
               </select>
             </label>
             <span class="muted" id="ct-mensaje"></span>
+          </div>
+
+          <!-- Va de primero porque es el principio de la cadena: de alguien
+               a quien nadie le registro el contrato, las otras tres alertas
+               no avisan nada -- ni de su prueba ni de su preaviso. El
+               periodo de prueba de estas personas se cuenta desde la fecha
+               de ingreso, sin esperar a que exista el contrato, porque se
+               vence igual aunque nadie lo haya registrado. -->
+          <div class="stat-grid stat-grid--sola">
+            <div class="panel-card chart-card">
+              <div class="section-heading">
+                <h2>Personas nuevas sin contrato registrado</h2>
+                <p class="view-intro" id="ct-nuevos-subtitulo" style="margin:0.2rem 0 0">—</p>
+              </div>
+              <div id="ct-nuevos-lista" class="detalle-list detalle-list-scroll"></div>
+              <p class="empty-note" id="ct-nuevos-nota"></p>
+            </div>
           </div>
 
           <div class="stat-grid">
@@ -4127,6 +4153,9 @@
 
           <div class="help-block" id="ayuda-personal-alertas">
             <h2>Alertas</h2>
+            <p class="prose-p"><strong>Contratos a término fijo.</strong> La cadena empieza en "Personas nuevas sin contrato registrado": quien entró en los últimos 90 días y todavía no tiene contrato en el sistema. De esas personas no avisa ninguna otra alerta, porque todas las demás salen de un contrato registrado — y su periodo de prueba se vence igual. El botón "Registrar contrato" abre el formulario ya diligenciado con la regla de la empresa: arranca el día que entró, <strong>18 días de periodo de prueba</strong> y un <strong>primer contrato de 2 meses</strong>; después se renueva de <strong>3 en 3 meses</strong>. Las tres fechas quedan editables, porque manda lo que diga el contrato firmado.</p>
+            <p class="prose-p">Ya con el contrato registrado salen las otras tres alertas: fin del periodo de prueba, entrega del preaviso (el vencimiento menos 30 días; si no se entrega a tiempo el contrato se prorroga solo) y la evaluación interna de contrato, que es el indicador 4 de Gestión Humana. "Ver lo que vence en" decide cuánto se quiere mirar por delante; los plazos ya vencidos no se esconden nunca. "Contratos registrados", abajo, muestra lo que hay en el sistema aunque no caiga en ninguna alerta, y es el único panel que ese filtro no toca.</p>
+            <p class="prose-p">Un aviso que vale la pena conocer: el periodo de prueba no puede pasar de la quinta parte del contrato (art. 78 del Código Sustantivo del Trabajo). En un contrato de 3 meses, 18 días es justo el tope; en uno de 2 meses el tope son 12, y la pantalla lo advierte en rojo en vez de cambiar la fecha por su cuenta.</p>
             <p class="prose-p">Personas mayores de 50 años (para seguimiento del SG-SST, ej. exámenes médicos periódicos), cada una con su desglose por cargo. Solo cuenta a quienes tienen perfil sociodemográfico <span class="tag completo">Completo</span> (ahí vive la fecha de nacimiento).</p>
             <p class="prose-p">"Sin dotación entregada" cruza Empleados con el Kardex: lista a quienes no tienen ninguna salida (entrega) registrada a su nombre, sin importar el perfil sociodemográfico — para que bodega sepa a quién le falta entregarle.</p>
             <p class="prose-p">"Conductores sin base" lista a los conductores activos a los que todavía no se les ha diligenciado la base en su ficha (campo clave para identificarlos y para el envío a Sonar) — con su desglose por ruta.</p>
