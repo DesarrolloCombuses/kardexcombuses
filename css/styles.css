@@ -2458,7 +2458,178 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 /* Filas de las tablas de la vista interna */
 .er-nombre { font-weight: 600; }
 .er-meta { color: var(--slate-500); font-size: 0.78rem; margin-top: 0.1rem; }
-.er-acciones { white-space: nowrap; }
+
+/* Las dos tablas de esta pantalla se desbordaban: la regla global
+   "th, td { white-space: nowrap }" (ver "Tablas" arriba) es correcta para una
+   tabla de cifras, pero acá las celdas llevan un nombre completo y un
+   "SERVICIOS GENERALES · ADMINISTRATIVA", y sin poder partirlos el navegador
+   estira la tabla hasta que quepa el texto más largo. El panel se queda del
+   ancho que tiene, así que lo que sobra se va por el borde derecho: la última
+   columna quedaba cortada a media palabra.
+
+   La arregla la pareja completa, no una sola de las dos cosas:
+   "table-layout: fixed" hace que los anchos del <colgroup> manden -- si no,
+   el navegador los toma como sugerencia y vuelve a estirar --, y el
+   "white-space: normal" deja que el texto baje de línea en vez de empujar.
+   El "overflow-wrap: anywhere" es para lo que ni partiendo cabe (un correo
+   largo, un motivo escrito sin espacios): parte la palabra antes que
+   desbordar. */
+.er-tabla { table-layout: fixed; }
+.er-tabla th, .er-tabla td {
+  white-space: normal; overflow-wrap: anywhere; vertical-align: top;
+  /* Menos relleno lateral que el 1.1rem general: son seis columnas, y
+     2.2rem por celda son 13 rem que no quedan para el texto. En una pantalla
+     de 1100 px "Constancia" no cabía en su columna por 9 px, que es
+     exactamente lo que sobra al apretar el relleno. */
+  padding-left: 0.7rem; padding-right: 0.7rem;
+}
+.er-tabla th:first-child, .er-tabla td:first-child { padding-left: 1.1rem; }
+.er-tabla th:last-child, .er-tabla td:last-child { padding-right: 1.1rem; }
+/* El encabezado SÍ parte solo entre palabras: "Calificación" cortado como
+   "CALIFI / CACIÓ / N" se leía como un error de la pantalla. Si un título no
+   cabe entero, la columna está mal medida y hay que ensancharla o acortar el
+   título -- que es lo que se hizo con "Nota / de 1 a 5". */
+.er-tabla th {
+  overflow-wrap: normal;
+  /* Un punto por debajo del 0.76rem general y con menos espaciado entre
+     letras. No es estética: con los valores generales "Constancia" se salía
+     de su columna por 2 px en una ventana de 700, y un encabezado es la única
+     cosa de la tabla cuyo ancho no depende del dato sino de lo que decidimos
+     llamarla. */
+  font-size: 0.72rem; letter-spacing: 0.02em;
+}
+.er-tabla th small { display: block; font-size: 0.68rem; letter-spacing: 0; text-transform: none; font-weight: 500; }
+/* Las etiquetas de estado tampoco se parten por la mitad: "CONTESTAD / A"
+   dentro de una píldora de color no se lee como una palabra que bajó de
+   línea, se lee como algo roto. Parten entre palabras ("SIN / CONSTANCIA")
+   o no parten. */
+.er-tabla .tag { overflow-wrap: normal; }
+
+/* Fechas y números: estos sí se leen mal partidos, y como son cortos nunca
+   son los que desbordan. */
+.er-tabla .er-col-fecha { white-space: nowrap; }
+.er-tabla .er-col-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Los botones de la fila en columna, no en fila: "Compartir link" y
+   "Registrar presencial" uno al lado del otro obligaban a la columna de
+   acciones a ser más ancha que las dos columnas de datos juntas. */
+.er-tabla .er-acciones {
+  display: flex; flex-direction: column; align-items: stretch; gap: 0.35rem;
+}
+/* Relleno lateral mínimo: lo que decide si "Compartir link" cabe en una
+   línea no es el texto sino los 0.75rem de aire a cada lado que trae
+   .btn-sm, que en una columna de 15 % son la sexta parte del ancho. */
+.er-tabla .er-acciones button {
+  justify-content: center; text-align: center;
+  padding-left: 0.45rem; padding-right: 0.45rem;
+}
+
+/* El "Ver N más" de "Falta la entrevista" */
+.er-mas {
+  display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+  margin: 0.85rem 0 0;
+}
+.er-mas .empty-note { margin: 0; }
+
+/* El link y su botón de copiar, juntos: el input solo, de ancho completo y
+   con el botón debajo, hacía que copiar pareciera otra acción más de la
+   lista de abajo en vez de lo que se hace con ese campo. */
+.er-link-caja { display: flex; gap: 0.5rem; align-items: stretch; }
+.er-link-caja input { flex: 1 1 auto; min-width: 0; font-family: var(--mono, ui-monospace, monospace); font-size: 0.82rem; }
+.er-link-caja button { flex: none; }
+
+.er-link-botones { display: flex; gap: 0.6rem; margin-top: 0.85rem; flex-wrap: wrap; align-items: center; }
+
+/* WhatsApp es por donde de verdad se le manda esto a alguien que ya no
+   trabaja acá, así que es el botón que se ve primero. Va en verde propio y no
+   en el azul de la app: no es "la acción primaria de este modal" en abstracto,
+   es "esto abre WhatsApp", y conviene que se lea así antes de pulsarlo.
+   Es un <a> y no un <button>, de modo que la regla base "button" no le llega
+   y hay que repetir acá lo que lo hace ver botón (igual que a.btn-secondary). */
+.er-link-botones .btn-wa {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  text-decoration: none; border-radius: var(--radius-sm);
+  padding: 0.65rem 1.1rem; font-weight: 600; font-size: 0.9rem;
+  cursor: pointer; transition: background 0.15s;
+  background: #25d366; color: #0b3d1f;
+}
+.er-link-botones .btn-wa:hover { background: #1fbb59; }
+
+/* El modo tarjeta de estas dos tablas empieza en 1100 px y no en 640 como el
+   del resto. No es capricho: seis columnas con píldoras de estado dentro
+   ("CONTESTADA", "SIN CONSTANCIA") necesitan un ancho mínimo que una ventana
+   de 1024 ya no da, y lo que pasaba por debajo de eso era que las píldoras se
+   salían de su celda. Estrechar más las columnas no lo arregla -- una palabra
+   de diez letras mide lo que mide --, así que por debajo de ese ancho la
+   tabla deja de ser tabla.
+
+   Las declaraciones son las mismas del bloque "Tablas" de arriba; están
+   repetidas porque CSS no deja reusar un bloque bajo otra consulta de medios.
+   Si se cambia una, hay que cambiar las dos. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .table-wrap.er-cards { background: transparent; border: none; box-shadow: none; overflow-x: visible; }
+  .table-wrap.er-cards table, .table-wrap.er-cards tbody, .table-wrap.er-cards tr { display: block; width: 100%; }
+  .table-wrap.er-cards thead { display: none; }
+  .table-wrap.er-cards tbody tr {
+    background: var(--white);
+    border: 1px solid var(--slate-200);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    padding: 0 1rem;
+    margin-bottom: 0.75rem;
+  }
+  .table-wrap.er-cards tbody tr:last-child { margin-bottom: 0; }
+  .table-wrap.er-cards td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--slate-100);
+    white-space: normal;
+    text-align: right;
+  }
+  .table-wrap.er-cards td:last-child { border-bottom: none; }
+  .table-wrap.er-cards td:empty { display: none; }
+  .table-wrap.er-cards td::before {
+    content: attr(data-label);
+    flex: none;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--slate-500);
+    text-align: left;
+  }
+  .table-wrap.er-cards td:not([data-label])::before { content: none; }
+  .table-wrap.er-cards td:not([data-label]) { justify-content: flex-end; flex-wrap: wrap; }
+  .er-cards .er-persona { display: flex; flex-direction: column; align-items: flex-end; }
+  .er-cards .er-acciones { flex-direction: row; flex-wrap: wrap; }
+}
+
+/* Una celda con varias líneas (nombre + cargo + fecha) va envuelta en
+   .er-persona y no suelta. En escritorio da igual, pero en celular cada <td>
+   se convierte en una fila flex -- "etiqueta a la izquierda, valor a la
+   derecha", ver "Tablas" -- y entonces cada <div> suelto se vuelve un
+   elemento más de esa fila: el nombre, el cargo y la fecha se repartían a lo
+   ancho en vez de apilarse, la tarjeta se hacía más ancha que la pantalla y
+   el desbordamiento se contagiaba a la página entera, que terminaba con
+   scroll horizontal. Envueltos, son un solo elemento que se apila por dentro. */
+.er-persona { min-width: 0; }
+
+@media (max-width: 640px) {
+  .er-persona { display: flex; flex-direction: column; align-items: flex-end; }
+  .er-tabla td { align-items: flex-start; }
+
+  /* En celular cada fila ya es una tarjeta de ancho completo (ver "Tablas"),
+     así que los botones vuelven a ir en fila: apilados ocupaban media
+     pantalla por entrevista. */
+  .er-tabla .er-acciones { flex-direction: row; flex-wrap: wrap; }
+  .er-tabla .er-acciones button { flex: 1 1 auto; }
+  /* El link es largo y el botón de copiar no cabe al lado en 360 px. */
+  .er-link-caja { flex-direction: column; }
+  .er-link-botones .btn-wa { justify-content: center; width: 100%; }
+}
 
 /* Los datos que ya sabe el ERP: se muestran para confirmar, no para
    escribirlos. */

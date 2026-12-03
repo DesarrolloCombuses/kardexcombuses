@@ -55,6 +55,40 @@ function erConstanciaHtml(e) {
       ? `<div class="er-meta">${erEsc(e.gestion_motivo)}</div>` : '');
 }
 
+// Los nombres están guardados en una sola columna y en el orden de nómina:
+// APELLIDO APELLIDO NOMBRE NOMBRE. De los 1216 empleados, 892 tienen cuatro
+// palabras, 273 tres, 39 cinco o más y 11 solo dos. Así que el nombre de pila
+// es la tercera palabra, salvo cuando solo hay dos y entonces es la segunda.
+//
+// Antes se usaba la PRIMERA palabra, que es el primer apellido: el mensaje
+// saludaba a la gente por el apellido. Es una convención, no una certeza -- en los que
+// tienen cinco palabras puede fallar --, y por eso el mensaje de WhatsApp se
+// deja escrito pero sin enviar: quien lo manda lo ve antes.
+function erNombreDePila(nombre) {
+  const p = String(nombre || '').trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return 'la persona';
+  if (p.length === 1) return p[0];
+  if (p.length === 2) return p[1];
+  return p[2];
+}
+
+// wa.me exige el número con indicativo de país y sin nada más: ni "+", ni
+// espacios, ni guiones. Devuelve null cuando lo guardado no es un celular
+// colombiano -- un fijo de 7 dígitos o un campo con texto --, y entonces la
+// pantalla no ofrece el botón en vez de abrir un WhatsApp a un número que no
+// existe. De los 261 retirados del último año, 259 tienen celular.
+function erCelularWhatsapp(telefono) {
+  const d = String(telefono || '').replace(/[^0-9]/g, '');
+  if (/^3[0-9]{9}$/.test(d)) return '57' + d;      // 3001234567
+  if (/^573[0-9]{9}$/.test(d)) return d;           // 573001234567
+  return null;
+}
+
+function erTelefonoBonito(telefono) {
+  const d = String(telefono || '').replace(/[^0-9]/g, '').replace(/^57/, '');
+  return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : String(telefono || '');
+}
+
 function erAntiguedad(ingreso, salida) {
   if (!ingreso || !salida) return '';
   const a = new Date(String(ingreso).slice(0, 10) + 'T00:00:00');
@@ -68,6 +102,12 @@ function erAntiguedad(ingreso, salida) {
 }
 
 const EntrevistasRetiro = {
+  // Sin este `title` el router no toca el encabezado -- mira
+  // `if (titleEl && view.title)` en js/router.js -- y la pantalla se quedaba
+  // con el título de la vista anterior: entrando desde Organigrama, la barra
+  // de arriba decía "Organigrama" sobre las entrevistas de retiro.
+  title: 'Entrevistas de retiro',
+
   _entrevistas: [],
   _pendientes: [],
   _resumen: {},
@@ -75,6 +115,10 @@ const EntrevistasRetiro = {
   _detalle: null,
   _firmaColab: null,
   _firmaEntr: null,
+  // Cuántas filas de "Falta la entrevista" se pintan. Empieza acotado porque
+  // son 259 personas: la tabla completa empuja todo lo accionable fuera de
+  // la pantalla y no se lee de todos modos.
+  _faltanTope: 25,
 
   async onEnter() {
     await this._load();
@@ -215,13 +259,25 @@ const EntrevistasRetiro = {
       + 'y no tienen entrevista de retiro. Abrir una genera el link para enviarle, '
       + 'o se puede registrar la entrevista presencial.';
 
-    const filas = this._pendientes.map((p) => `
+    // Vienen ordenadas por fecha de salida descendente: las primeras son las
+    // que todavía se pueden alcanzar, y por eso el tope corta por el final.
+    const visibles = this._pendientes.slice(0, this._faltanTope);
+    const ocultas = this._pendientes.length - visibles.length;
+
+    const filas = visibles.map((p) => `
       <tr>
         <td data-label="Quién">
-          <div class="er-nombre">${erEsc(p.nombre)}</div>
-          <div class="er-meta">${erEsc(p.cargo || 'Sin cargo')}${p.area ? ` · ${erEsc(p.area)}` : ''}</div>
+          <div class="er-persona">
+            <div class="er-nombre">${erEsc(p.nombre)}</div>
+            <div class="er-meta">${erEsc(p.cargo || 'Sin cargo')}${p.area ? ` · ${erEsc(p.area)}` : ''}</div>
+          </div>
         </td>
-        <td data-label="Salió">${erFecha(p.fecha_salida)}<div class="er-meta">${p.dias_desde_salida != null ? `hace ${p.dias_desde_salida} día(s)` : ''}</div></td>
+        <td data-label="Salió" class="er-col-fecha">
+          <div class="er-persona">
+            <div>${erFecha(p.fecha_salida)}</div>
+            <div class="er-meta">${p.dias_desde_salida != null ? `hace ${p.dias_desde_salida} día(s)` : ''}</div>
+          </div>
+        </td>
         <td data-label="Alcanzó a estar">${erEsc(erAntiguedad(p.fecha_ingreso, p.fecha_salida) || '—')}</td>
         <td data-label="Motivo registrado">${erEsc(p.motivo_renuncia || '—')}</td>
         <td class="er-acciones">
@@ -229,19 +285,37 @@ const EntrevistasRetiro = {
         </td>
       </tr>`).join('');
 
+    // El <colgroup> es lo que impide que la tabla se desborde: con anchos
+    // declarados y "table-layout: fixed" el navegador reparte el espacio que
+    // hay en vez de estirar la tabla hasta que quepa el texto más largo. Sin
+    // esto, un nombre completo y un "SERVICIOS GENERALES · ADMINISTRATIVA"
+    // sin partir empujaban la última columna fuera del panel.
     cont.innerHTML = `
-      <div class="table-wrap">
-        <table>
+      <div class="table-wrap er-cards">
+        <table class="er-tabla">
+          <colgroup>
+            <col style="width:31%"><col style="width:15%"><col style="width:13%">
+            <col style="width:25%"><col style="width:16%">
+          </colgroup>
           <thead><tr>
             <th>Quién</th><th>Salió</th><th>Alcanzó a estar</th>
             <th>Motivo registrado</th><th></th>
           </tr></thead>
           <tbody>${filas}</tbody>
         </table>
-      </div>`;
+      </div>
+      ${ocultas > 0 ? `<p class="er-mas">
+        <button type="button" class="btn-secondary btn-sm" id="er-faltan-mas">Ver ${ocultas} más</button>
+        <span class="empty-note">Se muestran las ${visibles.length} salidas más recientes, que son las
+          que todavía se alcanzan a entrevistar.</span>
+      </p>` : ''}`;
 
     cont.querySelectorAll('[data-er-abrir]').forEach((b) => {
       b.addEventListener('click', () => this._abrirEntrevista(b.dataset.erAbrir));
+    });
+    document.getElementById('er-faltan-mas')?.addEventListener('click', () => {
+      this._faltanTope = this._pendientes.length;
+      this._pintarFaltan();
     });
   },
 
@@ -273,31 +347,47 @@ const EntrevistasRetiro = {
       const medio = e.estado === 'respondida'
         ? `<div class="er-meta">${e.medio === 'presencial' ? 'Presencial' : 'Por el link'} · ${erFecha(e.fecha_entrevista)}</div>`
         : '';
+      // "Compartir el link" es la acción principal mientras nadie ha
+      // contestado, así que se ve como tal. Antes decía solo "Link", en gris
+      // y del mismo tamaño que "Registrar": era el botón más importante de la
+      // pantalla disfrazado del menos importante.
       const acciones = e.estado === 'respondida'
-        ? `<button type="button" class="btn-secondary btn-sm" data-er-ver="${e.id}">Ver</button>`
-        : `<button type="button" class="btn-secondary btn-sm" data-er-link="${e.id}">Link</button>
-           <button type="button" class="btn-secondary btn-sm" data-er-llenar="${e.id}">Registrar</button>`;
+        ? `<button type="button" class="btn-secondary btn-sm" data-er-ver="${e.id}">Ver respuestas</button>`
+        // Sin icono a propósito: con el icono, "Compartir link" ya no cabe en
+        // una línea dentro de la columna y se parte en dos. El botón se
+        // distingue por el color y por ir primero, no por el adorno.
+        : `<button type="button" class="btn-sm" data-er-link="${e.id}">Compartir link</button>
+           <button type="button" class="btn-secondary btn-sm" data-er-llenar="${e.id}">Registrar presencial</button>`;
       return `
         <tr>
           <td data-label="Quién">
-            <div class="er-nombre">${erEsc(e.nombre)}</div>
-            <div class="er-meta">${erEsc(e.cargo || 'Sin cargo')}${e.ruta_zona ? ` · ${erEsc(e.ruta_zona)}` : ''}</div>
+            <div class="er-persona">
+              <div class="er-nombre">${erEsc(e.nombre)}</div>
+              <div class="er-meta">${erEsc(e.cargo || 'Sin cargo')}${e.ruta_zona ? ` · ${erEsc(e.ruta_zona)}` : ''}</div>
+              <div class="er-meta">Salió el ${erFecha(e.fecha_retiro)}</div>
+            </div>
           </td>
-          <td data-label="Fecha de retiro">${erFecha(e.fecha_retiro)}</td>
-          <td data-label="Estado">${etiqueta}${medio}</td>
-          <td data-label="Constancia">${erConstanciaHtml(e)}</td>
+          <td data-label="Estado"><div class="er-persona">${etiqueta}${medio}</div></td>
+          <td data-label="Constancia"><div class="er-persona">${erConstanciaHtml(e)}</div></td>
           <td data-label="Razón principal">${erEsc(e.razon_principal || '—')}</td>
-          <td data-label="Calificación">${e.promedio == null ? '—' : Number(e.promedio).toFixed(2)}</td>
+          <td data-label="Calificación" class="er-col-num">${e.promedio == null ? '—' : Number(e.promedio).toFixed(2)}</td>
           <td class="er-acciones">${acciones}</td>
         </tr>`;
     }).join('');
 
+    // La fecha de retiro dejó de ser columna propia y pasó a ir debajo del
+    // nombre: eran siete columnas para un panel que no da para siete, y la
+    // fecha se lee igual de bien al lado de la persona a la que pertenece.
     cont.innerHTML = `
-      <div class="table-wrap">
-        <table>
+      <div class="table-wrap er-cards">
+        <table class="er-tabla">
+          <colgroup>
+            <col style="width:27%"><col style="width:15%"><col style="width:15%">
+            <col style="width:18%"><col style="width:10%"><col style="width:15%">
+          </colgroup>
           <thead><tr>
-            <th>Quién</th><th>Fecha de retiro</th><th>Estado</th><th>Constancia</th>
-            <th>Razón principal</th><th>Calificación</th><th></th>
+            <th>Quién</th><th>Estado</th><th>Constancia</th>
+            <th>Razón principal</th><th>Nota<br><small>de 1 a 5</small></th><th></th>
           </tr></thead>
           <tbody>${filas}</tbody>
         </table>
@@ -405,7 +495,8 @@ const EntrevistasRetiro = {
       // registrado, en creada_por_email.
       const res = await DB.crearEntrevistaRetiro(employeeId);
       await this._load();
-      this._modalLink(res.nombre, res.token, false);
+      this._modalLink({ nombre: res.nombre, token: res.token, vencido: false,
+                        telefono: res.telefono, correo: res.email_personal });
     } catch (err) {
       alert('No se pudo abrir: ' + err.message);
     } finally {
@@ -417,7 +508,9 @@ const EntrevistasRetiro = {
     Loading.show('Buscando el link…');
     try {
       const d = await DB.getEntrevistaRetiro(id);
-      this._modalLink(d.nombre, d.token, d.link_vencido, id, d.token_expira_at);
+      this._modalLink({ nombre: d.nombre, token: d.token, vencido: d.link_vencido,
+                        id, expira: d.token_expira_at,
+                        telefono: d.telefono, correo: d.email_personal });
     } catch (err) {
       alert('No se pudo abrir: ' + err.message);
     } finally {
@@ -440,10 +533,18 @@ const EntrevistasRetiro = {
     }
   },
 
-  _modalLink(nombre, token, vencido, id, expira) {
+  // Recibe un objeto y no cinco argumentos sueltos porque ya eran cinco y
+  // ahora son siete: con posiciones, un `_modalLink(nombre, token, false)`
+  // desde otro sitio dejaría el teléfono en el puesto equivocado sin que
+  // nada avise.
+  _modalLink({ nombre, token, vencido, id, expira, telefono, correo }) {
     const url = this._urlEntrevista(token);
     const puedeCompartir = typeof navigator.share === 'function';
-    const nombreCorto = String(nombre || '').split(' ')[0] || 'la persona';
+    const nombreCorto = erNombreDePila(nombre);
+    const wa = erCelularWhatsapp(telefono);
+    const texto = `Hola ${nombreCorto}, le escribimos de Gestión Humana de COMBUSES. `
+      + 'Antes de cerrar su salida queremos saber cómo le fue trabajando con nosotros. '
+      + 'Son unos minutos desde el celular y el link sirve una sola vez:\n\n' + url;
 
     document.getElementById('modal-body').innerHTML = `
       <div class="modal-header">
@@ -455,13 +556,25 @@ const EntrevistasRetiro = {
         <p class="prose-p">Envíale este link a ${erEsc(nombreCorto)} por WhatsApp o correo.
           Lo abre sin usuario ni contraseña, y <strong>solo funciona una vez</strong>: cuando lo
           envíe, el link deja de servir y nadie más podrá ver lo que respondió.</p>
-        <input type="text" id="er-link-input" value="${erEsc(url)}" readonly />
+
+        <div class="er-link-caja">
+          <input type="text" id="er-link-input" value="${erEsc(url)}" readonly />
+          <button type="button" class="btn-secondary" id="er-link-copiar">Copiar</button>
+        </div>
         ${expira ? `<p class="empty-note">Vence el ${erFecha(String(expira).slice(0, 10))}.</p>` : ''}
-        <div style="display:flex; gap:0.6rem; margin-top:0.75rem; flex-wrap:wrap">
-          <button type="button" class="btn-secondary" id="er-link-copiar">Copiar link</button>
+
+        <div class="er-link-botones">
+          ${wa ? `<a class="btn-wa" id="er-link-wa" target="_blank" rel="noopener"
+                href="https://wa.me/${wa}?text=${encodeURIComponent(texto)}">Enviar por WhatsApp</a>`
+            : '<span class="empty-note">No hay un celular registrado para enviarlo por WhatsApp.</span>'}
+          ${correo ? `<a class="btn-secondary" id="er-link-correo"
+                href="mailto:${encodeURIComponent(correo)}?subject=${encodeURIComponent('Entrevista de retiro — COMBUSES')}&body=${encodeURIComponent(texto)}">Enviar por correo</a>` : ''}
           ${puedeCompartir ? '<button type="button" class="btn-secondary" id="er-link-compartir">Compartir…</button>' : ''}
           ${id ? '<button type="button" class="btn-secondary" id="er-link-renovar">Renovar el link</button>' : ''}
         </div>
+        ${wa ? `<p class="empty-note">Va al ${erEsc(erTelefonoBonito(telefono))}, que es el número que
+          tiene registrado en Empleados. Si cambió de número, cópialo y mándalo al nuevo.</p>` : ''}
+
         <p id="er-link-msg" class="form-msg"></p>
         <p class="empty-note">El link lleva un código aleatorio, no la cédula. Es a propósito:
           estas respuestas califican al jefe inmediato, y una cédula la conoce cualquiera.</p>
@@ -478,14 +591,14 @@ const EntrevistasRetiro = {
       if (!ok) { input.focus(); input.select(); }
     });
     document.getElementById('er-link-compartir')?.addEventListener('click', () => {
-      navigator.share({ title: 'Entrevista de retiro — COMBUSES', url }).catch(() => {});
+      navigator.share({ title: 'Entrevista de retiro — COMBUSES', text: texto }).catch(() => {});
     });
     document.getElementById('er-link-renovar')?.addEventListener('click', async () => {
       if (!confirm('Se genera un link NUEVO y el anterior deja de funcionar. ¿Continuar?')) return;
       try {
         const res = await DB.renovarTokenEntrevistaRetiro(id);
         await this._load();
-        this._modalLink(nombre, res.token, false, id);
+        this._modalLink({ nombre, token: res.token, vencido: false, id, telefono, correo });
       } catch (err) {
         msg.className = 'form-msg error';
         msg.textContent = 'No se pudo renovar: ' + err.message;

@@ -1795,12 +1795,19 @@
 
           <p class="form-msg" id="er-msg">Cargando…</p>
 
-          <!-- La mitad que importa: quién se fue y no tiene entrevista. Sin
-               esto la pantalla solo mostraría las que alguien abrió. -->
+          <!-- Las entrevistas abiertas van PRIMERO, y no la lista de quienes
+               no la tienen, porque el trabajo del día está acá: una entrevista
+               abierta es un link que hay que mandar o una respuesta que hay que
+               leer. Estaban de últimas, debajo de una tabla de 259 filas, y el
+               botón para compartir el link quedaba fuera de la pantalla: para
+               llegar a él había que bajar por toda la gente que se retiró. -->
           <div class="panel-card" style="margin-top:1.1rem">
-            <div class="section-heading"><h2>Falta la entrevista</h2></div>
-            <p class="empty-note" id="er-faltan-resumen"></p>
-            <div id="er-faltan"></div>
+            <div class="section-heading"><h2>Entrevistas abiertas</h2></div>
+            <div id="er-lista"></div>
+            <p class="empty-note">El link lleva un código aleatorio y no la cédula, vence a los 30 días
+              y sirve una sola vez: cuando la persona lo envía, deja de funcionar y nadie puede volver a
+              abrir sus respuestas desde ahí. Es a propósito — estas respuestas califican al jefe
+              inmediato, y una cédula la conoce cualquiera.</p>
           </div>
 
           <!-- Cómo va el proceso obligatorio: la entrevista se abre sola al
@@ -1811,13 +1818,12 @@
             <div id="er-gestion"></div>
           </div>
 
-          <div class="panel-card" style="margin-top:1.25rem">
-            <div class="section-heading"><h2>Entrevistas</h2></div>
-            <div id="er-lista"></div>
-            <p class="empty-note">El link lleva un código aleatorio y no la cédula, vence a los 30 días
-              y sirve una sola vez: cuando la persona lo envía, deja de funcionar y nadie puede volver a
-              abrir sus respuestas desde ahí. Es a propósito — estas respuestas califican al jefe
-              inmediato, y una cédula la conoce cualquiera.</p>
+          <!-- La otra mitad: quién se fue y no tiene entrevista. Sin esto la
+               pantalla solo mostraría las que alguien abrió. -->
+          <div class="panel-card" style="margin-top:1.1rem">
+            <div class="section-heading"><h2>Falta la entrevista</h2></div>
+            <p class="empty-note" id="er-faltan-resumen"></p>
+            <div id="er-faltan"></div>
           </div>
 
           <div id="er-resumen" style="margin-top:1.25rem"></div>
