@@ -32,8 +32,14 @@ on conflict (id) do nothing;
 
 drop policy if exists rw_entrevistas_retiro on storage.objects;
 
+-- "to authenticated" es obligatorio: sin el, Postgres evalua esta politica
+-- tambien para anon, que no puede ejecutar los guardianes (revocados en
+-- entrevista_retiro_2026-12-02.sql), y TODA lectura o subida anonima de
+-- Storage del proyecto falla con "permission denied for function
+-- kardex_entrevista_retiro_puede_ver". Paso el 2026-12-03: la pagina de
+-- ZCI, que comparte este Supabase, dejo de listar sus formularios.
 create policy rw_entrevistas_retiro on storage.objects
-  for all using (
+  for all to authenticated using (
     bucket_id = 'entrevistas-retiro' and coalesce(kardex_entrevista_retiro_puede_ver(), false)
   ) with check (
     bucket_id = 'entrevistas-retiro' and coalesce(kardex_entrevista_retiro_puede_editar(), false)
