@@ -566,6 +566,7 @@ const EntrevistasRetiro = {
     document.getElementById('er-pres-secciones').innerHTML =
       erFormularioHtml(d, d.calificaciones || {}, 'er', 2);
     erEngancharOtros('er');
+    erEngancharMarcas();
 
     document.getElementById('modal-backdrop').classList.remove('hidden');
 
@@ -585,13 +586,20 @@ const EntrevistasRetiro = {
 
   async _guardarPresencial(id) {
     const msg = document.getElementById('er-pres-msg');
-    const { datos, calificaciones } = erLeerFormulario('er');
-    const c = erContarRespondidas(datos, calificaciones);
-    if (c.respondidas === 0 && c.calificados === 0) {
+
+    // Lo mismo que se le exige a quien contesta por el link. Si acá se pudiera
+    // guardar incompleto, la mitad de las entrevistas del mes tendría los
+    // datos del tablero y la otra mitad no, según quién la hizo.
+    const faltan = erFaltantes('er');
+    if (faltan.length) {
       msg.className = 'form-msg error';
-      msg.textContent = 'No hay ninguna respuesta registrada.';
+      msg.textContent = erMarcarFaltantes(faltan);
+      if (faltan[0].el) faltan[0].el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
+    erMarcarFaltantes([]);
+
+    const { datos, calificaciones } = erLeerFormulario('er');
 
     Loading.show('Guardando…');
     try {

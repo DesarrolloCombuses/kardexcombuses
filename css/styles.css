@@ -2481,6 +2481,19 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 }
 .er-nota { color: var(--slate-500); font-size: 0.85rem; line-height: 1.5; margin: 0 0 0.9rem; }
 .er-ayuda { color: var(--slate-500); font-size: 0.8rem; margin: 0 0 0.4rem; }
+.er-leyenda { margin-bottom: 1.1rem; }
+
+/* Lo obligatorio que quedó sin contestar al intentar enviar. Se señala con
+   outline y no con borde ni padding: cualquiera de los dos movería la pregunta
+   justo cuando se le pide a la persona que la busque. Se marca el bloque
+   entero porque en un celular el enunciado y sus opciones no caben juntos en
+   pantalla, y un título rojo arriba no se ve si ya bajó. */
+.er-pregunta.er-falta,
+.er-esc-fila.er-falta {
+  outline: 2px solid var(--danger);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
 .er-pregunta { margin-bottom: 1.1rem; }
 .er-pregunta:last-child { margin-bottom: 0; }
 .er-label { display: block; font-weight: 600; font-size: 0.89rem; margin: 0 0 0.4rem; }

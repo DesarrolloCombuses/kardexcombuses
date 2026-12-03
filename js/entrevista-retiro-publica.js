@@ -78,6 +78,7 @@ const ErPublica = {
     document.getElementById('er-secciones').innerHTML =
       erFormularioHtml({}, {}, 'pub', 2);
     erEngancharOtros('pub');
+    erEngancharMarcas();
 
     document.getElementById('er-cargando').classList.add('hidden');
     document.getElementById('er-form-card').classList.remove('hidden');
@@ -100,31 +101,43 @@ const ErPublica = {
   },
 
   _pintarAvance() {
-    const { datos, calificaciones } = erLeerFormulario('pub');
-    const c = erContarRespondidas(datos, calificaciones);
     const el = document.getElementById('er-avance');
-    if (c.respondidas === c.preguntas && c.calificados === c.aspectos) {
-      el.textContent = 'Está todo contestado. Puedes enviar.';
+    const faltan = erFaltantes('pub');
+    const total = erTotalObligatorias();
+
+    // Dice cuánto falta mientras va contestando, no solo al intentar enviar:
+    // es un formulario largo y hay que poder ver desde arriba cuánto queda.
+    if (faltan.length) {
+      el.textContent = `Te faltan ${faltan.length} de ${total} respuestas `
+        + 'obligatorias (las marcadas con *). Las preguntas de escribir son opcionales.';
       return;
     }
-    // Ninguna pregunta es obligatoria -- es una encuesta, no un trámite --
-    // así que esto informa, no bloquea.
-    el.textContent = `Respondidas ${c.respondidas} de ${c.preguntas} preguntas `
-      + `y ${c.calificados} de ${c.aspectos} calificaciones. `
-      + 'Puedes enviar así, o dejar en blanco lo que no quieras responder.';
+
+    const { datos, calificaciones } = erLeerFormulario('pub');
+    const c = erContarRespondidas(datos, calificaciones);
+    el.textContent = c.respondidas === c.preguntas
+      ? 'Está todo contestado. Puedes enviar.'
+      : 'Ya puedes enviar. Si quieres, agrega algo en las preguntas de escribir: '
+        + 'son opcionales, pero son las que más nos sirven.';
   },
 
   async _enviar() {
     if (this._enviando) return;
     const msg = document.getElementById('er-msg');
-    const { datos, calificaciones } = erLeerFormulario('pub');
-    const c = erContarRespondidas(datos, calificaciones);
 
-    if (c.respondidas === 0 && c.calificados === 0) {
+    // Las de marcar van completas o no se envía. Se le muestran señaladas y se
+    // lo lleva a la primera: en un formulario de esta altura, decirle "faltan
+    // 3" sin decirle cuáles es mandarlo a buscarlas.
+    const faltan = erFaltantes('pub');
+    if (faltan.length) {
       msg.className = 'form-msg error';
-      msg.textContent = 'El formulario está vacío. Responde al menos una pregunta antes de enviar.';
+      msg.textContent = erMarcarFaltantes(faltan);
+      if (faltan[0].el) faltan[0].el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return;
     }
+    erMarcarFaltantes([]);
+
+    const { datos, calificaciones } = erLeerFormulario('pub');
     // Se envía UNA sola vez: después no se puede corregir. Hay que decirlo
     // antes, no después.
     if (!confirm('Al enviar, tus respuestas quedan registradas y este link deja de funcionar. ¿Enviar la entrevista?')) return;

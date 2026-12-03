@@ -19,6 +19,13 @@
 //                 última opción abre un campo de texto libre.
 //   'texto'    -- respuesta abierta (textarea).
 //   'escala'   -- la rejilla de 1 a 5 de las secciones 3 y 4.
+//
+// `obligatoria: true` marca lo que hay que contestar para poder enviar. Lo son
+// las de marcar -- las que alimentan el tablero (razones, promedios, % que
+// recomendaría) y se contestan de un toque -- y NO los textos abiertos:
+// obligar a escribir párrafos desde un celular es la forma más rápida de que
+// alguien que ya se fue cierre la pestaña y no quede ninguna respuesta. Media
+// entrevista contestada sirve; una abandonada no.
 
 function erEsc(v) {
   return String(v === null || v === undefined ? '' : v)
@@ -56,12 +63,14 @@ const ER_SECCIONES = [
     preguntas: [
       {
         id: 'tipo_salida', tipo: 'opciones', label: 'Tipo de salida',
+        obligatoria: true,
         opciones: ['Renuncia voluntaria', 'Terminación de contrato'],
         otro: { id: 'tipo_salida_otro', label: 'Otra' },
       },
       {
         id: 'razon_principal', tipo: 'opciones',
         label: 'Razón principal de su retiro',
+        obligatoria: true,
         ayuda: 'Marque la que más pesó en su decisión.',
         opciones: [
           'Mejor oferta laboral', 'Horarios y turnos', 'Salario',
@@ -76,14 +85,14 @@ const ER_SECCIONES = [
   {
     id: 'experiencia',
     titulo: 'Su experiencia en el trabajo',
-    nota: 'Califique de 1 a 5, donde 1 es muy mala y 5 es excelente. Si algo no aplica en su caso, déjelo sin marcar.',
-    preguntas: [{ tipo: 'escala', aspectos: ER_ASPECTOS_TRABAJO }],
+    nota: 'Califique de 1 a 5, donde 1 es muy mala y 5 es excelente.',
+    preguntas: [{ tipo: 'escala', aspectos: ER_ASPECTOS_TRABAJO, obligatoria: true }],
   },
   {
     id: 'equipo',
     titulo: 'Relación con el equipo y la compañía',
     nota: 'Use la misma escala: 1 es muy mala y 5 es excelente.',
-    preguntas: [{ tipo: 'escala', aspectos: ER_ASPECTOS_EQUIPO }],
+    preguntas: [{ tipo: 'escala', aspectos: ER_ASPECTOS_EQUIPO, obligatoria: true }],
   },
   {
     id: 'opiniones',
@@ -94,12 +103,14 @@ const ER_SECCIONES = [
       {
         id: 'recomendaria', tipo: 'opciones',
         label: '¿Recomendaría COMBUSES como lugar de trabajo a un conocido?',
+        obligatoria: true,
         opciones: ['Sí', 'No'], enLinea: true,
       },
       { id: 'recomendaria_por_que', tipo: 'texto', label: '¿Por qué?' },
       {
         id: 'volveria', tipo: 'opciones',
         label: '¿Volvería a trabajar con nosotros en el futuro?',
+        obligatoria: true,
         opciones: ['Sí', 'No', 'Tal vez'], enLinea: true,
       },
       { id: 'comentario', tipo: 'texto', label: '¿Algún comentario o sugerencia adicional?' },
@@ -127,6 +138,12 @@ function erPreguntasPlanas() {
 // alguien ponga el formulario dentro de un modal al lado de otro, no se
 // enredan los name= de los radios.
 
+// El asterisco de "hay que contestarla". Es el mismo .req-star del resto del
+// ERP, para que signifique lo mismo en todas las pantallas.
+function erEstrella(obligatoria) {
+  return obligatoria ? ' <span class="req-star" title="Hay que contestarla">*</span>' : '';
+}
+
 function erOpcionesHtml(pregunta, valor, prefijo) {
   const nombre = `${prefijo}-${pregunta.id}`;
   const opciones = pregunta.opciones.map((o, i) => `
@@ -145,7 +162,7 @@ function erOpcionesHtml(pregunta, valor, prefijo) {
            placeholder="¿Cuál?" value="${erEsc(valor && !pregunta.opciones.includes(valor) ? valor : '')}" />` : '';
   return `
     <div class="er-pregunta" data-er-pregunta="${pregunta.id}">
-      <p class="er-label">${erEsc(pregunta.label)}</p>
+      <p class="er-label">${erEsc(pregunta.label)}${erEstrella(pregunta.obligatoria)}</p>
       ${pregunta.ayuda ? `<p class="er-ayuda">${erEsc(pregunta.ayuda)}</p>` : ''}
       <div class="er-opciones ${pregunta.enLinea ? 'er-opciones-linea' : ''}">${opciones}${otro}</div>
     </div>`;
@@ -172,7 +189,7 @@ function erEscalaHtml(pregunta, calificaciones, prefijo) {
       </label>`).join('');
     return `
       <div class="er-esc-fila" data-er-aspecto="${a.id}">
-        <div class="er-esc-aspecto">${erEsc(a.label)}</div>
+        <div class="er-esc-aspecto">${erEsc(a.label)}${erEstrella(pregunta.obligatoria)}</div>
         <div class="er-esc-celdas">${celdas}</div>
       </div>`;
   }).join('');
@@ -200,9 +217,15 @@ function erSeccionHtml(seccion, datos, calificaciones, prefijo, numero) {
     </fieldset>`;
 }
 
+// La leyenda va acá y no en cada página: así el link público y la entrevista
+// presencial explican la misma regla con las mismas palabras.
 function erFormularioHtml(datos, calificaciones, prefijo, desdeNumero) {
   const base = desdeNumero || 1;
-  return ER_SECCIONES.map((s, i) => erSeccionHtml(s, datos, calificaciones, prefijo, base + i)).join('');
+  const leyenda = `<p class="er-nota er-leyenda">Las preguntas con
+    <span class="req-star">*</span> hay que contestarlas. Las de escribir son
+    opcionales — pero son las que más nos sirven.</p>`;
+  return leyenda
+    + ER_SECCIONES.map((s, i) => erSeccionHtml(s, datos, calificaciones, prefijo, base + i)).join('');
 }
 
 // Engancha el comportamiento que el HTML solo no puede: marcar "Otra" cuando
@@ -272,6 +295,99 @@ function erLeerFormulario(prefijo, raiz) {
   }));
 
   return { datos, calificaciones };
+}
+
+// ---------------------------------------------------------------------------
+// Qué falta por contestar
+// ---------------------------------------------------------------------------
+// Vive acá, y no en cada pantalla, por la misma razón que las preguntas: lo
+// que es obligatorio no puede depender de por dónde se conteste. Si el link
+// público exige algo y la entrevista presencial no, la cobertura sale
+// despareja según quién la haya hecho, y eso no se nota hasta que alguien
+// compara dos entrevistas del mismo mes.
+//
+// Devuelve una entrada por cada respuesta obligatoria que falta, con el trozo
+// de pantalla al que hay que llevar a la persona.
+function erFaltantes(prefijo, raiz) {
+  const contenedor = raiz || document;
+  const faltan = [];
+
+  ER_SECCIONES.forEach((s) => s.preguntas.forEach((p) => {
+    if (!p.obligatoria) return;
+
+    if (p.tipo === 'escala') {
+      p.aspectos.forEach((a) => {
+        const nombre = `${prefijo}-cal-${a.id}`;
+        if (contenedor.querySelector(`input[name="${nombre}"]:checked`)) return;
+        const alguno = contenedor.querySelector(`input[name="${nombre}"]`);
+        faltan.push({
+          id: a.id,
+          label: a.label,
+          el: alguno ? alguno.closest('.er-esc-fila') : null,
+        });
+      });
+      return;
+    }
+
+    // Se busca por el name (que lleva el prefijo) y se sube al contenedor, en
+    // vez de buscar el data-er-pregunta suelto: así nunca se marca la caja del
+    // otro formulario si algún día los dos conviven en la misma página.
+    const nombre = `${prefijo}-${p.id}`;
+    const alguno = contenedor.querySelector(`input[name="${nombre}"]`);
+    const caja = alguno ? alguno.closest('.er-pregunta') : null;
+    const marcado = contenedor.querySelector(`input[name="${nombre}"]:checked`);
+
+    if (!marcado) {
+      faltan.push({ id: p.id, label: p.label, el: caja });
+      return;
+    }
+    // Marcó "Otra" y no escribió cuál: erLeerFormulario guardaría null, o sea
+    // lo mismo que si no hubiera contestado nada.
+    if (marcado.value === '__otro__' && p.otro) {
+      const texto = contenedor.querySelector(`#${prefijo}-${p.otro.id}`);
+      if (!texto || !texto.value.trim()) {
+        faltan.push({ id: p.otro.id, label: `${p.label} (escriba cuál)`, el: caja });
+      }
+    }
+  }));
+
+  return faltan;
+}
+
+// Cuántas respuestas obligatorias tiene el formato en total.
+function erTotalObligatorias() {
+  let total = 0;
+  ER_SECCIONES.forEach((s) => s.preguntas.forEach((p) => {
+    if (!p.obligatoria) return;
+    total += p.tipo === 'escala' ? p.aspectos.length : 1;
+  }));
+  return total;
+}
+
+// Pinta en rojo lo que falta y devuelve el mensaje que se le muestra. Decir
+// solo "faltan 3" obliga a buscarlas a mano en un formulario largo.
+function erMarcarFaltantes(faltan, raiz) {
+  const contenedor = raiz || document;
+  contenedor.querySelectorAll('.er-falta').forEach((el) => el.classList.remove('er-falta'));
+  if (!faltan.length) return '';
+  faltan.forEach((f) => { if (f.el) f.el.classList.add('er-falta'); });
+  if (faltan.length === 1) return `Falta contestar: ${faltan[0].label}.`;
+  return `Faltan ${faltan.length} respuestas obligatorias, marcadas en rojo. `
+    + `La primera es "${faltan[0].label}".`;
+}
+
+// Quita la marca roja apenas se conteste, sin esperar a que lo intente enviar
+// otra vez. Un solo oyente delegado en el documento: el formulario presencial
+// se vuelve a pintar cada vez que se abre el modal, y enganchar uno nuevo cada
+// vez los iría acumulando.
+let erMarcasEnganchadas = false;
+function erEngancharMarcas() {
+  if (erMarcasEnganchadas) return;
+  erMarcasEnganchadas = true;
+  document.addEventListener('change', (e) => {
+    const caja = e.target && e.target.closest && e.target.closest('.er-pregunta, .er-esc-fila');
+    if (caja) caja.classList.remove('er-falta');
+  });
 }
 
 // Cuántas de las preguntas del formato quedaron contestadas. Se muestra a
