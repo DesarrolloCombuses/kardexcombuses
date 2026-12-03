@@ -48,6 +48,15 @@ sql/import_ig_*.sql
 
 # Cualquier carga manual de datos reales (actividades, mediciones, perfiles):
 # nombres y cedulas de empleados no van a un repositorio publico.
+#
+# El prefijo "import_" es la regla, no una costumbre: dos cargas se llamaron
+# "sync_empleados_2026-08-26.sql" y "update_conductores_vehiculo.sql", no
+# empezaban por import_, y por eso ninguna de las reglas de arriba las atrapo.
+# Estuvieron publicadas desde agosto de 2026 -- la primera con 863 cedulas y
+# nombres completos, la segunda con 631 cedulas ligadas a su bus y su ruta --
+# hasta que se renombraron a import_* en diciembre. Lo que falla no es el
+# .gitignore: es que el nombre del archivo decide si el dato se publica. Si una
+# carga trae una sola cedula, se llama import_ALGO.sql antes de guardarla.
 sql/import_*.sql
 
 # Carpeta de trabajo con los formatos reales de procesos disciplinarios: trae
