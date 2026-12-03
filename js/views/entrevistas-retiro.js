@@ -31,6 +31,30 @@ function erFecha(iso) {
   return `${p[2]}/${p[1]}/${p[0]}`;
 }
 
+// La constancia: qué dijo Gestión Humana que iba a hacer con la entrevista al
+// registrar el retiro. Es distinto de "medio", que dice cómo se contestó al
+// final -- y la diferencia entre las dos es justo lo que hay que mirar:
+// "le envié el link" + sin contestar a los 30 días es un link que no sirvió.
+const ER_CONSTANCIA = {
+  presencial: { etiqueta: 'Se hace presencial', clase: 'completo' },
+  link_enviado: { etiqueta: 'Link enviado', clase: 'completo' },
+  no_se_pudo: { etiqueta: 'No se pudo', clase: 'descartado' },
+};
+
+function erConstanciaHtml(e) {
+  const c = ER_CONSTANCIA[e.gestion];
+  if (!c) {
+    // Sin constancia: nadie dijo nunca qué hizo con esta entrevista. Se marca
+    // en rojo porque es el hueco real del proceso, no un detalle.
+    return `<span class="tag descartado">Sin constancia</span>`
+      + (e.origen === 'automatica'
+        ? '<div class="er-meta">Se abrió sola al registrar el retiro</div>' : '');
+  }
+  return `<span class="tag ${c.clase}">${c.etiqueta}</span>`
+    + (e.gestion === 'no_se_pudo' && e.gestion_motivo
+      ? `<div class="er-meta">${erEsc(e.gestion_motivo)}</div>` : '');
+}
+
 function erAntiguedad(ingreso, salida) {
   if (!ingreso || !salida) return '';
   const a = new Date(String(ingreso).slice(0, 10) + 'T00:00:00');
@@ -54,6 +78,18 @@ const EntrevistasRetiro = {
 
   async onEnter() {
     await this._load();
+    // Enlace profundo desde Empleados: al registrar un retiro y elegir "la
+    // hago ahora, presencial", esa pantalla manda a #/entrevistas-retiro?id=…
+    // y acá se abre el formulario de una. El router parte el hash en el "?"
+    // (ver js/router.js), asi que la vista se monta normal.
+    const m = location.hash.match(/[?&]id=([^&]+)/);
+    if (!m) return;
+    const id = decodeURIComponent(m[1]);
+    // Se limpia el hash ANTES de abrir el formulario para que volver a esta
+    // vista despues no lo reabra solo. Cambiar el hash a la misma vista no la
+    // vuelve a montar: el router corta cuando current ya es esta.
+    location.hash = '#/entrevistas-retiro';
+    await this._llenarPresencial(id);
   },
 
   async _load() {
@@ -81,9 +117,48 @@ const EntrevistasRetiro = {
   _render() {
     this._pintarKpis();
     this._pintarFaltan();
+    this._pintarGestion();
     this._pintarLista();
     this._pintarResumen();
     this._engancharToolbar();
+  },
+
+  // Cómo va el proceso, aparte de las respuestas. Se pinta aunque no haya
+  // ninguna entrevista contestada: en ese caso es justamente lo único que hay
+  // que mirar -- cuántas se abrieron y cuántas nadie gestionó.
+  _pintarGestion() {
+    const cont = document.getElementById('er-gestion');
+    const g = (this._resumen || {}).gestion || {};
+    const creadas = Number((this._resumen || {}).creadas) || 0;
+
+    if (!creadas) {
+      cont.innerHTML = `<p class="empty-note">Todavía no hay ninguna entrevista en el período.
+        De aquí en adelante se abre sola cada vez que se registre una fecha de salida, y acá se ve
+        qué se decidió con cada una.</p>`;
+      return;
+    }
+
+    const sin = Number(g.sin_constancia) || 0;
+    const fila = (n, etiqueta, nota) => `
+      <div>
+        <div class="card-value">${Number(n) || 0}</div>
+        <div class="card-label">${etiqueta}</div>
+        ${nota ? `<div class="er-meta">${nota}</div>` : ''}
+      </div>`;
+
+    cont.innerHTML = `
+      <div class="er-cifras">
+        ${fila(g.presencial, 'Se hacen presencial')}
+        ${fila(g.link_enviado, 'Link enviado')}
+        ${fila(g.no_se_pudo, 'No se pudieron hacer')}
+        ${fila(sin, 'Sin constancia', sin ? 'Nadie dijo qué hizo con ellas' : '')}
+      </div>
+      ${sin ? `<p class="form-msg error" style="margin-top:0.8rem">Hay ${sin}
+        ${sin === 1 ? 'entrevista' : 'entrevistas'} que nadie gestionó.
+        Filtre por "Sin constancia" en la lista de abajo para verlas.</p>` : ''}
+      <p class="empty-note">De las ${creadas} del período, ${Number(g.automaticas) || 0} se
+        ${Number(g.automaticas) === 1 ? 'abrió' : 'abrieron'} solas al registrarse el retiro.
+        "Link enviado" sin contestar a los 30 días es un link que no sirvió: ahí conviene llamar.</p>`;
   },
 
   _engancharToolbar() {
@@ -178,6 +253,7 @@ const EntrevistasRetiro = {
     const lista = this._entrevistas.filter((e) => {
       if (filtro === 'pendientes' && e.estado !== 'pendiente') return false;
       if (filtro === 'respondidas' && e.estado !== 'respondida') return false;
+      if (filtro === 'sin-constancia' && e.gestion) return false;
       if (!texto) return true;
       return [e.nombre, e.cedula, e.cargo, e.ruta_zona, e.razon_principal]
         .filter(Boolean).join(' ').toLowerCase().includes(texto);
@@ -209,6 +285,7 @@ const EntrevistasRetiro = {
           </td>
           <td data-label="Fecha de retiro">${erFecha(e.fecha_retiro)}</td>
           <td data-label="Estado">${etiqueta}${medio}</td>
+          <td data-label="Constancia">${erConstanciaHtml(e)}</td>
           <td data-label="Razón principal">${erEsc(e.razon_principal || '—')}</td>
           <td data-label="Calificación">${e.promedio == null ? '—' : Number(e.promedio).toFixed(2)}</td>
           <td class="er-acciones">${acciones}</td>
@@ -219,7 +296,7 @@ const EntrevistasRetiro = {
       <div class="table-wrap">
         <table>
           <thead><tr>
-            <th>Quién</th><th>Fecha de retiro</th><th>Estado</th>
+            <th>Quién</th><th>Fecha de retiro</th><th>Estado</th><th>Constancia</th>
             <th>Razón principal</th><th>Calificación</th><th></th>
           </tr></thead>
           <tbody>${filas}</tbody>
@@ -577,6 +654,11 @@ const EntrevistasRetiro = {
           <div><dt>Alcanzó a estar</dt><dd>${erEsc(erAntiguedad(d.fecha_ingreso, d.fecha_retiro) || '—')}</dd></div>
           <div><dt>Entrevista</dt><dd>${erFecha(d.fecha_entrevista)} · ${d.medio === 'presencial' ? 'presencial' : 'por el link'}</dd></div>
           <div><dt>Entrevistador(a)</dt><dd>${erEsc(d.entrevistador || '—')}</dd></div>
+          <div><dt>Se abrió</dt><dd>${d.origen === 'automatica'
+            ? 'sola, al registrarse el retiro' : 'a mano, desde este módulo'}</dd></div>
+          <div><dt>Constancia</dt><dd>${(ER_CONSTANCIA[d.gestion] || {}).etiqueta || 'sin constancia'}${
+            d.gestion === 'no_se_pudo' && d.gestion_motivo
+              ? ` — ${erEsc(d.gestion_motivo)}` : ''}</dd></div>
         </dl>
 
         <p class="empty-note">Contestó ${c.respondidas} de ${c.preguntas} preguntas

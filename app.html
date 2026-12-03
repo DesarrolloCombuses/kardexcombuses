@@ -1788,6 +1788,7 @@
                 <option value="todas">Todas</option>
                 <option value="pendientes">Sin contestar</option>
                 <option value="respondidas">Contestadas</option>
+                <option value="sin-constancia">Sin constancia</option>
               </select>
             </label>
           </div>
@@ -1800,6 +1801,14 @@
             <div class="section-heading"><h2>Falta la entrevista</h2></div>
             <p class="empty-note" id="er-faltan-resumen"></p>
             <div id="er-faltan"></div>
+          </div>
+
+          <!-- Cómo va el proceso obligatorio: la entrevista se abre sola al
+               registrar el retiro, pero que exista no significa que alguien la
+               haya hecho. Esto muestra qué se decidió con cada una. -->
+          <div class="panel-card" style="margin-top:1.1rem">
+            <div class="section-heading"><h2>Cómo se está gestionando</h2></div>
+            <div id="er-gestion"></div>
           </div>
 
           <div class="panel-card" style="margin-top:1.25rem">

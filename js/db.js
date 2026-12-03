@@ -2152,6 +2152,34 @@ const DB = {
     if (error) throw error;
   },
 
+  // Busca la entrevista de una salida. La pantalla de Empleados la necesita
+  // justo despues de registrar el retiro: el disparador de la base ya abrió
+  // la entrevista (ver sql/entrevista_retiro_automatica_2026-12-03.sql), pero
+  // quien guardó no conoce su id ni su token.
+  async getEntrevistaRetiroDeSalida(employeeId, fechaRetiro = null) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_de_salida', {
+        p_employee_id: employeeId,
+        p_fecha_retiro: fechaRetiro,
+      });
+    if (error) throw error;
+    return data || {};
+  },
+
+  // La constancia de que la entrevista se gestionó: presencial | link_enviado
+  // | no_se_pudo (este último exige motivo, lo valida el servidor). Es distinto
+  // de "medio", que dice cómo se contestó al final.
+  async registrarGestionEntrevistaRetiro(id, gestion, motivo = null) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_entrevista_retiro_gestion_registrar', {
+        p_id: id,
+        p_gestion: gestion,
+        p_motivo: motivo,
+      });
+    if (error) throw error;
+    return data;
+  },
+
   async getPermisosUsuario(employeeId) {
     const { data, error } = await window.supabaseClient
       .from('kardex_permisos_usuario')

@@ -1976,6 +1976,169 @@ Router.register('empleados', {
     });
   },
 
+  // --- Entrevista de retiro: la constancia obligatoria --------------------
+  // No bloquea nada: si quien registra el retiro cierra este modal sin elegir,
+  // la entrevista queda "sin constancia" y se ve asi en el modulo de
+  // Entrevistas de retiro y en su resumen. Lo que no puede pasar es que el
+  // proceso se salte SIN QUE QUEDE RASTRO, que es lo que pasaba antes.
+  //
+  // Si la cuenta no tiene permiso sobre entrevistas de retiro (puede inactivar
+  // pero no ver entrevistas), se sigue derecho al paz y salvo: el retiro no se
+  // puede frenar por eso. La entrevista igual quedo abierta y aparece como
+  // pendiente de constancia para Gestion Humana.
+  async _pedirConstanciaEntrevista(empleado, fechaSalida) {
+    let info = null;
+    try {
+      info = await DB.getEntrevistaRetiroDeSalida(empleado.id, fechaSalida || null);
+    } catch {
+      info = null;
+    }
+    if (!info || !info.id) {
+      this._abrirPazYSalvo(empleado);
+      return;
+    }
+    this._modalConstanciaEntrevista(empleado, info);
+  },
+
+  _urlEntrevistaRetiro(token) {
+    const url = new URL('entrevista-retiro.html', window.location.href);
+    url.search = `?t=${encodeURIComponent(token)}`;
+    return url.toString();
+  },
+
+  _modalConstanciaEntrevista(empleado, info) {
+    const nombreCorto = String(info.nombre || empleado.nombre || '').split(' ')[0] || 'la persona';
+    const url = info.token ? this._urlEntrevistaRetiro(info.token) : '';
+    const puedeCompartir = typeof navigator.share === 'function';
+
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">Retiro registrado — ${escapeHtml(empleado.nombre)}</span>
+      </div>
+      <div class="modal-section">
+        <h3 class="section-heading">Entrevista de retiro</h3>
+        <p class="prose-p">Ya quedó abierta. Es un <strong>proceso obligatorio</strong>:
+          antes de seguir, diga cómo se va a hacer. Queda registrado con su cuenta y la hora.</p>
+
+        <div class="ec-opciones">
+          <label class="ec-opcion">
+            <input type="radio" name="ec-gestion" value="presencial" />
+            <span><strong>La hago ahora, presencial</strong>
+              <small>${escapeHtml(nombreCorto)} está acá y contesta con usted. Se abre el formulario.</small></span>
+          </label>
+          <label class="ec-opcion">
+            <input type="radio" name="ec-gestion" value="link_enviado" />
+            <span><strong>Le envío el link</strong>
+              <small>Lo contesta desde el celular. El link sirve una sola vez y vence en 30 días.</small></span>
+          </label>
+          <label class="ec-opcion">
+            <input type="radio" name="ec-gestion" value="no_se_pudo" />
+            <span><strong>No se puede hacer</strong>
+              <small>Hay que escribir por qué. Es lo que después explica la cobertura.</small></span>
+          </label>
+        </div>
+
+        <div id="ec-bloque-link" class="hidden" style="margin-top:0.9rem">
+          <input type="text" id="ec-link-input" value="${escapeHtml(url)}" readonly />
+          <div style="display:flex; gap:0.6rem; margin-top:0.6rem; flex-wrap:wrap">
+            <button type="button" class="btn-secondary btn-sm" id="ec-link-copiar">Copiar link</button>
+            ${puedeCompartir ? '<button type="button" class="btn-secondary btn-sm" id="ec-link-compartir">Compartir…</button>' : ''}
+          </div>
+          <p class="empty-note">El link lleva un código aleatorio, no la cédula: estas respuestas
+            califican al jefe inmediato.</p>
+        </div>
+
+        <div id="ec-bloque-motivo" class="hidden" style="margin-top:0.9rem">
+          <label>Por qué no se puede <span class="req-star">*</span>
+            <textarea id="ec-motivo" rows="2"
+              placeholder="Ej: se fue sin dejar teléfono; se niega a contestar"></textarea>
+          </label>
+        </div>
+
+        <p id="ec-msg" class="form-msg"></p>
+        <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.5rem">
+          <button type="button" id="ec-guardar" disabled>Guardar y seguir</button>
+          <button type="button" class="btn-secondary" id="ec-saltar">Ahora no</button>
+        </div>
+        <p class="empty-note">Si elige "Ahora no", la entrevista queda <strong>sin constancia</strong>
+          y aparece así en Entrevistas de retiro.</p>
+      </div>`;
+
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    const msg = document.getElementById('ec-msg');
+    const btn = document.getElementById('ec-guardar');
+    const bloqueLink = document.getElementById('ec-bloque-link');
+    const bloqueMotivo = document.getElementById('ec-bloque-motivo');
+
+    document.querySelectorAll('input[name="ec-gestion"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        btn.disabled = false;
+        bloqueLink.classList.toggle('hidden', radio.value !== 'link_enviado');
+        bloqueMotivo.classList.toggle('hidden', radio.value !== 'no_se_pudo');
+        if (radio.value === 'no_se_pudo') document.getElementById('ec-motivo').focus();
+      });
+    });
+
+    document.getElementById('ec-link-copiar')?.addEventListener('click', async () => {
+      const input = document.getElementById('ec-link-input');
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        ok = true;
+      } catch {
+        input.focus();
+        input.select();
+      }
+      msg.className = ok ? 'form-msg success' : 'form-msg error';
+      msg.textContent = ok ? 'Link copiado.' : 'No se pudo copiar: ya está seleccionado, cópielo a mano.';
+    });
+
+    document.getElementById('ec-link-compartir')?.addEventListener('click', () => {
+      navigator.share({ title: 'Entrevista de retiro — COMBUSES', url }).catch(() => {});
+    });
+
+    document.getElementById('ec-saltar').addEventListener('click', () => {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      this._abrirPazYSalvo(empleado);
+    });
+
+    document.getElementById('ec-guardar').addEventListener('click', async () => {
+      const elegido = document.querySelector('input[name="ec-gestion"]:checked');
+      if (!elegido) return;
+      const gestion = elegido.value;
+      const motivo = gestion === 'no_se_pudo'
+        ? document.getElementById('ec-motivo').value.trim()
+        : null;
+      if (gestion === 'no_se_pudo' && !motivo) {
+        msg.className = 'form-msg error';
+        msg.textContent = 'Escriba por qué no se puede hacer la entrevista.';
+        document.getElementById('ec-motivo').focus();
+        return;
+      }
+      btn.disabled = true;
+      msg.className = 'form-msg';
+      msg.textContent = 'Guardando…';
+      try {
+        await DB.registrarGestionEntrevistaRetiro(info.id, gestion, motivo);
+      } catch (err) {
+        btn.disabled = false;
+        msg.className = 'form-msg error';
+        msg.textContent = 'No se pudo registrar: ' + err.message;
+        return;
+      }
+      document.getElementById('modal-backdrop').classList.add('hidden');
+      // "Presencial" significa que la persona está ahí: lo útil es abrirle el
+      // formulario de una, no mandarlo a buscarlo al otro módulo. El paz y
+      // salvo queda a un clic desde el detalle del empleado.
+      if (gestion === 'presencial') {
+        location.hash = `#/entrevistas-retiro?id=${encodeURIComponent(info.id)}`;
+        return;
+      }
+      this._abrirPazYSalvo(empleado);
+    });
+  },
+
   async _cambiarEstado(empleado, activo, fechaSalida, motivoRenuncia) {
     const msg = document.getElementById('empleado-estado-msg');
     msg.textContent = 'Guardando…';
@@ -1989,8 +2152,16 @@ Router.register('empleados', {
       // Justo al retirar a alguien es el momento en que se necesita el paz y
       // salvo -- en vez de dejarlo enterrado en el detalle y que haya que
       // volver a entrar a buscarlo, se salta directo al formulario.
-      if (activo === false) this._abrirPazYSalvo(actualizado);
-      else this._verDetalle(actualizado);
+      //
+      // Antes del paz y salvo va la entrevista de retiro: es un proceso
+      // obligatorio y este es el unico momento en que todavia se tiene a la
+      // persona (o su telefono) a mano. La entrevista YA quedo abierta --- la
+      // abre un disparador de la base al guardarse la fecha de salida, no
+      // esta pantalla --- asi que aca solo se recoge la constancia de que
+      // alguien hizo algo con ella.
+      if (activo === false) {
+        await this._pedirConstanciaEntrevista(actualizado, fechaSalida);
+      } else this._verDetalle(actualizado);
     } catch (err) {
       msg.textContent = 'No se pudo actualizar: ' + err.message;
       msg.className = 'form-msg error';
