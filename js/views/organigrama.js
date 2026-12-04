@@ -40,6 +40,22 @@ function orgEscapeHtml(v) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// A una caja la puede evaluar más de una. Al Gerente General lo evalúan los
+// seis líderes de proceso (ver sql/evaluacion_gerente_lideres_proceso_2026-12-04.sql).
+// Un árbol no puede dibujar eso: colgarlo de uno de los seis sería colgarlo
+// de su propio subordinado, y además sería falso. Por eso el servidor manda
+// `evaluador_codigo` en null y los nombres aparte, y la caja lo dice con
+// palabras — en los dos modos, porque en el de evaluador esa línea tampoco
+// existe.
+function orgVariosEvaluadores(n) {
+  const nombres = (n && n.evaluadores_nombres) || [];
+  if (nombres.length < 2) return null;
+  return {
+    corto: `Lo evalúan ${nombres.length} líderes`,
+    lista: nombres.join(', '),
+  };
+}
+
 function orgPersonas(n) {
   return `${n} ${n === 1 ? 'persona' : 'personas'}`;
 }
@@ -347,7 +363,9 @@ Router.register('organigrama', {
     document.getElementById('org-nota-vista').textContent = this._modo === 'evaluador'
       ? 'Árbol armado con la matriz de responsables de evaluación: cada caja cuelga de quien la evalúa. '
         + 'Es la base del indicador 3 (cumplimiento de evaluaciones de desempeño). '
-        + 'Compáralo con la línea de autoridad: donde los dos árboles difieren, hay un cargo cuyo jefe no es quien lo evalúa.'
+        + 'Compáralo con la línea de autoridad: donde los dos árboles difieren, hay un cargo cuyo jefe no es quien lo evalúa. '
+        + 'Una caja a la que evalúan varios no cuelga de ninguno —al Gerente General lo evalúan los líderes de proceso, '
+        + 'que son sus propios subordinados—, así que queda arriba y lo dice en la caja.'
       : 'Árbol armado con la línea de autoridad del organigrama V2 del 29/10/2026. '
         + 'El número de cada caja se cuenta contra Empleados al abrir la pantalla. '
         + '"Lo evalúa" aparece solo donde el evaluador NO es el jefe directo, según la matriz de evaluación.';
@@ -455,10 +473,13 @@ Router.register('organigrama', {
 
     // "Lo evalúa" solo donde aporta algo: en el árbol por evaluador el padre
     // YA es el evaluador, y en el de autoridad casi siempre coincide.
-    const evaluador = (this._modo !== 'evaluador' && n.evaluador_nombre && !esAsesor
-      && n.evaluador_nombre !== nombrePadre)
-      ? `<span class="org-ct-eval" title="La matriz de evaluación dice que a este cargo lo evalúa ${orgEscapeHtml(n.evaluador_nombre)}, que no es su jefe directo.">Lo evalúa ${orgEscapeHtml(n.evaluador_nombre)}</span>`
-      : '';
+    const varios = orgVariosEvaluadores(n);
+    const evaluador = varios
+      ? `<span class="org-ct-eval" title="Lo evalúan: ${orgEscapeHtml(varios.lista)}.">${orgEscapeHtml(varios.corto)}</span>`
+      : (this._modo !== 'evaluador' && n.evaluador_nombre && !esAsesor
+        && n.evaluador_nombre !== nombrePadre)
+        ? `<span class="org-ct-eval" title="La matriz de evaluación dice que a este cargo lo evalúa ${orgEscapeHtml(n.evaluador_nombre)}, que no es su jefe directo.">Lo evalúa ${orgEscapeHtml(n.evaluador_nombre)}</span>`
+        : '';
 
     // La marca de nota significa "ojo, aquí hay algo que no cuadra". En los
     // asesores la nota solo dice que son externos, cosa que la caja ya grita
@@ -523,10 +544,13 @@ Router.register('organigrama', {
           .map((c) => `<span class="org-cargo-chip">${orgEscapeHtml(c)}</span>`).join('')}</div>`
       : '';
 
-    const evaluador = (this._modo !== 'evaluador' && n.evaluador_nombre && !esAsesor
-      && n.evaluador_nombre !== nombrePadre)
-      ? `<span class="org-excepcion">Lo evalúa: <strong>${orgEscapeHtml(n.evaluador_nombre)}</strong></span>`
-      : '';
+    const varios = orgVariosEvaluadores(n);
+    const evaluador = varios
+      ? `<span class="org-excepcion">Lo evalúan: <strong>${orgEscapeHtml(varios.lista)}</strong></span>`
+      : (this._modo !== 'evaluador' && n.evaluador_nombre && !esAsesor
+        && n.evaluador_nombre !== nombrePadre)
+        ? `<span class="org-excepcion">Lo evalúa: <strong>${orgEscapeHtml(n.evaluador_nombre)}</strong></span>`
+        : '';
 
     const conteo = esAsesor
       ? '<div class="org-conteo org-conteo-cero"><b>—</b><span>externo</span></div>'
@@ -689,7 +713,7 @@ Router.register('organigrama', {
         <td style="padding-left:${6 + prof * 18}px">${orgEscapeHtml(n.nombre)}</td>
         <td>${orgEscapeHtml(ORG_NIVEL_LABEL[n.nivel] || n.nivel)}</td>
         <td class="n">${n.nivel === 'asesor' ? '—' : personas}</td>
-        <td>${orgEscapeHtml(n.evaluador_nombre || '—')}</td>
+        <td>${orgEscapeHtml((orgVariosEvaluadores(n) || {}).lista || n.evaluador_nombre || '—')}</td>
       </tr>`);
       rama.hijos.forEach((h) => recorrer(h, prof + 1));
     };

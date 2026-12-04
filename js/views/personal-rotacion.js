@@ -1561,7 +1561,9 @@ const PersonalRotacion = {
     const sinEvalCurso = curso ? (Number(curso.sin_evaluador) || 0) : 0;
     document.getElementById('pr-ev-nota').textContent =
       'Evaluaciones completadas en plazo ÷ evaluaciones que vencían en el mes. '
-      + 'Se evalúa a todo el empleado activo, una vez al mes, y el plazo es el último día del mes. '
+      + 'Se evalúa a todo empleado activo una vez al mes, y el plazo es el último día del mes. '
+      + 'Quien tiene varios evaluadores debe una evaluación por cada uno: al Gerente General lo evalúan '
+      + 'los líderes de proceso, así que su mes son seis y no una. '
       + '"Sin evaluador asignado" se cuenta aparte porque no es lo mismo que un jefe no evaluó a que no hay jefe que evalúe. '
       + 'La evaluación de período de prueba no entra aquí: esa la mide el indicador 4.'
       + (sinEvalCurso

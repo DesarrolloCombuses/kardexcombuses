@@ -13,6 +13,15 @@
 // Los factores y sus pesos los manda el servidor (kardex_evaluacion_factores).
 // El total que se muestra mientras se califica es una ayuda; el que queda
 // guardado lo calcula la base con esos mismos pesos.
+//
+// CASI TODOS TIENEN UN EVALUADOR, PERO NO TODOS
+// Al Gerente General lo evalúan los seis líderes de proceso (decisión del
+// 2026-12-04, ver sql/evaluacion_gerente_lideres_proceso_2026-12-04.sql), así
+// que su mes son seis evaluaciones, una por líder, y aparece en las seis
+// tarjetas. El servidor manda una fila por casilla y dice en `evaluador_caja`
+// de cuál es cada una; la pantalla la devuelve tal cual al guardar. Por eso
+// el botón lleva la casilla además del empleado: buscar solo por empleado
+// abriría siempre la primera de las seis.
 
 const EV_ESCALA = [
   { v: 5, t: 'Excelente' },
@@ -177,8 +186,18 @@ Router.register('evaluaciones', {
       ? grupos.map((grupo) => this._tarjetaEvaluador(grupo, puede, busca)).join('')
       : '<p class="empty-note">Nadie coincide con la búsqueda.</p>';
 
+    // Las personas y las evaluaciones ya no son el mismo número: a quien lo
+    // evalúan varios líderes se le debe una por líder. Decirlo evita que
+    // "379 evaluaciones" se lea como "379 personas".
+    const personas = new Set(gente.map((g) => g.employee_id)).size;
+    const deMas = debian - personas;
+
     document.getElementById('ev-nota').textContent =
       'Indicador 3 = evaluaciones con vencimiento en el mes completadas en plazo ÷ evaluaciones que vencían en el mes. '
+      + (deMas > 0
+        ? `${personas} personas activas deben ${debian} evaluaciones: al Gerente General lo evalúan los líderes de proceso, `
+          + 'y cada uno registra la suya. '
+        : '')
       + 'El plazo de la evaluación de un mes es el último día de ese mes. '
       + 'El denominador son los empleados activos hoy: de quien ya salió no se vuelve a preguntar si lo evaluaron. '
       + 'La evaluación de período de prueba no se cuenta aquí — esa la mide el indicador 4, y contarla dos veces inflaría los dos.';
@@ -201,14 +220,20 @@ Router.register('evaluaciones', {
       const total = g.total === null || g.total === undefined ? null : Number(g.total);
       const concepto = g.concepto
         ? `<br><span class="muted">${evEscapeHtml(g.concepto)}</span>` : '';
+      // Cuando a alguien lo evalúan varios, la fila dice que esta es UNA de
+      // esas evaluaciones y de quién. Sin esa marca, ver al Gerente General
+      // en seis tarjetas parecería un dato repetido.
+      const varios = Number(g.evaluadores) > 1
+        ? `<br><span class="tag inactivo-tag" title="A esta persona la evalúan ${Number(g.evaluadores)} líderes de proceso. Esta es la evaluación que le corresponde a ${evEscapeHtml(grupo.nombre)}; las otras están en las tarjetas de los demás.">una de ${Number(g.evaluadores)} evaluaciones</span>`
+        : '';
       return `
       <tr>
-        <td>${evEscapeHtml(g.nombre)}<br><span class="muted">${evEscapeHtml(g.cargo || 'Sin cargo')}</span></td>
+        <td>${evEscapeHtml(g.nombre)}<br><span class="muted">${evEscapeHtml(g.cargo || 'Sin cargo')}</span>${varios}</td>
         <td>${total === null ? '<span class="muted">—</span>' : `<strong>${evNumero(total)}</strong>`}${concepto}</td>
         <td>${g.fecha_evaluacion ? evFecha(g.fecha_evaluacion) : '<span class="muted">—</span>'}</td>
         <td>${estado}</td>
         <td style="white-space:nowrap">${puede
-          ? `<button type="button" class="btn-secondary" data-ev-evaluar="${g.employee_id}">${g.evaluacion_id ? 'Corregir' : 'Evaluar'}</button>`
+          ? `<button type="button" class="btn-secondary" data-ev-evaluar="${g.employee_id}" data-ev-caja="${evEscapeHtml(g.evaluador_caja || '')}">${g.evaluacion_id ? 'Corregir' : 'Evaluar'}</button>`
           : ''}</td>
       </tr>`;
     }).join('');
@@ -245,11 +270,15 @@ Router.register('evaluaciones', {
   _click(e) {
     const btn = e.target.closest('button[data-ev-evaluar]');
     if (!btn) return;
-    this._abrirEvaluar(btn.dataset.evEvaluar);
+    this._abrirEvaluar(btn.dataset.evEvaluar, btn.dataset.evCaja || '');
   },
 
-  _abrirEvaluar(employeeId) {
-    const g = (this._gente || []).find((x) => x.employee_id === employeeId);
+  _abrirEvaluar(employeeId, caja) {
+    // La casilla hace parte de la identidad de la fila: con un solo
+    // evaluador viene vacía y hay una sola, pero con varios hay una por
+    // líder y buscar solo por empleado abriría la de otro.
+    const g = (this._gente || []).find((x) => x.employee_id === employeeId
+      && (x.evaluador_caja || '') === (caja || ''));
     if (!g) return;
     const factores = this._factores || [];
     const periodo = document.getElementById('ev-mes').value;
@@ -266,10 +295,19 @@ Router.register('evaluaciones', {
       <div class="detalle-header">
         <div class="detalle-header-info">
           <div class="detalle-nombre">${evEscapeHtml(g.nombre)}</div>
-          <div class="detalle-sub">${evEscapeHtml(g.cargo || 'Sin cargo')} · Evaluación de ${evEscapeHtml(evMesLargo(periodo))}</div>
+          <div class="detalle-sub">${evEscapeHtml(g.cargo || 'Sin cargo')} · Evaluación de ${evEscapeHtml(evMesLargo(periodo))}${
+            Number(g.evaluadores) > 1
+              ? ` · la que hace ${evEscapeHtml(g.evaluador_nombre || 'este líder')}`
+              : ''}</div>
         </div>
       </div>
       <div class="modal-section">
+        ${Number(g.evaluadores) > 1
+          ? `<p class="empty-note">A esta persona la evalúan ${Number(g.evaluadores)} líderes de proceso.
+             Lo que se guarde aquí queda como la evaluación de
+             <strong>${evEscapeHtml(g.evaluador_nombre || 'este líder')}</strong> y no toca las otras
+             ${Number(g.evaluadores) - 1}: cada líder registra la suya desde su propia tarjeta.</p>`
+          : ''}
         <form class="form" id="ev-form">
           <table class="ev-factores">
             <thead><tr><th>Factor</th><th>Peso</th><th>Calificación</th></tr></thead>
@@ -383,6 +421,7 @@ Router.register('evaluaciones', {
           fortalezas: document.getElementById('ev-fortalezas').value.trim() || null,
           porMejorar: document.getElementById('ev-mejorar').value.trim() || null,
           observaciones: document.getElementById('ev-obs').value.trim() || null,
+          evaluadorCaja: g.evaluador_caja || null,
         });
         document.getElementById('modal-backdrop').classList.add('hidden');
         await this._load();

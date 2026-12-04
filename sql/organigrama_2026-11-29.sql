@@ -98,6 +98,11 @@ select d.codigo, d.nombre, d.padre, d.evaluador, d.nivel, d.orden,
        d.patrones, d.nota, true, now()
 from (values
   ('junta', 'Junta Directiva', null, null, 'junta', 10, null::text[], null),
+  -- `evaluador` va en null a proposito: a el lo evaluan los SEIS lideres de
+  -- proceso, y eso no cabe en una columna. Esa relacion vive en
+  -- kardex_organigrama_evaluadores (ver
+  -- sql/evaluacion_gerente_lideres_proceso_2026-12-04.sql), que manda sobre
+  -- esta columna y sobre `padre`. Re-correr este archivo no la toca.
   ('gerencia', 'Gerente General', 'junta', null, 'direccion', 20,
     array['GERENTE GENERAL%'], null),
 

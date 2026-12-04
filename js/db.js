@@ -1571,9 +1571,15 @@ const DB = {
     return data || [];
   },
 
+  // evaluadorCaja dice de QUÉ evaluador es esta evaluación, y solo hace
+  // falta cuando la persona tiene varios (al Gerente General lo evalúan los
+  // seis líderes de proceso). La pantalla lo saca de la fila que pintó:
+  // kardex_evaluaciones_del_mes lo devuelve ya resuelto, null cuando hay un
+  // solo evaluador. Ver sql/evaluacion_gerente_lideres_proceso_2026-12-04.sql.
   async guardarEvaluacion({ employeeId, tipo = 'mensual', periodo, fechaEvaluacion = null,
                             puntajes, fortalezas = null, porMejorar = null,
-                            observaciones = null, recomendacion = null }) {
+                            observaciones = null, recomendacion = null,
+                            evaluadorCaja = null }) {
     const nombre = await this.getMyDisplayName();
     const { data, error } = await window.supabaseClient
       .rpc('kardex_evaluacion_guardar', {
@@ -1587,6 +1593,7 @@ const DB = {
         p_observaciones: observaciones,
         p_recomendacion: recomendacion,
         p_nombre: nombre,
+        p_evaluador_caja: evaluadorCaja,
       });
     if (error) throw error;
     return data;
