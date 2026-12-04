@@ -1726,7 +1726,10 @@
           <p class="view-intro">Indicador 7. Toda persona que ingresa a la empresa debe quedar capacitada,
             así que el denominador no se digita: son los ingresos del mes, que el ERP ya conoce por la
             fecha de ingreso del perfil sociodemográfico. Acá se registra quién quedó
-            capacitado — lo que hoy vive en una planilla firmada en papel y por eso no se podía contar.</p>
+            capacitado — lo que hoy vive en una planilla firmada en papel y por eso no se podía contar.
+            La inducción la dicta la coordinación de SST a toda persona que ingresa, así que
+            <strong>Registrar en bloque</strong> deja constancia de todos los pendientes de una vez,
+            con la fecha de ingreso de cada uno.</p>
 
           <p class="form-msg error hidden" id="cap-cobertura"></p>
 
@@ -1757,6 +1760,8 @@
             </div>
           </div>
 
+          <p class="empty-note hidden" id="cap-nota-dias"></p>
+
           <div class="org-toolbar" style="margin-top:1rem">
             <label class="filtro-inline">
               Buscar
@@ -1765,6 +1770,9 @@
             <label class="filtro-inline org-toolbar-sep">
               <input type="checkbox" id="cap-solo-pendientes" /> Ver solo los que faltan
             </label>
+            <button type="button" class="btn-secondary hidden" id="cap-bloque" style="margin-left:auto">
+              Registrar en bloque
+            </button>
           </div>
 
           <p class="form-msg" id="cap-msg">Cargando…</p>
@@ -1785,6 +1793,7 @@
                 <tbody id="cap-ind-tbody"></tbody>
               </table>
             </div>
+            <p class="empty-note hidden" id="cap-ind-bloque"></p>
             <p class="empty-note">El mes se cuenta por la fecha de INGRESO, no por la de la capacitación:
               la pregunta es si la gente que entró en ese mes quedó capacitada, no cuántas
               inducciones se dictaron. Por eso el porcentaje de un mes puede subir después, cuando se

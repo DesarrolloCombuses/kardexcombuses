@@ -1804,12 +1804,17 @@ const PersonalRotacion = {
           <td>${f.ingresaron}</td>
           <td>${f.capacitados}</td>
           <td>${f.pendientes}</td>
-          <td>${dec(f.dias_promedio, 1)}</td>
+          <td>${dec(f.dias_promedio, 1)}${
+            Number(f.dias_base) && Number(f.dias_base) < Number(f.capacitados)
+              ? ` <span class="muted" style="font-size:0.78rem">(de ${f.dias_base})</span>` : ''}</td>
           <td>${pct === null ? '<span class="muted">—</span>'
             : `<span class="tag ${ok ? 'activo' : 'pendiente'}">${dec(pct, 2)}%</span>`}</td>
         </tr>`;
       }).join('')
       : '<tr><td colspan="6" class="muted">Todavía no hay ingresos en el período.</td></tr>';
+
+    const bloque = (filas || []).reduce((s, f) => s + (Number(f.en_bloque) || 0), 0);
+    const hechos = (filas || []).reduce((s, f) => s + (Number(f.capacitados) || 0), 0);
 
     const sin = Number(cobertura?.activos_sin_fecha) || 0;
     const act = Number(cobertura?.activos) || 0;
@@ -1825,7 +1830,15 @@ const PersonalRotacion = {
       + 'sale de la fecha de ingreso del perfil sociodemográfico, la misma del indicador 1. '
       + 'El mes se cuenta por la fecha de INGRESO, no por la de la capacitación, así que el porcentaje '
       + 'de un mes puede subir después si se registra una inducción que se dio tarde. '
-      + 'Quién falta, por nombre, está en la pantalla Capacitación de ingreso.';
+      + 'Quién falta, por nombre, está en la pantalla Capacitación de ingreso.'
+      // Si parte de los capacitados vienen del cargue en bloque, el promedio de
+      // días no está calculado sobre todos: decirlo acá evita que el número se
+      // cite en un comité como si lo estuviera.
+      + (bloque > 0
+        ? ` De los ${hechos} capacitados, ${bloque} se registraron en bloque a partir del programa `
+          + 'de inducción: ahí la fecha es la de ingreso, no la de la planilla, así que esas '
+          + 'personas no entran en el promedio de días. El paréntesis dice sobre cuántas se calculó.'
+        : '');
   },
 
   _tramosAntiguedad(egresos) {

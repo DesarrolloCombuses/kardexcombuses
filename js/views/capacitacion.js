@@ -23,6 +23,26 @@
 // inducción. Con esa serie a la vista, el plazo se puede fijar después con
 // datos en la mano.
 
+// EL CARGUE EN BLOQUE
+// Gestión Humana confirmó el 2026-12-04 que la inducción la dicta SST y que
+// se le hizo a toda persona que ingresó. Eso vuelve 261 formularios en un
+// solo acto, pero obliga a ser exacto en QUÉ se está afirmando: se conoce el
+// hecho (quedó capacitada), no el día. El cargue escribe la fecha de ingreso
+// y marca la fila, y las filas marcadas no entran al promedio de días —
+// si entraran, el indicador diría "0,0 días" y ese número nadie lo midió.
+// Ver sql/induccion_cargue_masivo_2026-12-04.sql.
+
+// La observación que queda escrita en las filas del cargue. Dice de dónde
+// salió la fila, que es justo lo que alguien necesita saber al leerla seis
+// meses después. Es la misma para todos porque el hecho es el mismo para
+// todos: variarla a propósito sólo serviría para que un cargue en bloque
+// pasara por digitación individual.
+const CAP_OBS_BLOQUE = 'Registrado en bloque: la inducción la dicta SST a toda persona '
+  + 'que ingresa. La constancia individual es la planilla firmada que reposa en el '
+  + 'archivo físico; la fecha mostrada es la de ingreso, no la de la planilla.';
+
+const CAP_TEMA_POR_DEFECTO = 'Inducción general';
+
 const CAP_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
@@ -75,6 +95,7 @@ Router.register('capacitacion', {
         const qui = e.target.closest('[data-cap-quitar]');
         if (qui) this._quitar(qui.dataset.capQuitar);
       });
+      document.getElementById('cap-bloque').addEventListener('click', () => this._abrirBloque());
       this._bound = true;
     }
     await this._load();
@@ -83,20 +104,25 @@ Router.register('capacitacion', {
   async _load() {
     const msg = document.getElementById('cap-msg');
     try {
-      const [gente, indicador, cobertura] = await Promise.all([
+      const [gente, indicador, cobertura, dicta] = await Promise.all([
         DB.getCapacitacionIngresos(12),
         DB.getIndicadorCapacitacion(12),
         DB.getCapacitacionSinFecha(),
+        // Si falla, el campo sale vacío y se escribe a mano: no vale la pena
+        // tumbar la pantalla por el valor por defecto de un campo.
+        DB.getQuienDictaInduccion().catch(() => ''),
       ]);
       this._gente = gente;
       this._indicador = indicador;
       this._cobertura = cobertura;
+      this._quienDicta = dicta || '';
     } catch (err) {
       const texto = String((err && err.message) || err || '');
       if (/42501|permiso/i.test(texto)) {
         msg.textContent = 'Tu cuenta no tiene permiso para ver las capacitaciones.';
       } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
-        msg.textContent = 'Falta correr sql/capacitacion_ingreso_2026-12-02.sql en la base de datos.';
+        msg.textContent = 'Falta correr sql/capacitacion_ingreso_2026-12-02.sql y '
+          + 'sql/induccion_cargue_masivo_2026-12-04.sql en la base de datos.';
       } else {
         msg.textContent = 'No se pudo cargar: ' + texto;
       }
@@ -118,7 +144,12 @@ Router.register('capacitacion', {
     const gente = this._gente || [];
     const total = gente.length;
     const hechos = gente.filter((g) => g.capacitado).length;
-    const dias = gente.filter((g) => g.capacitado && Number.isFinite(Number(g.dias)))
+    // El promedio de días se calcula SOLO sobre los registros individuales.
+    // En los cargados en bloque la fecha es la de ingreso, así que su 0 no es
+    // una medición sino la consecuencia de no conocer el día.
+    const enBloque = gente.filter((g) => g.capacitado && g.cargue_masivo).length;
+    const dias = gente
+      .filter((g) => g.capacitado && !g.cargue_masivo && Number.isFinite(Number(g.dias)))
       .map((g) => Number(g.dias));
 
     document.getElementById('cap-kpi-ingresos').textContent = total;
@@ -144,6 +175,24 @@ Router.register('capacitacion', {
       cob.classList.add('hidden');
     }
 
+    // Un promedio sobre 4 personas no se lee igual que sobre 261. Decir sobre
+    // cuántas se calculó cuesta una línea y evita que se cite como si fuera
+    // el promedio del mes completo.
+    const notaDias = document.getElementById('cap-nota-dias');
+    if (notaDias) {
+      if (enBloque > 0) {
+        notaDias.textContent = `${enBloque} de los ${hechos} registros se cargaron en bloque: `
+          + 'ahí la fecha es la de ingreso, no la de la planilla firmada, así que no entran en el '
+          + 'promedio de días. '
+          + (dias.length
+            ? `El promedio está calculado sobre ${dias.length} ${dias.length === 1 ? 'persona' : 'personas'} con fecha real.`
+            : 'Todavía no hay ninguna inducción con fecha real, así que no hay promedio que mostrar.');
+        notaDias.classList.remove('hidden');
+      } else {
+        notaDias.classList.add('hidden');
+      }
+    }
+
     const busca = (document.getElementById('cap-buscar').value || '').trim().toLowerCase();
     const soloPend = document.getElementById('cap-solo-pendientes').checked;
     const visibles = gente.filter((g) => {
@@ -160,6 +209,21 @@ Router.register('capacitacion', {
     });
 
     const puede = this._puedeEditar();
+
+    // El cargue en bloque opera sobre LO QUE ESTÁ A LA VISTA y pendiente, no
+    // sobre un filtro que el servidor adivine: si alguien busca "conductor" y
+    // oprime el botón, se registra lo que está viendo y nada más.
+    this._pendientesVisibles = visibles.filter((g) => !g.capacitado);
+    const btn = document.getElementById('cap-bloque');
+    if (btn) {
+      const n = this._pendientesVisibles.length;
+      btn.classList.toggle('hidden', !puede);
+      btn.disabled = n === 0;
+      btn.textContent = n === 0
+        ? 'No queda nadie pendiente'
+        : `Registrar en bloque (${n})`;
+    }
+
     const lista = document.getElementById('cap-lista');
     if (!porMes.size) {
       lista.innerHTML = '<p class="empty-note">No hay ingresos que coincidan con el filtro.</p>';
@@ -190,9 +254,13 @@ Router.register('capacitacion', {
   },
 
   _fila(f, puede) {
+    // En una fila cargada en bloque no se dice "el mismo día": eso sería
+    // afirmar algo que no se sabe. Se dice de dónde salió la fila.
     const estado = f.capacitado
       ? `<span class="tag activo">${capEscapeHtml(capFechaCorta(f.fecha_capacitacion))}</span>
-         <span class="muted" style="margin-left:0.4rem">${capEscapeHtml(capDias(f.dias))}</span>`
+         ${f.cargue_masivo
+            ? '<span class="tag inactivo-tag" style="margin-left:0.4rem" title="La fecha es la de ingreso. La fecha real está en la planilla firmada.">en bloque</span>'
+            : `<span class="muted" style="margin-left:0.4rem">${capEscapeHtml(capDias(f.dias))}</span>`}`
       : '<span class="tag pendiente">Pendiente</span>';
     const detalle = [f.tema, f.dictada_por].filter(Boolean).map(capEscapeHtml).join(' · ');
 
@@ -229,12 +297,35 @@ Router.register('capacitacion', {
           <td>${f.ingresaron}</td>
           <td>${f.capacitados}</td>
           <td>${f.pendientes}</td>
-          <td>${f.dias_promedio === null || f.dias_promedio === undefined ? '—' : String(f.dias_promedio).replace('.', ',')}</td>
+          <td>${f.dias_promedio === null || f.dias_promedio === undefined
+            ? '<span class="muted" title="Ninguna inducción de ese mes tiene fecha real: todas vienen del cargue en bloque.">—</span>'
+            : `${String(f.dias_promedio).replace('.', ',')}${
+                Number(f.dias_base) && Number(f.dias_base) < Number(f.capacitados)
+                  ? ` <span class="muted" style="font-size:0.78rem">(de ${f.dias_base})</span>` : ''}`}</td>
           <td>${pct === null ? '<span class="muted">—</span>'
             : `<span class="tag ${ok ? 'activo' : 'pendiente'}">${pct.toFixed(2).replace('.', ',')}%</span>`}</td>
         </tr>`;
       }).join('')
       : '<tr><td colspan="6" class="muted">Todavía no hay ingresos registrados en el período.</td></tr>';
+
+    // Cuántos de los capacitados del período salieron del cargue en bloque.
+    // El porcentaje de cumplimiento sí los cuenta -- el hecho que mide es el
+    // que se conoce -- pero quien lea el cuadro merece saberlo.
+    const nota = document.getElementById('cap-ind-bloque');
+    if (nota) {
+      const bloque = filas.reduce((s, f) => s + (Number(f.en_bloque) || 0), 0);
+      const hechos = filas.reduce((s, f) => s + (Number(f.capacitados) || 0), 0);
+      if (bloque > 0) {
+        nota.textContent = `De los ${hechos} capacitados del período, ${bloque} se registraron en `
+          + 'bloque a partir del programa de inducción (toda persona que ingresa queda capacitada). '
+          + 'El cumplimiento los cuenta, porque el hecho que mide es si quedó capacitada. La columna '
+          + 'de días sólo promedia las inducciones con fecha real, y entre paréntesis dice sobre '
+          + 'cuántas personas se calculó.';
+        nota.classList.remove('hidden');
+      } else {
+        nota.classList.add('hidden');
+      }
+    }
   },
 
   _abrir(employeeId) {
@@ -247,6 +338,11 @@ Router.register('capacitacion', {
       <p class="muted" style="margin:0 0 0.9rem">
         ${capEscapeHtml(f.nombre)} · ingresó el ${capEscapeHtml(capFechaCorta(f.fecha_ingreso))}
       </p>
+      ${f.cargue_masivo ? `<p class="empty-note" style="margin:0 0 0.9rem">
+        Esta fila viene del cargue en bloque: la fecha que tiene es la de ingreso, no la de la
+        planilla. Si pones acá la fecha de la planilla firmada, deja de estar marcada y vuelve a
+        contar para el promedio de días.
+      </p>` : ''}
       <form id="cap-form" class="form">
         <label>Fecha de la capacitación <span class="req-star">*</span>
           <input type="date" id="cap-f-fecha" required
@@ -255,11 +351,11 @@ Router.register('capacitacion', {
         </label>
         <label>Tema
           <input type="text" id="cap-f-tema" maxlength="120"
-                 value="${capEscapeHtml(f.tema || 'Inducción general')}" />
+                 value="${capEscapeHtml(f.tema || CAP_TEMA_POR_DEFECTO)}" />
         </label>
         <label>Quién la dictó
           <input type="text" id="cap-f-dicta" maxlength="120"
-                 value="${capEscapeHtml(f.dictada_por || '')}" />
+                 value="${capEscapeHtml(f.dictada_por || this._quienDicta || '')}" />
         </label>
         <label>Observación
           <textarea id="cap-f-obs" rows="2" maxlength="500">${capEscapeHtml(f.observacion || '')}</textarea>
@@ -308,6 +404,98 @@ Router.register('capacitacion', {
         msg.textContent = 'No se pudo guardar: ' + ((err && err.message) || err);
         msg.className = 'form-msg error';
         btn.disabled = false;
+      }
+    });
+  },
+
+  // El cargue en bloque. El modal no pregunta "¿seguro?": dice exactamente
+  // qué va a quedar escrito y en cuántas personas, porque eso es lo que
+  // alguien necesita para decidir. Los tres campos quedan editables: el
+  // texto por defecto es el honesto, no el único posible.
+  _abrirBloque() {
+    const pend = this._pendientesVisibles || [];
+    if (!pend.length) return;
+    if (!this._puedeEditar()) return;
+
+    const fechas = pend.map((p) => p.fecha_ingreso).filter(Boolean).sort();
+    const rango = fechas.length
+      ? `${capFechaCorta(fechas[0])} y ${capFechaCorta(fechas[fechas.length - 1])}`
+      : '—';
+    const sinFecha = pend.filter((p) => !p.fecha_ingreso).length;
+
+    document.getElementById('modal-body').innerHTML = `
+      <h3>Registrar la inducción en bloque</h3>
+      <p class="muted" style="margin:0 0 0.9rem">
+        ${pend.length} ${pend.length === 1 ? 'persona' : 'personas'} que hoy están pendientes en la
+        lista, con ingresos entre el ${capEscapeHtml(rango)}.
+      </p>
+      <p class="empty-note" style="margin:0 0 0.9rem">
+        A cada una se le escribe <strong>su propia fecha de ingreso</strong> como fecha de la
+        inducción, porque es la única fecha que se conoce: la del día exacto está en la planilla
+        firmada, en papel. Por eso las filas quedan <strong>marcadas como cargue en bloque</strong> y
+        no entran en el promedio de días — si entraran, el indicador diría «0,0 días» y ese número
+        nadie lo midió. El porcentaje de cumplimiento sí las cuenta.
+        A quien ya tenga la inducción registrada no se le toca nada.
+        ${sinFecha ? `<br><br>${sinFecha} de las seleccionadas no tiene fecha de ingreso y quedará por fuera.` : ''}
+      </p>
+      <form id="cap-bq-form" class="form">
+        <label>Tema
+          <input type="text" id="cap-bq-tema" maxlength="120"
+                 value="${capEscapeHtml(CAP_TEMA_POR_DEFECTO)}" />
+        </label>
+        <label>Quién la dictó
+          <input type="text" id="cap-bq-dicta" maxlength="120"
+                 value="${capEscapeHtml(this._quienDicta || '')}"
+                 placeholder="Coordinación de SST" />
+        </label>
+        <label>Observación
+          <textarea id="cap-bq-obs" rows="4" maxlength="500">${capEscapeHtml(CAP_OBS_BLOQUE)}</textarea>
+        </label>
+        <p class="form-msg hidden" id="cap-bq-msg"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-secondary" id="cap-bq-cancelar">Cancelar</button>
+          <button type="submit" class="btn-primary" id="cap-bq-guardar">
+            Registrar ${pend.length}
+          </button>
+        </div>
+      </form>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    const cerrar = () => document.getElementById('modal-backdrop').classList.add('hidden');
+    document.getElementById('cap-bq-cancelar').addEventListener('click', cerrar);
+
+    document.getElementById('cap-bq-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('cap-bq-msg');
+      const btn = document.getElementById('cap-bq-guardar');
+      btn.disabled = true;
+      btn.textContent = 'Registrando…';
+      try {
+        const r = await DB.cargarInduccionMasiva({
+          employeeIds: pend.map((x) => x.employee_id),
+          tema: document.getElementById('cap-bq-tema').value,
+          dictadaPor: document.getElementById('cap-bq-dicta').value,
+          observacion: document.getElementById('cap-bq-obs').value,
+        });
+        cerrar();
+        await this._load();
+        // Se informa lo que el SERVIDOR dice que escribió, no lo que se le
+        // pidió: si algo quedó por fuera, se ve.
+        const partes = [`Quedaron registradas ${r.insertados} inducciones.`];
+        if (Number(r.ya_tenian)) {
+          partes.push(`${r.ya_tenian} ya la tenían registrada y no se tocaron.`);
+        }
+        if (Number(r.sin_fecha)) {
+          partes.push(`${r.sin_fecha} quedaron por fuera porque no tienen fecha de ingreso.`);
+        }
+        const aviso = document.getElementById('cap-msg');
+        aviso.textContent = partes.join(' ');
+        aviso.className = 'form-msg success';
+      } catch (err) {
+        msg.textContent = 'No se pudo registrar: ' + ((err && err.message) || err);
+        msg.className = 'form-msg error';
+        btn.disabled = false;
+        btn.textContent = `Registrar ${pend.length}`;
       }
     });
   },

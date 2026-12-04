@@ -2056,6 +2056,34 @@ const DB = {
     if (error) throw error;
   },
 
+  // Quien dicta la induccion. El nombre NO vive en el codigo: se busca por el
+  // cargo COORDINADOR SST, que no es dato personal, y asi el valor sigue
+  // siendo correcto el dia que cambie la persona que ocupa el puesto.
+  async getQuienDictaInduccion() {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_capacitacion_quien_dicta');
+    if (error) throw error;
+    return data || '';
+  },
+
+  // Cargue en bloque. Se manda la lista explicita de personas -- no hay un
+  // "marcar todo" que el servidor adivine -- y el servidor responde cuantas
+  // escribio de verdad, cuantas ya tenian induccion (que no se pisan) y
+  // cuantas quedaron fuera por no tener fecha de ingreso.
+  async cargarInduccionMasiva({ employeeIds, tema, dictadaPor, observacion }) {
+    const nombre = await this.getMyDisplayName();
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_cargar_masivo', {
+        p_employee_ids: employeeIds || [],
+        p_tema: tema || null,
+        p_dictada_por: dictadaPor || null,
+        p_observacion: observacion || null,
+        p_registrado_por_nombre: nombre || null,
+      });
+    if (error) throw error;
+    return (data && data[0]) || { insertados: 0, ya_tenian: 0, sin_fecha: 0 };
+  },
+
   async eliminarInduccion(employeeId) {
     const { error } = await window.supabaseClient
       .rpc('kardex_induccion_eliminar', { p_employee_id: employeeId });
