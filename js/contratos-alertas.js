@@ -82,6 +82,77 @@ function ctDiasEntre(desde, hasta) {
   return Math.round((hasta - desde) / 86400000);
 }
 
+// ---- Como se ve cada fila de alerta ----------------------------------
+//
+// Los nombres llegan de la nomina en MAYUSCULA SOSTENIDA, que en una lista
+// larga es un bloque gris dificil de barrer. Se capitalizan solo para
+// pintarlos -- el dato guardado no se toca -- y se dejan en minuscula las
+// particulas que en espanol no se capitalizan (de, del, la, los, y...),
+// salvo cuando abren el nombre.
+const CT_PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'da', 'do', 'dos', 'van', 'von']);
+
+function ctNombreBonito(nombre) {
+  const bruto = String(nombre || '').trim();
+  if (!bruto) return '';
+  // Si ya viene en minusculas o mezclado, se respeta como esta: solo se
+  // arregla lo que viene todo en mayusculas.
+  if (bruto !== bruto.toUpperCase()) return bruto;
+  return bruto.toLowerCase().split(/\s+/).map((palabra, i) => {
+    if (i > 0 && CT_PARTICULAS.has(palabra)) return palabra;
+    return palabra.charAt(0).toUpperCase() + palabra.slice(1);
+  }).join(' ');
+}
+
+// El estado de un plazo, en tres escalones. El corte de 7 dias es el mismo
+// que ya usaban las etiquetas: lo de esta semana aprieta, lo de mas alla
+// todavia da espera.
+const CT_DIAS_URGENTE = 7;
+
+function ctTono(dias) {
+  if (dias === null || dias === undefined) return 'neutro';
+  if (dias < 0) return 'vencido';
+  if (dias <= CT_DIAS_URGENTE) return 'urgente';
+  return 'proximo';
+}
+
+// El plazo como dato principal de la fila: numero grande y rotulo corto,
+// para poder barrer la columna de arriba abajo sin leer cada frase. El
+// signo y el rotulo dicen lo mismo que el color, para quien no lo distinga.
+function ctChipDias(dias) {
+  if (dias === null || dias === undefined) {
+    return '<div class="alerta-dias"><b>—</b><span>sin fecha</span></div>';
+  }
+  if (dias < 0) return `<div class="alerta-dias"><b>-${Math.abs(dias)}</b><span>vencido</span></div>`;
+  if (dias === 0) return '<div class="alerta-dias"><b>HOY</b><span>se vence</span></div>';
+  return `<div class="alerta-dias"><b>${dias}</b><span>${dias === 1 ? 'día' : 'días'}</span></div>`;
+}
+
+// Una fila de alerta. Se arma en un solo sitio para que los cuatro paneles
+// se vean igual y las acciones queden alineadas entre ellos.
+function ctFilaAlerta({ dias, tono, chip, nombre, extra, sub, detalle, detalleAviso, acciones }) {
+  return `
+    <div class="alerta-item" data-tono="${tono || ctTono(dias)}">
+      ${chip || ctChipDias(dias)}
+      <div>
+        <div class="alerta-nombre">${ctEscapeHtml(ctNombreBonito(nombre))}${extra || ''}</div>
+        ${sub && sub.length
+          ? `<div class="alerta-sub">${sub.filter(Boolean).map((t) => `<span>${t}</span>`).join('')}</div>`
+          : ''}
+        ${detalle ? `<p class="alerta-detalle${detalleAviso ? ' aviso' : ''}">${detalle}</p>` : ''}
+      </div>
+      <div class="alerta-acciones">${acciones || ''}</div>
+    </div>`;
+}
+
+// El panel sin pendientes afirma que esta al dia en vez de dejar una
+// tarjeta alta y vacia, que se lee como que algo no cargo.
+function ctPanelVacio(texto) {
+  return `<div class="alerta-vacio">
+    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.6" stroke="currentColor" stroke-width="1.5"/><path d="M6.6 10.2l2.3 2.3 4.5-4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>${ctEscapeHtml(texto)}</span>
+  </div>`;
+}
+
 // El periodo de prueba que propone la pantalla: los 18 dias de la empresa,
 // contados desde el dia de ingreso. Antes proponia la quinta parte del plazo
 // pactado, que en un contrato de 2 meses son 12 dias y no 18.
@@ -121,22 +192,55 @@ function ctTopePruebaLegal(isoInicio, isoFin) {
   };
 }
 
-// El aviso cuando la fecha de prueba escrita se pasa del tope legal, o
-// cadena vacia. No bloquea el guardado: lo que se registra es lo que se
-// firmo, y si lo firmado excede el tope eso es justamente lo que hay que
-// saber -- y corregir en el contrato, no en la pantalla.
+// El aviso cuando la fecha de prueba escrita se pasa del tope legal.
+// Devuelve { texto, grave } -- texto vacio cuando no hay nada que decir.
+//
+// No bloquea el guardado: lo que se registra es lo que se firmo, y si lo
+// firmado excede el tope eso es justamente lo que hay que saber -- y
+// corregir en el contrato, no en la pantalla.
+//
+// Hay dos niveles a proposito. Con la regla de la empresa (18 dias de
+// prueba sobre un primer contrato de 2 meses) el tope de la quinta parte
+// se pasa SIEMPRE, en todos los contratos: si eso saliera en rojo, el rojo
+// dejaria de significar nada a los tres contratos. Ese caso se informa en
+// ambar. El rojo se guarda para lo que de verdad es excepcional: pasarse
+// de los dos meses, que es el techo absoluto del articulo 78, o poner la
+// prueba despues de que el contrato ya se acabo.
 function ctAvisoPrueba(isoInicio, isoFin, isoPrueba) {
+  const vacio = { texto: '', grave: false };
   const tope = ctTopePruebaLegal(isoInicio, isoFin);
-  if (!tope || !isoPrueba) return '';
+  if (!tope || !isoPrueba) return vacio;
   const prueba = ctParseFecha(isoPrueba);
   const inicio = ctParseFecha(isoInicio);
-  if (!prueba || !inicio) return '';
+  const fin = ctParseFecha(isoFin);
+  if (!prueba || !inicio) return vacio;
   const dias = ctDiasEntre(inicio, prueba);
-  if (dias <= tope.dias) return '';
-  return `El contrato dura ${tope.duracion} día(s), así que el periodo de prueba no puede pasar `
-    + `de ${tope.dias} día(s) — hasta el ${ctFormatFecha(tope.iso)}. Lo que se pacte por encima `
-    + `de ese tope no vale aunque esté firmado (art. 78 del Código Sustantivo del Trabajo). `
-    + `Con los 18 días de la empresa, el contrato tendría que ser de 3 meses.`;
+  if (dias <= tope.dias) return vacio;
+
+  if (fin && prueba > fin) {
+    return {
+      grave: true,
+      texto: `El periodo de prueba termina DESPUÉS de que se acaba el contrato `
+        + `(${ctFormatFecha(isoFin)}). Revisa las fechas.`,
+    };
+  }
+  const dosMeses = ctDiasEntre(inicio, ctSumarMeses(inicio, 2));
+  if (dias > dosMeses) {
+    return {
+      grave: true,
+      texto: `Son ${dias} días de prueba. En ningún contrato puede pasar de dos meses `
+        + `(${dosMeses} días, hasta el ${ctFormatFecha(ctAIso(ctSumarMeses(inicio, 2)))}), `
+        + `sea cual sea el plazo pactado — art. 78 del Código Sustantivo del Trabajo.`,
+    };
+  }
+  return {
+    grave: false,
+    texto: `Son ${dias} días de prueba en un contrato de ${tope.duracion} días. La ley la topa `
+      + `en la quinta parte del plazo: ${tope.dias} días, hasta el ${ctFormatFecha(tope.iso)} `
+      + `(art. 78 del Código Sustantivo del Trabajo). Se guarda lo que se firmó; ten en cuenta `
+      + `que los ${dias - tope.dias} días de más no son exigibles, y que con un contrato de `
+      + `3 meses los ${CT_PRUEBA_DIAS} días sí caben.`,
+  };
 }
 
 // Margen entre la fecha interna de evaluacion y el limite del preaviso.
@@ -247,9 +351,30 @@ const ContratosAlertas = {
       const nuevo = document.getElementById('ct-nuevo-btn');
       nuevo.addEventListener('click', () => this._abrirModal(null));
       nuevo.classList.toggle('hidden', !ctPuedeEditar());
+      // Cada indicador lleva al panel que lo explica. Son cinco numeros
+      // arriba y cinco paneles repartidos en una pantalla larga; sin esto
+      // hay que bajar buscando a cual corresponde el que uno miro.
+      document.querySelectorAll('[data-ct-ir]').forEach((tarjeta) => {
+        const ir = () => this._irAPanel(tarjeta.dataset.ctIr);
+        tarjeta.addEventListener('click', ir);
+        tarjeta.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); }
+        });
+      });
       this._bound = true;
     }
     await this._cargar();
+  },
+
+  _irAPanel(id) {
+    const panel = document.getElementById(id);
+    if (!panel) return;
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    panel.classList.remove('ct-resaltado');
+    // Se fuerza el reflujo para que la animacion vuelva a correr cuando se
+    // hace clic dos veces seguidas en el mismo indicador.
+    void panel.offsetWidth;
+    panel.classList.add('ct-resaltado');
   },
 
   async _cargar() {
@@ -318,15 +443,15 @@ const ContratosAlertas = {
     const pruebaVencidos = prueba.filter((c) => c.dias_para_prueba < 0).length;
     document.getElementById('ct-prueba-subtitulo').textContent = prueba.length
       ? `${prueba.length} contrato(s)${pruebaVencidos ? ` — ${pruebaVencidos} con el plazo ya vencido` : ''}`
-      : 'Ningún periodo de prueba vence en este plazo.';
+      : '';
     document.getElementById('ct-preaviso-subtitulo').textContent = preaviso.length
       ? `${preaviso.length} contrato(s)${vencidos ? ` — ${vencidos} con el plazo ya vencido` : ''}`
-      : 'Ningún preaviso pendiente en este plazo.';
+      : '';
 
     const evalVencidos = evaluacion.filter((c) => c.dias_para_evaluacion < 0).length;
     document.getElementById('ct-eval-subtitulo').textContent = evaluacion.length
       ? `${evaluacion.length} contrato(s)${evalVencidos ? ` — ${evalVencidos} con el plazo ya vencido` : ''}`
-      : 'Ninguna evaluación pendiente en este plazo.';
+      : '';
 
     // Los contratos a termino fijo SIN fecha interna son el agujero del
     // indicador 4: no aparecen como incumplimiento, simplemente no se
@@ -401,7 +526,7 @@ const ContratosAlertas = {
       subtitulo.textContent = nuevas.length
         ? `${nuevas.length} persona(s) de los últimos ${CT_DIAS_NUEVO} días${
           sinPrueba ? ` — a ${sinPrueba} ya se le pasó el periodo de prueba` : ''}`
-        : `Nadie entró en los últimos ${CT_DIAS_NUEVO} días sin contrato registrado.`;
+        : '';
     }
 
     // Sin fecha de ingreso no hay forma de saber si alguien es nuevo. Se
@@ -419,36 +544,36 @@ const ContratosAlertas = {
     }
 
     if (!nuevas.length) {
-      caja.innerHTML = '<p class="empty-note">Nadie pendiente por ahora.</p>';
+      caja.innerHTML = ctPanelVacio(
+        `Todo el que entró en los últimos ${CT_DIAS_NUEVO} días tiene contrato registrado.`);
       return;
     }
 
     caja.innerHTML = nuevas.map((p) => {
       const d = p.dias_para_prueba;
-      const etiqueta = d < 0 ? `Prueba vencida hace ${Math.abs(d)} día(s)`
-        : d === 0 ? 'La prueba termina hoy'
-          : `Quedan ${d} día(s) de prueba`;
-      const tag = d <= 3 ? 'pendiente' : 'activo';
-      const accion = ctPuedeEditar()
-        ? `<button type="button" data-nuevo="${p.id}">Registrar contrato</button>`
-        : '';
-      return `
-        <div class="detalle-list-item">
-          <div style="min-width:0">
-            <div class="lc-item-texto"><strong>${ctEscapeHtml(p.nombre)}</strong></div>
-            <div class="person-meta">
-              <span>${ctEscapeHtml(p.cargo || 'Sin cargo')}</span>
-              <span>Entró el ${ctFormatFecha(p.fecha_ingreso)} (hace ${p.dias_desde_ingreso} día(s))</span>
-            </div>
-            <p class="empty-note" style="margin-top:0.2rem">Prueba de ${CT_PRUEBA_DIAS} días hasta el
-              ${ctFormatFecha(p.fin_prueba)} · primer contrato de ${CT_MESES_PRIMER_CONTRATO} meses
-              hasta el ${ctFormatFecha(p.fin_primer_contrato)}</p>
-          </div>
-          <div class="pa-doc-cell">
-            <span class="tag ${tag}">${ctEscapeHtml(etiqueta)}</span>
-            ${accion}
-          </div>
-        </div>`;
+      // El chip de la izquierda cuenta los dias de PRUEBA que quedan, que es
+      // el plazo que corre; la frase de abajo dice hasta cuando van la
+      // prueba y el primer contrato, por si hay que escribirlo en el papel.
+      const detalle = d < 0
+        ? `La prueba se venció el ${ctFormatFecha(p.fin_prueba)}. Si se registra ahora, `
+          + `el primer contrato de ${CT_MESES_PRIMER_CONTRATO} meses iría hasta el `
+          + `${ctFormatFecha(p.fin_primer_contrato)}.`
+        : `Prueba de ${CT_PRUEBA_DIAS} días hasta el ${ctFormatFecha(p.fin_prueba)} · `
+          + `primer contrato de ${CT_MESES_PRIMER_CONTRATO} meses hasta el `
+          + `${ctFormatFecha(p.fin_primer_contrato)}`;
+      return ctFilaAlerta({
+        dias: d,
+        nombre: p.nombre,
+        sub: [
+          ctEscapeHtml(p.cargo || 'Sin cargo'),
+          `Entró el <b>${ctFormatFecha(p.fecha_ingreso)}</b> (hace ${p.dias_desde_ingreso} día(s))`,
+        ],
+        detalle,
+        detalleAviso: d < 0,
+        acciones: ctPuedeEditar()
+          ? `<button type="button" data-nuevo="${p.id}">Registrar contrato</button>`
+          : '',
+      });
     }).join('');
 
     caja.querySelectorAll('[data-nuevo]').forEach((b) => {
@@ -526,7 +651,6 @@ const ContratosAlertas = {
       partes.push(c.fecha_fin
         ? `${ctFormatFecha(c.fecha_inicio)} — ${ctFormatFecha(c.fecha_fin)}`
         : `desde ${ctFormatFecha(c.fecha_inicio)}, sin fecha de terminación`);
-      if (c.numero_contrato > 1) partes.push(`contrato n.º ${c.numero_contrato}`);
 
       // El estado se escribe en palabras y no con colores: esta tabla se lee
       // para saber que falta, no para alarmar -- de alarmar se encargan los
@@ -559,22 +683,20 @@ const ContratosAlertas = {
         ? `<button type="button" class="btn-secondary" data-contrato="${c.id}">Abrir</button>`
         : '';
 
-      return `
-        <div class="detalle-list-item">
-          <div style="min-width:0">
-            <div class="lc-item-texto">
-              <strong>${ctEscapeHtml(c.nombre)}</strong>${c.activo === false
-                ? ' <span class="item-retirado">retirado</span>' : ''}
-            </div>
-            <div class="person-meta">
-              <span>CC ${ctEscapeHtml(c.cedula || '—')}</span>
-              <span>${ctEscapeHtml(c.cargo || 'Sin cargo')}</span>
-            </div>
-            <div class="person-meta">${partes.map((t) => `<span>${ctEscapeHtml(t)}</span>`).join('')}</div>
-            <p class="empty-note" style="margin-top:0.2rem">${ctEscapeHtml(estados.join(' · '))}</p>
-          </div>
-          <div class="pa-doc-cell">${accion}</div>
-        </div>`;
+      const n = Number(c.numero_contrato) || 1;
+      return ctFilaAlerta({
+        tono: 'neutro',
+        chip: `<div class="alerta-dias"><b>${n}</b><span>${n === 1 ? 'er contrato' : 'ª vez'}</span></div>`,
+        nombre: c.nombre,
+        extra: c.activo === false ? ' <span class="item-retirado">retirado</span>' : '',
+        sub: [
+          `CC ${ctEscapeHtml(c.cedula || '—')}`,
+          ctEscapeHtml(c.cargo || 'Sin cargo'),
+          ...partes.map((t) => ctEscapeHtml(t)),
+        ],
+        detalle: ctEscapeHtml(estados.join(' · ')),
+        acciones: accion,
+      });
     }).join('');
 
     caja.querySelectorAll('[data-contrato]').forEach((b) => {
@@ -586,8 +708,13 @@ const ContratosAlertas = {
   _pintarLista(elId, filas, clase) {
     const caja = document.getElementById(elId);
     if (!caja) return;
+    const VACIO = {
+      prueba: 'Ningún periodo de prueba se vence en este plazo.',
+      preaviso: 'Ningún preaviso pendiente en este plazo.',
+      evaluacion: 'Ninguna evaluación pendiente en este plazo.',
+    };
     if (!filas.length) {
-      caja.innerHTML = '<p class="empty-note">Nada pendiente por ahora.</p>';
+      caja.innerHTML = ctPanelVacio(VACIO[clase] || 'Nada pendiente por ahora.');
       return;
     }
 
@@ -610,25 +737,13 @@ const ContratosAlertas = {
     caja.innerHTML = filas.map((c) => {
       const dias = c[DIAS[clase]];
       const fecha = c[FECHA[clase]];
-      let etiqueta;
-      let tag;
-      if (dias < 0) {
-        etiqueta = `Se pasó hace ${Math.abs(dias)} día(s)`;
-        tag = 'pendiente';
-      } else if (dias === 0) {
-        etiqueta = 'Es hoy';
-        tag = 'pendiente';
-      } else {
-        etiqueta = `En ${dias} día(s)`;
-        tag = dias <= 7 ? 'pendiente' : 'activo';
-      }
       let accion = '';
       if (ctPuedeEditar()) {
         if (clase === 'preaviso') {
-          accion = `<button type="button" class="btn-secondary" data-preaviso="${c.id}">Registrar entrega</button>
+          accion = `<button type="button" data-preaviso="${c.id}">Registrar entrega</button>
                     <button type="button" class="btn-secondary" data-contrato="${c.id}">Contrato</button>`;
         } else if (clase === 'evaluacion') {
-          accion = `<button type="button" class="btn-secondary" data-evaluacion="${c.id}">Registrar evaluación</button>
+          accion = `<button type="button" data-evaluacion="${c.id}">Registrar evaluación</button>
                     <button type="button" class="btn-secondary" data-contrato="${c.id}">Contrato</button>`;
         } else {
           accion = `<button type="button" class="btn-secondary" data-contrato="${c.id}">Ver contrato</button>`;
@@ -636,23 +751,21 @@ const ContratosAlertas = {
       }
       const aviso = clase === 'preaviso' ? ctAvisoProrrogas(c) : '';
 
-      return `
-        <div class="detalle-list-item">
-          <div style="min-width:0">
-            <div class="lc-item-texto"><strong>${ctEscapeHtml(c.nombre)}</strong></div>
-            <div class="person-meta">
-              <span>${ctEscapeHtml(c.cargo || 'Sin cargo')}</span>
-              <span>${ROTULO[clase]} ${ctFormatFecha(fecha)}</span>
-              ${clase === 'preaviso' || clase === 'evaluacion' ? `<span>Vence ${ctFormatFecha(c.fecha_fin)}</span>` : ''}
-              ${clase === 'evaluacion' && c.fecha_limite_preaviso ? `<span>Preaviso ${ctFormatFecha(c.fecha_limite_preaviso)}</span>` : ''}
-            </div>
-            ${aviso ? `<p class="empty-note" style="margin-top:0.25rem">${ctEscapeHtml(aviso)}</p>` : ''}
-          </div>
-          <div class="pa-doc-cell">
-            <span class="tag ${tag}">${ctEscapeHtml(etiqueta)}</span>
-            ${accion}
-          </div>
-        </div>`;
+      return ctFilaAlerta({
+        dias,
+        nombre: c.nombre,
+        sub: [
+          ctEscapeHtml(c.cargo || 'Sin cargo'),
+          `${ROTULO[clase]} <b>${ctFormatFecha(fecha)}</b>`,
+          (clase === 'preaviso' || clase === 'evaluacion')
+            ? `Vence ${ctFormatFecha(c.fecha_fin)}` : '',
+          (clase === 'evaluacion' && c.fecha_limite_preaviso)
+            ? `Preaviso ${ctFormatFecha(c.fecha_limite_preaviso)}` : '',
+        ],
+        detalle: aviso ? ctEscapeHtml(aviso) : '',
+        detalleAviso: Boolean(aviso),
+        acciones: accion,
+      });
     }).join('');
 
     caja.querySelectorAll('[data-preaviso]').forEach((b) => {
@@ -873,11 +986,12 @@ const ContratosAlertas = {
     const prueba = document.getElementById('ct-prueba').value;
     const sugerido = ctSugerirFinPrueba(inicio);
     // El aviso del tope legal pesa mas que la nota de donde sale el numero,
-    // asi que cuando aparece se queda con el renglon y se pinta en rojo.
+    // asi que cuando aparece se queda con el renglon. En ambar si es el
+    // caso corriente de la empresa, en rojo solo si es excepcional.
     const aviso = ctAvisoPrueba(inicio, fin, prueba || sugerido);
-    if (aviso) {
-      nota.textContent = aviso;
-      nota.className = 'form-msg error';
+    if (aviso.texto) {
+      nota.textContent = aviso.texto;
+      nota.className = aviso.grave ? 'form-msg error' : 'form-msg aviso';
       return;
     }
     nota.className = 'empty-note';
