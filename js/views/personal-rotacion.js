@@ -382,6 +382,9 @@ const PersonalRotacion = {
 
   async _load() {
     const empleados = await DB.getEmployeesConPerfil({ onlyActive: false });
+    // Se guarda la lista cruda para la pantalla de completar fechas de
+    // ingreso: es el dato que le falta justamente a este indicador.
+    this._empleadosCrudos = empleados;
 
     this._ingresos = [];
     this._egresos = [];
@@ -797,10 +800,23 @@ const PersonalRotacion = {
     document.getElementById('pr-kpi-plantilla').textContent = this._activosHoy;
 
     const nota = document.getElementById('pr-nota-sin-fecha');
-    nota.textContent = this._sinFechaIngreso
-      ? `${this._sinFechaIngreso} empleado(s) sin fecha de ingreso en su perfil sociodemográfico — no cuentan en "Ingresos" hasta que se complete.`
+    // El aviso viene con por donde arreglarlo: la fecha se llenaba empleado
+    // por empleado desde su ficha, y son decenas.
+    const puedeCompletar = window.FechasIngreso && FechasIngreso.puedeEditar();
+    nota.innerHTML = this._sinFechaIngreso
+      ? `${this._sinFechaIngreso} empleado(s) sin fecha de ingreso en su perfil sociodemográfico `
+        + `— no cuentan en "Ingresos" hasta que se complete.`
+        + (puedeCompletar
+          ? ' <button type="button" class="btn-secondary" id="pr-completar-fechas">Completar fechas de ingreso</button>'
+          : '')
       : '';
     nota.classList.toggle('hidden', !this._sinFechaIngreso);
+    document.getElementById('pr-completar-fechas')?.addEventListener('click', () => {
+      FechasIngreso.abrir(this._empleadosCrudos || [], async () => {
+        await this._load();
+        this._renderRotacion();
+      });
+    });
 
     // Gráfica principal en orden cronológico (el array va del mes actual
     // hacia atrás, así que se invierte para leer de izquierda a derecha).

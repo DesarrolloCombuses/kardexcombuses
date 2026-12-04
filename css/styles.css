@@ -2938,3 +2938,43 @@ label.er-label { display: block; font-size: 0.89rem; }
 }
 .ct-resaltado { animation: ct-resalta 1.6s ease-out; }
 @media (prefers-reduced-motion: reduce) { .ct-resaltado { animation: none; } }
+
+/* ---- Completar fechas de ingreso ------------------------------------
+   La tabla puede traer 93 filas, así que se le da scroll propio con el
+   encabezado fijo: el modal no crece hasta sacar los botones de pantalla. */
+.fi-importar { margin: 0 0 1rem; }
+.fi-importar legend { font-size: 0.85rem; font-weight: 700; color: var(--slate-700); padding: 0 0.3rem; }
+.fi-importar label { display: block; margin-bottom: 0.6rem; font-size: 0.85rem; }
+.fi-importar textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.8rem; }
+
+.fi-tabla-scroll { max-height: 42vh; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--slate-200); border-radius: var(--radius); }
+.fi-tabla { margin: 0; table-layout: fixed; width: 100%; }
+.fi-tabla th:nth-child(1), .fi-tabla td:nth-child(1) { width: 34%; }
+.fi-tabla th:nth-child(2), .fi-tabla td:nth-child(2) { width: 17%; }
+.fi-tabla th:nth-child(3), .fi-tabla td:nth-child(3) { width: 26%; }
+.fi-tabla th:nth-child(4), .fi-tabla td:nth-child(4) { width: 23%; }
+.fi-tabla td:nth-child(1), .fi-tabla td:nth-child(3) { overflow-wrap: anywhere; }
+.fi-tabla thead th {
+  position: sticky; top: 0; z-index: 1;
+  background: var(--slate-50); box-shadow: inset 0 -1px 0 var(--slate-200);
+}
+.fi-tabla td { vertical-align: middle; }
+.fi-tabla .fi-cedula { font-variant-numeric: tabular-nums; }
+.fi-tabla .fi-fecha { width: 100%; min-width: 9.5rem; }
+/* Una fecha fuera de rango no se guarda: se marca y se dice por qué en el
+   contador, en vez de dejar que el servidor la rechace una por una. */
+.fi-tabla .fi-fecha.fi-mala { border-color: var(--danger); background: #fffafa; }
+
+.fi-contador { margin: 0.8rem 0 0.4rem; font-size: 0.85rem; font-weight: 600; color: var(--slate-600); }
+.fi-contador-mal { color: var(--danger-text); }
+
+/* En celular la tabla se vuelve tarjetas (.table-wrap), así que el marco y
+   el alto fijo del escritorio estorban: cada fila ya trae el suyo. */
+@media (max-width: 640px) {
+  .fi-tabla-scroll { max-height: 48vh; border: none; border-radius: 0; }
+  .fi-tabla th:nth-child(1), .fi-tabla td:nth-child(1),
+  .fi-tabla th:nth-child(2), .fi-tabla td:nth-child(2),
+  .fi-tabla th:nth-child(3), .fi-tabla td:nth-child(3),
+  .fi-tabla th:nth-child(4), .fi-tabla td:nth-child(4) { width: auto; }
+  .fi-tabla .fi-fecha { min-width: 0; width: auto; }
+}

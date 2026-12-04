@@ -538,9 +538,27 @@ const ContratosAlertas = {
       const sinFecha = (this._personas || []).filter((e) => e.activo !== false
         && !conContrato.has(e.id)
         && !(e.perfil_sociodemografico || {}).fecha_ingreso).length;
-      nota.textContent = sinFecha
-        ? `${sinFecha} persona(s) activas no tienen fecha de ingreso en su perfil, así que esta alerta no las puede mirar.`
+      // El aviso no sirve de nada si no viene con por donde arreglarlo: el
+      // dato se llena en el perfil de cada empleado, uno por uno, y eran 93.
+      // El boton abre la pantalla que las completa en bloque.
+      nota.innerHTML = sinFecha
+        ? `${sinFecha} persona(s) activas no tienen fecha de ingreso en su perfil, así que `
+          + `esta alerta no las puede mirar.`
+          + (window.FechasIngreso && ctPuedeEditar()
+            ? ' <button type="button" class="btn-secondary" id="ct-completar-fechas">Completar fechas de ingreso</button>'
+            : '')
         : '';
+      document.getElementById('ct-completar-fechas')?.addEventListener('click', () => {
+        FechasIngreso.abrir(this._personas, async () => {
+          // Se vuelven a pedir los empleados: lo que acaba de guardarse no
+          // esta en la copia que tiene la pantalla, y sin esto la alerta
+          // seguiria diciendo que a esa gente le falta la fecha.
+          try {
+            this._personas = await DB.getEmployeesConPerfil({ onlyActive: false });
+          } catch (e) { /* se queda con la copia vieja hasta la proxima carga */ }
+          this._pintar();
+        });
+      });
     }
 
     if (!nuevas.length) {
