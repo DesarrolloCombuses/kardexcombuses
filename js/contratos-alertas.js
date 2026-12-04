@@ -278,19 +278,100 @@ function ctSugerirFechaEvaluacion(isoInicio, isoFin) {
 // de tres meses ese techo llega al cumplir el primer año, y es facil pasarlo
 // por alto justo porque cada prorroga se siente igual a la anterior.
 //
+// LA CUENTA ES DE PRORROGAS, NO DE CONTRATOS
+// El contrato 1 es el inicial; las prorrogas son el 2, el 3 y el 4. O sea
+// que el tope lo toca quien va en el contrato 4 (la tercera prorroga): la
+// renovacion SIGUIENTE es la que ya no puede ser corta.
+//
+// Antes esto estaba corrido en uno: llamaba "tercera prorroga" al contrato
+// 3 -- que es la segunda -- y en el mismo renglon afirmaba que la proxima
+// renovacion ya no podia ser inferior a un año, lo cual era falso: todavia
+// quedaba una prorroga corta por derecho. Avisar antes de tiempo no es
+// prudencia cuando lo que se dice no es cierto, porque lleva a firmar un
+// año donde cabian tres meses.
+//
 // Devuelve el aviso cuando aplica, o cadena vacia.
 function ctAvisoProrrogas(contrato) {
   if (!contrato || !contrato.fecha_fin) return '';
   const dias = Number(contrato.duracion_dias) || 0;
   if (!dias || dias >= 365) return '';
-  const numero = Number(contrato.numero_contrato) || 1;
-  if (numero >= 4) {
-    return 'Ya van ' + numero + ' contratos seguidos de menos de un año: la renovación siguiente no puede ser inferior a un año.';
+  const prorrogas = (Number(contrato.numero_contrato) || 1) - 1;
+  if (prorrogas > 3) {
+    return `Van ${prorrogas} prórrogas de menos de un año y la ley permite tres: de la cuarta en adelante la renovación no podía bajar de un año (art. 46 CST).`;
   }
-  if (numero === 3) {
-    return 'Esta es la tercera prórroga. La próxima renovación ya no puede ser inferior a un año.';
+  if (prorrogas === 3) {
+    return 'Es la tercera prórroga, la última que puede ser de menos de un año: la renovación siguiente ya no puede bajar de un año (art. 46 CST).';
+  }
+  if (prorrogas === 2) {
+    return 'Es la segunda prórroga. Queda una más de menos de un año; después de esa, la renovación ya no puede bajar de un año (art. 46 CST).';
   }
   return '';
+}
+
+// El plazo del contrato en una linea. En dos pantallas, asi que en un sitio.
+function ctPlazoContrato(c) {
+  return c.fecha_fin
+    ? `${ctFormatFecha(c.fecha_inicio)} — ${ctFormatFecha(c.fecha_fin)}`
+    : `desde ${ctFormatFecha(c.fecha_inicio)}, sin fecha de terminación`;
+}
+
+// El estado de un contrato en palabras: prueba, preaviso y evaluacion. Vive
+// aqui y no dentro de la pantalla porque es la LECTURA del contrato, y la
+// leen dos sitios -- la tabla de registrados y la ficha del empleado.
+// Escrito dos veces, un dia uno de los dos se queda viejo.
+//
+// Los dias los cuenta la base (dias_para_prueba, ver
+// kardex_contratos_alertas) y ese es el dato bueno: si el reloj del equipo
+// esta corrido, un plazo "a tiempo" podria estar pasado de verdad. La ficha
+// del empleado lee la tabla directo y no los trae, asi que ahi se compara
+// contra la fecha del navegador. Para decir "vencida" o "hasta" un dia de
+// corrimiento no cambia nada; el plazo que si importa es el del preaviso, y
+// la ficha no lo cuenta -- solo muestra la fecha limite.
+function ctEstadosContrato(c) {
+  const hoy = ctAIso(new Date());
+  const yaPaso = (iso, dias) => (dias === null || dias === undefined ? iso < hoy : dias < 0);
+  const estados = [];
+
+  if (c.fin_periodo_prueba) {
+    estados.push(yaPaso(c.fin_periodo_prueba, c.dias_para_prueba)
+      ? `prueba vencida el ${ctFormatFecha(c.fin_periodo_prueba)}`
+      : `prueba hasta el ${ctFormatFecha(c.fin_periodo_prueba)}`);
+  } else {
+    estados.push('sin periodo de prueba registrado');
+  }
+  // El preaviso tiene tres estados sin entregar, no uno. Antes todos
+  // decian "pendiente, antes del X", y en la ficha del empleado -- que
+  // muestra TODOS los contratos, no solo el ultimo -- eso ponia un
+  // "preaviso pendiente" en cada contrato viejo, con una fecha limite de
+  // hace meses y que ya no hay como cumplir.
+  if (c.fecha_fin) {
+    if (c.preaviso_entregado_en) {
+      estados.push(`preaviso entregado el ${ctFormatFecha(c.preaviso_entregado_en)}${
+        c.decision ? ` (${c.decision === 'RENOVAR' ? 'renovar' : 'no renovar'})` : ''}`);
+    } else if (c.fecha_fin < hoy) {
+      // El contrato ya se acabo: lo que falta no es avisar, es el registro
+      // de si se aviso. Decirle "pendiente" a eso manda a buscar una
+      // tarea que no existe.
+      estados.push('sin preaviso registrado');
+    } else if (c.fecha_limite_preaviso && c.fecha_limite_preaviso < hoy) {
+      // Todavia corre, pero el plazo de los 30 dias ya paso: si nadie
+      // aviso, el contrato se prorroga solo. Eso no es un pendiente, es
+      // una renovacion que nadie decidio.
+      estados.push(`preaviso sin entregar, el plazo venció el ${ctFormatFecha(c.fecha_limite_preaviso)}`);
+    } else {
+      estados.push(`preaviso pendiente, antes del ${ctFormatFecha(c.fecha_limite_preaviso)}`);
+    }
+  }
+  if (c.evaluacion_realizada_en) {
+    estados.push(`evaluado el ${ctFormatFecha(c.evaluacion_realizada_en)}${
+      c.evaluacion_recomendacion
+        ? ` (${c.evaluacion_recomendacion === 'CONTINUAR' ? 'continuar' : 'no continuar'})` : ''}`);
+  } else if (c.fecha_evaluacion_interna) {
+    estados.push(`evaluar antes del ${ctFormatFecha(c.fecha_evaluacion_interna)}`);
+  } else if (c.tipo === 'FIJO' && c.fecha_fin) {
+    estados.push('sin fecha interna de evaluación');
+  }
+  return estados;
 }
 
 function ctPuedeEditar() {
@@ -298,6 +379,21 @@ function ctPuedeEditar() {
   if (window.APP_GRUPO === 'GESTION HUMANA') return true;
   const p = (window.APP_PERMISOS_MODULOS || {})['personal-alertas'];
   return !!(p && (p.agregar || p.editar));
+}
+
+// Espejo de kardex_contratos_puede_ver() (ver
+// sql/contratos_laborales_2026-10-22.sql): el permiso de leer contratos es
+// el de la pantalla de alertas, aunque se lean desde la ficha del empleado.
+//
+// Hace falta del lado del navegador para una sola cosa: a quien no pueda
+// verlos, la base le devuelve cero filas, y "sin contratos registrados" es
+// falso -- lo que pasa es que no los puede ver. Con el espejo la ficha
+// esconde el bloque en vez de mentir.
+function ctPuedeVer() {
+  if (window.APP_ROLE === 'admin') return true;
+  if (window.APP_GRUPO === 'GESTION HUMANA') return true;
+  const p = (window.APP_PERMISOS_MODULOS || {})['personal-alertas'];
+  return !!(p && p.ver);
 }
 
 function ctMensajeError(err) {
@@ -664,38 +760,12 @@ const ContratosAlertas = {
     }
 
     caja.innerHTML = filas.map((c) => {
-      const partes = [];
-      partes.push(CT_TIPOS[c.tipo] || c.tipo || 'Sin tipo');
-      partes.push(c.fecha_fin
-        ? `${ctFormatFecha(c.fecha_inicio)} — ${ctFormatFecha(c.fecha_fin)}`
-        : `desde ${ctFormatFecha(c.fecha_inicio)}, sin fecha de terminación`);
+      const partes = [CT_TIPOS[c.tipo] || c.tipo || 'Sin tipo', ctPlazoContrato(c)];
 
       // El estado se escribe en palabras y no con colores: esta tabla se lee
       // para saber que falta, no para alarmar -- de alarmar se encargan los
       // tres paneles de arriba.
-      const estados = [];
-      if (c.fin_periodo_prueba) {
-        estados.push(c.dias_para_prueba < 0
-          ? `prueba vencida el ${ctFormatFecha(c.fin_periodo_prueba)}`
-          : `prueba hasta el ${ctFormatFecha(c.fin_periodo_prueba)}`);
-      } else {
-        estados.push('sin periodo de prueba registrado');
-      }
-      if (c.fecha_fin) {
-        estados.push(c.preaviso_entregado_en
-          ? `preaviso entregado el ${ctFormatFecha(c.preaviso_entregado_en)}${
-            c.decision ? ` (${c.decision === 'RENOVAR' ? 'renovar' : 'no renovar'})` : ''}`
-          : `preaviso pendiente, antes del ${ctFormatFecha(c.fecha_limite_preaviso)}`);
-      }
-      if (c.evaluacion_realizada_en) {
-        estados.push(`evaluado el ${ctFormatFecha(c.evaluacion_realizada_en)}${
-          c.evaluacion_recomendacion
-            ? ` (${c.evaluacion_recomendacion === 'CONTINUAR' ? 'continuar' : 'no continuar'})` : ''}`);
-      } else if (c.fecha_evaluacion_interna) {
-        estados.push(`evaluar antes del ${ctFormatFecha(c.fecha_evaluacion_interna)}`);
-      } else if (c.tipo === 'FIJO' && c.fecha_fin) {
-        estados.push('sin fecha interna de evaluación');
-      }
+      const estados = ctEstadosContrato(c);
 
       const accion = ctPuedeEditar()
         ? `<button type="button" class="btn-secondary" data-contrato="${c.id}">Abrir</button>`
@@ -704,7 +774,12 @@ const ContratosAlertas = {
       const n = Number(c.numero_contrato) || 1;
       return ctFilaAlerta({
         tono: 'neutro',
-        chip: `<div class="alerta-dias"><b>${n}</b><span>${n === 1 ? 'er contrato' : 'ª vez'}</span></div>`,
+        // "2º contrato" y no "2ª vez": el mismo numero sale en la ficha del
+        // empleado, y ahi hay tres contratos en pantalla a la vez. Que la
+        // etiqueta diga lo mismo en los dos sitios es lo que evita que
+        // alguien lea "2" en una pantalla y "2" en la otra creyendo que
+        // hablan del mismo sitio en la cuenta.
+        chip: `<div class="alerta-dias"><b>${n}</b><span>${n === 1 ? 'er contrato' : 'º contrato'}</span></div>`,
         nombre: c.nombre,
         extra: c.activo === false ? ' <span class="item-retirado">retirado</span>' : '',
         sub: [
@@ -802,7 +877,14 @@ const ContratosAlertas = {
 
   // ---- Registrar o corregir un contrato ---------------------------------
 
-  async _abrirModal(contrato) {
+  // `alGuardar` lo pasa quien abra el formulario desde OTRA pantalla (la
+  // ficha del empleado): al guardar hay que refrescar esa, no repintar los
+  // paneles de alertas, que no son lo que la persona esta mirando. Va de
+  // parametro y no guardado en el objeto a proposito -- asi viaja en la
+  // cadena de llamadas (un contrato abre una prorroga, que abre otro
+  // formulario) y no se queda pegado para el siguiente que abra el
+  // formulario desde la pantalla de alertas.
+  async _abrirModal(contrato, alGuardar = null) {
     const esNuevo = !contrato;
     if (esNuevo && !this._empleados) {
       this._empleados = await DB.getEmployees({ onlyActive: true });
@@ -941,9 +1023,39 @@ const ContratosAlertas = {
       document.getElementById('modal-backdrop').classList.add('hidden');
     });
     document.getElementById('ct-form')
-      .addEventListener('submit', (e) => this._guardar(e, contrato));
+      .addEventListener('submit', (e) => this._guardar(e, contrato, alGuardar));
     const btnProrroga = document.getElementById('ct-prorrogar');
-    if (btnProrroga) btnProrroga.addEventListener('click', () => this._prorrogar(contrato));
+    if (btnProrroga) btnProrroga.addEventListener('click', () => this._prorrogar(contrato, alGuardar));
+  },
+
+  // ---- Entrada desde la ficha del empleado ------------------------------
+  //
+  // El historial de contratos de una persona se ve en su ficha, y desde ahi
+  // se registra o se corrige uno. El formulario es este mismo: no hay dos.
+  //
+  // Para un contrato nuevo el empleado viene fijado -- quien abre desde una
+  // ficha ya eligio de quien es el contrato, y volver a buscarlo en el
+  // combobox es la via de equivocarse de persona. Mismo gesto que
+  // _prorrogar y _registrarDeNuevo.
+  async abrirDesdeFicha(contrato, { empleado = null, alGuardar = null } = {}) {
+    await this._abrirModal(contrato, alGuardar);
+    if (contrato || !empleado) return;
+    const buscar = document.getElementById('ct-empleado-buscar');
+    const oculto = document.getElementById('ct-empleado-id');
+    if (!buscar || !oculto) return;
+    oculto.value = empleado.id;
+    buscar.value = `${empleado.nombre} — CC ${empleado.cedula || ''}`.trim();
+    buscar.readOnly = true;
+  },
+
+  // El preaviso y la evaluacion tambien se registran desde la ficha, con el
+  // mismo formulario y el mismo aviso de vuelta.
+  async registrarPreavisoDesdeFicha(contrato, alGuardar = null) {
+    return this._registrarPreaviso(contrato, alGuardar);
+  },
+
+  async registrarEvaluacionDesdeFicha(contrato, alGuardar = null) {
+    return this._registrarEvaluacion(contrato, alGuardar);
   },
 
   // La prorroga es un contrato NUEVO, no una fecha cambiada: asi queda
@@ -951,7 +1063,7 @@ const ContratosAlertas = {
   // vencimiento y, por defecto, dura lo mismo que el que termina.
   //
   // Sin periodo de prueba: solo cabe en el primer contrato con la persona.
-  async _prorrogar(contrato) {
+  async _prorrogar(contrato, alGuardar = null) {
     const fin = ctParseFecha(contrato.fecha_fin);
     if (!fin) return;
     const inicio = new Date(fin.getFullYear(), fin.getMonth(), fin.getDate() + 1);
@@ -965,7 +1077,7 @@ const ContratosAlertas = {
     // setTimeout(0) de antes corria con el formulario todavia sin pintar, no
     // encontraba los campos y se devolvia sin llenar nada. O sea que la
     // primera prorroga de cada sesion abria el formulario en blanco.
-    await this._abrirModal(null);
+    await this._abrirModal(null, alGuardar);
     {
       const buscar = document.getElementById('ct-empleado-buscar');
       const oculto = document.getElementById('ct-empleado-id');
@@ -1080,7 +1192,16 @@ const ContratosAlertas = {
     buscar.addEventListener('input', () => { oculto.value = ''; pintar(); });
   },
 
-  async _guardar(evento, contrato) {
+  // Refresca lo que la persona esta mirando: la ficha del empleado si el
+  // formulario se abrio desde ahi, o los paneles de alertas si no. Uno solo
+  // de los dos -- la pantalla de alertas vuelve a cargar sola cada vez que
+  // se entra (ver montar), asi que repintarla ahora seria un viaje de red
+  // para algo que esta tapado por el modal.
+  async _refrescar(alGuardar) {
+    return alGuardar ? alGuardar() : this._cargar();
+  },
+
+  async _guardar(evento, contrato, alGuardar = null) {
     evento.preventDefault();
     const msg = document.getElementById('ct-form-msg');
     msg.textContent = '';
@@ -1128,7 +1249,7 @@ const ContratosAlertas = {
         observaciones: document.getElementById('ct-observaciones').value.trim() || null,
       });
       document.getElementById('modal-backdrop').classList.add('hidden');
-      await this._cargar();
+      await this._refrescar(alGuardar);
     } catch (err) {
       fallar(ctMensajeError(err));
     } finally {
@@ -1139,7 +1260,7 @@ const ContratosAlertas = {
 
   // ---- Registrar la entrega del preaviso --------------------------------
 
-  async _registrarPreaviso(contrato) {
+  async _registrarPreaviso(contrato, alGuardar = null) {
     if (!contrato) return;
     document.getElementById('modal-box').classList.add('modal-wide');
     document.getElementById('modal-backdrop').classList.remove('hidden');
@@ -1189,7 +1310,7 @@ const ContratosAlertas = {
           decision: document.getElementById('ct-preaviso-decision').value || null,
         });
         document.getElementById('modal-backdrop').classList.add('hidden');
-        await this._cargar();
+        await this._refrescar(alGuardar);
       } catch (err) {
         msg.textContent = ctMensajeError(err);
         msg.className = 'form-msg error';
@@ -1202,7 +1323,7 @@ const ContratosAlertas = {
 
   // ---- Registrar la evaluacion del contrato (indicador 4) ---------------
 
-  async _registrarEvaluacion(contrato) {
+  async _registrarEvaluacion(contrato, alGuardar = null) {
     if (!contrato) return;
     const hoy = ctAIso(new Date());
     const tarde = contrato.fecha_evaluacion_interna
@@ -1285,7 +1406,7 @@ const ContratosAlertas = {
           observacion: document.getElementById('ct-eval-observacion').value.trim() || null,
         });
         document.getElementById('modal-backdrop').classList.add('hidden');
-        await this._cargar();
+        await this._refrescar(alGuardar);
       } catch (err) {
         msg.textContent = ctMensajeError(err);
         msg.className = 'form-msg error';
@@ -1298,3 +1419,21 @@ const ContratosAlertas = {
 };
 
 window.ContratosAlertas = ContratosAlertas;
+
+// Lo que la ficha del empleado necesita para pintar el historial de
+// contratos con la misma lectura que la pantalla de alertas. Se exponen
+// explicitamente (y no se confia en que el alcance global los alcance)
+// para que se vea desde aqui que hay otro archivo usandolos.
+window.ctPuedeVer = ctPuedeVer;
+window.ctPuedeEditarContratos = ctPuedeEditar;
+window.ctEstadosContrato = ctEstadosContrato;
+window.ctPlazoContrato = ctPlazoContrato;
+window.ctAvisoProrrogas = ctAvisoProrrogas;
+window.ctFilaAlerta = ctFilaAlerta;
+window.ctFormatFecha = ctFormatFecha;
+window.ctEscapeHtml = ctEscapeHtml;
+window.ctParseFecha = ctParseFecha;
+window.ctAIso = ctAIso;
+window.ctDiasEntre = ctDiasEntre;
+window.CT_TIPOS_CONTRATO = CT_TIPOS;
+window.CT_DIAS_PREAVISO_LEY = CT_DIAS_PREAVISO_LEY;

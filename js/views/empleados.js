@@ -829,6 +829,12 @@ Router.register('empleados', {
       <p class="view-intro" style="margin:0 0 1.2rem">Perfil aprobado el ${new Date(empleado.perfil_aprobado_at).toLocaleString('es-CO')}${empleado.perfil_aprobado_por ? ' por ' + empleado.perfil_aprobado_por : ''}.</p>
       ` : ''}
 
+      <div class="modal-section" id="empleado-contratos-section" hidden>
+        <h3 class="modal-section-title">Contratos</h3>
+        <p class="view-intro" style="margin:0 0 0.6rem">Del más nuevo al más viejo, con sus prórrogas. La pantalla de Alertas solo muestra el último.</p>
+        <div id="empleado-contratos-lista" class="detalle-list"><p class="empty-note">Cargando…</p></div>
+      </div>
+
       ${vehiculoHtml}
       ${sonarHtml}
 
@@ -921,6 +927,7 @@ Router.register('empleados', {
     this._cargarAuditoria(empleado.id);
     this._cargarDotacion(empleado.id);
     this._cargarHistorialVinculacion(empleado);
+    this._cargarContratos(empleado);
 
     if (empleado.foto_url) {
       this._resolverFoto(empleado.foto_url).then((url) => {
@@ -1045,6 +1052,191 @@ Router.register('empleados', {
       section.hidden = false;
       el.innerHTML = '<p class="empty-note">No se pudo cargar el historial de vinculación.</p>';
     }
+  },
+
+  // ---- Contratos de esta persona ---------------------------------------
+  //
+  // POR QUÉ ACÁ Y NO SOLO EN LA PANTALLA DE ALERTAS
+  // Esa pantalla trae UN contrato por persona, el más reciente -- es el
+  // "distinct on (employee_id)" de kardex_contratos_alertas. Las prórrogas
+  // anteriores se quedan en la tabla sin que nada las muestre. Esta es la
+  // única vista que las lista, y la que contesta las dos preguntas que se
+  // hacen con la ficha abierta: cuántas veces se le ha renovado y hasta
+  // cuándo va el contrato de ahora.
+  //
+  // Las filas se visten y se leen igual que las de alertas (ctFilaAlerta,
+  // ctEstadosContrato): es el mismo contrato visto desde otro lado, no otra
+  // lectura. Por eso tampoco hay un segundo formulario -- se abre el de
+  // alertas con ContratosAlertas.abrirDesdeFicha.
+  async _cargarContratos(empleado) {
+    const section = document.getElementById('empleado-contratos-section');
+    const el = document.getElementById('empleado-contratos-lista');
+    if (!section || !el) return;
+    // El servidor solo deja leer kardex_contratos a quien pueda ver la
+    // pantalla de alertas (kardex_contratos_puede_ver). A quien no, le
+    // devuelve cero filas, y escribir "sin contratos registrados" sería
+    // mentirle: se esconde el bloque entero.
+    if (!window.ctPuedeVer || !window.ctPuedeVer()) return;
+    section.hidden = false;
+    try {
+      const filas = this._contratosConContexto(
+        await DB.getContratosDeEmpleado(empleado.id), empleado);
+      el.innerHTML = this._contratosHtml(filas, empleado);
+      this._engancharContratos(filas, empleado);
+    } catch (err) {
+      el.innerHTML = `<p class="empty-note">No se pudieron cargar los contratos: ${escapeHtml(err.message || String(err))}</p>`;
+    }
+  },
+
+  // La tabla no trae lo que la pantalla de alertas recibe ya calculado de
+  // la base: nombre, en qué número va el contrato, cuánto duró y la fecha
+  // límite del preaviso. Se completa acá para que el formulario y los
+  // modales de preaviso y evaluación sean LOS MISMOS, sin una variante
+  // aparte para la ficha.
+  //
+  // Los días que faltan (dias_para_prueba y compañeros) se dejan en nulo a
+  // propósito: esos los cuenta la base contra su propia fecha, y llenarlos
+  // con el reloj del navegador sería hacer pasar por dato del servidor algo
+  // que no lo es. ctEstadosContrato sabe arreglárselas sin ellos.
+  _contratosConContexto(filas, empleado) {
+    // Numerados del más viejo al más nuevo, igual que en la base
+    // (row_number() over (order by fecha_inicio, created_at)): el 1 es el
+    // contrato inicial y de ahí para arriba son prórrogas.
+    const viejoPrimero = filas.slice().sort((a, b) => (
+      String(a.fecha_inicio).localeCompare(String(b.fecha_inicio))
+      || String(a.created_at || '').localeCompare(String(b.created_at || ''))));
+    const numero = new Map(viejoPrimero.map((c, i) => [c.id, i + 1]));
+
+    return filas.map((c) => {
+      const inicio = window.ctParseFecha(c.fecha_inicio);
+      const fin = window.ctParseFecha(c.fecha_fin);
+      // El límite del preaviso es el vencimiento menos los 30 días de ley:
+      // aritmética de fechas, sin "hoy" de por medio, así que calcularlo
+      // acá da lo mismo que lo que devuelve la base.
+      const limite = fin
+        ? new Date(fin.getFullYear(), fin.getMonth(), fin.getDate() - window.CT_DIAS_PREAVISO_LEY)
+        : null;
+      return {
+        ...c,
+        nombre: empleado.nombre,
+        cedula: empleado.cedula,
+        cargo: empleado.cargo,
+        area: empleado.area,
+        activo: empleado.activo,
+        numero_contrato: numero.get(c.id),
+        duracion_dias: inicio && fin ? window.ctDiasEntre(inicio, fin) : null,
+        fecha_limite_preaviso: limite ? window.ctAIso(limite) : null,
+        dias_para_prueba: null,
+        dias_para_preaviso: null,
+        dias_para_evaluacion: null,
+      };
+    });
+  },
+
+  _contratosHtml(filas, empleado) {
+    const puedeEditar = !!(window.ctPuedeEditarContratos && window.ctPuedeEditarContratos());
+    const botonNuevo = (texto) => (puedeEditar
+      ? `<div style="margin-top:0.7rem"><button type="button" class="btn-secondary" id="empleado-contrato-nuevo">${texto}</button></div>`
+      : '');
+
+    if (!filas.length) {
+      // Es el caso común, no una rareza: a la mayoría de quienes entraron
+      // hace poco nadie les ha registrado el contrato todavía. Se dice qué
+      // se pierde por eso, que es lo que hace que valga la pena llenarlo.
+      return '<p class="empty-note">Sin contratos registrados. Mientras no haya uno, esta persona no aparece en las alertas de periodo de prueba ni de preaviso.</p>'
+        + botonNuevo('Registrar contrato');
+    }
+
+    const hoy = window.ctAIso(new Date());
+    return filas.map((c, i) => {
+      // Las filas llegan del más nuevo al más viejo (lo ordena la consulta),
+      // así que el de arriba es el último que se firmó.
+      const esUltimo = i === 0;
+      const abierto = !c.fecha_fin || c.fecha_fin >= hoy;
+      const vigente = esUltimo && abierto;
+      // El último contrato ya vencido y sin prórroga detrás es el agujero
+      // que importa: la persona sigue trabajando y el sistema no sabe bajo
+      // qué contrato. En quien ya se retiró eso no es un agujero, es el
+      // final normal, así que no se marca.
+      const huerfano = esUltimo && !abierto && empleado.activo !== false;
+
+      // El número es el del CONTRATO, el mismo que muestra la pantalla de
+      // alertas para esa misma fila. Cuántas prórrogas van se dice abajo,
+      // en palabras: si el chip contara prórrogas, el contrato 3 saldría
+      // como "2" acá y como "3" allá, siendo el mismo.
+      const n = Number(c.numero_contrato) || (filas.length - i);
+      const chip = `<div class="alerta-dias"><b>${n}</b><span>${n === 1 ? 'er contrato' : 'º contrato'}</span></div>`;
+
+      const etiqueta = vigente
+        ? '<span class="tag activo">Vigente</span>'
+        : (huerfano
+          ? '<span class="tag descartado">Vencido sin prórroga</span>'
+          : '<span class="tag inactivo-tag">Terminado</span>');
+
+      const avisos = [];
+      if (huerfano) {
+        avisos.push(`Terminó el ${window.ctFormatFecha(c.fecha_fin)} y no hay ninguna prórroga registrada después.`
+          + ' Si la persona sigue trabajando, el contrato se prorrogó solo: hay que registrar la prórroga.');
+      }
+      // El tope de tres prórrogas del art. 46 CST, el mismo aviso que sale
+      // al prorrogar desde la pantalla de alertas. Solo en el contrato
+      // vigente: en los viejos ya no hay nada que decidir.
+      const art46 = (vigente && window.ctAvisoProrrogas) ? window.ctAvisoProrrogas(c) : '';
+      if (art46) avisos.push(art46);
+
+      const acciones = [];
+      if (puedeEditar) {
+        acciones.push(`<button type="button" class="btn-secondary" data-ct-abrir="${c.id}">Abrir</button>`);
+        if (vigente && c.fecha_fin && !c.preaviso_entregado_en) {
+          acciones.push(`<button type="button" class="btn-secondary" data-ct-preaviso="${c.id}">Preaviso</button>`);
+        }
+        if (vigente && c.fecha_evaluacion_interna && !c.evaluacion_realizada_en) {
+          acciones.push(`<button type="button" class="btn-secondary" data-ct-eval="${c.id}">Evaluar</button>`);
+        }
+      }
+
+      const estados = window.ctEscapeHtml(window.ctEstadosContrato(c).join(' · '));
+      return window.ctFilaAlerta({
+        tono: huerfano ? 'vencido' : (vigente ? 'proximo' : 'neutro'),
+        chip,
+        nombre: window.CT_TIPOS_CONTRATO[c.tipo] || c.tipo || 'Sin tipo',
+        extra: ` ${etiqueta}`,
+        sub: [
+          window.ctEscapeHtml(window.ctPlazoContrato(c)),
+          c.duracion_dias ? `${c.duracion_dias} días` : '',
+          n > 1 ? `prórroga ${n - 1}` : 'contrato inicial',
+        ],
+        detalle: estados
+          + (avisos.length ? `<br>${window.ctEscapeHtml(avisos.join(' '))}` : ''),
+        detalleAviso: avisos.length > 0,
+        acciones: acciones.join(''),
+      });
+    }).join('') + botonNuevo('Registrar otro contrato');
+  },
+
+  _engancharContratos(filas, empleado) {
+    const el = document.getElementById('empleado-contratos-lista');
+    if (!el) return;
+    // Al guardar, el formulario ya reemplazó el cuerpo del modal: la ficha
+    // no está para repintarle solo esta lista. Se vuelve a abrir completa,
+    // que además deja al día lo que el contrato nuevo pueda tocar arriba.
+    const alGuardar = () => this._verDetalle(empleado);
+    const buscar = (id) => filas.find((c) => c.id === id);
+
+    el.querySelectorAll('[data-ct-abrir]').forEach((b) => {
+      b.addEventListener('click', () => ContratosAlertas.abrirDesdeFicha(
+        buscar(b.dataset.ctAbrir), { empleado, alGuardar }));
+    });
+    el.querySelectorAll('[data-ct-preaviso]').forEach((b) => {
+      b.addEventListener('click', () => ContratosAlertas.registrarPreavisoDesdeFicha(
+        buscar(b.dataset.ctPreaviso), alGuardar));
+    });
+    el.querySelectorAll('[data-ct-eval]').forEach((b) => {
+      b.addEventListener('click', () => ContratosAlertas.registrarEvaluacionDesdeFicha(
+        buscar(b.dataset.ctEval), alGuardar));
+    });
+    el.querySelector('#empleado-contrato-nuevo')?.addEventListener('click',
+      () => ContratosAlertas.abrirDesdeFicha(null, { empleado, alGuardar }));
   },
 
   // Cambiar activo/inactivo directo desde el detalle -- antes solo se podía
