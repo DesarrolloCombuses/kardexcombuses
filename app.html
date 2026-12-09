@@ -2772,7 +2772,26 @@
                 <button type="button" id="pd-normas-libre" class="btn-secondary hidden" style="margin-top:0.5rem">Devolver el texto que tenía</button>
               </fieldset>
 
-              <label>Pruebas con que cuenta la empresa <span class="pd-pista">(las que adjuntes como archivo se listan solas)</span><textarea id="pd-pruebas-texto" rows="2" placeholder="Se le ponen de presente en la citación. Los archivos se adjuntan después, en la ficha del proceso."></textarea></label>
+              <label>Pruebas con que cuenta la empresa <span class="pd-pista">(las que no son archivo: testimonios, el reporte del GPS, la planilla…)</span><textarea id="pd-pruebas-texto" rows="2" placeholder="Se le ponen de presente en la citación."></textarea></label>
+
+              <!-- Las pruebas en archivo se adjuntan ACÁ, antes de guardar.
+                   Al guardar se abre la citación de una, y la citación es el
+                   documento que las lleva: adjuntarlas después obligaba a
+                   volver a generarla. Subirlas todavía no se puede (la ruta en
+                   el bucket y la fila llevan el id del proceso, que no existe):
+                   esperan en esta lista y suben apenas el proceso existe. -->
+              <div class="pd-pruebas-nuevas">
+                <span class="pd-pruebas-titulo">Pruebas en archivo (foto, video o PDF)</span>
+                <p class="muted" id="pd-pruebas-pista" style="margin:0 0 0.55rem">Entran a la citación que se genera al guardar: cada una con su letra, y las fotos en el anexo.</p>
+                <div id="pd-pruebas-nuevas-lista" class="pd-pruebas-lista"></div>
+                <div class="foto-picker-row" style="margin:0.55rem 0 0">
+                  <label class="file-picker" for="pd-prueba-nueva">
+                    <svg viewBox="0 0 20 20" fill="none"><path d="M5 2.5h7l3 3V17a.5.5 0 01-.5.5h-9a.5.5 0 01-.5-.5V3a.5.5 0 01.5-.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.5v5M7.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                    <span>Adjuntar prueba (foto, video o PDF)</span>
+                  </label>
+                  <input type="file" id="pd-prueba-nueva" accept=".pdf,image/*,video/*" multiple class="hidden" />
+                </div>
+              </div>
 
               <div>
                 <button type="submit" id="pd-submit">Guardar y generar la citación</button>

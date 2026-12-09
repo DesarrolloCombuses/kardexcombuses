@@ -176,6 +176,16 @@ function pdEsVideo(nombreOPath) {
 // que el resto del expediente se refiere a una prueba ("controvierta la
 // prueba c)"), así que tiene que existir para cuantas haya: quedarse en 26
 // dejaría la 27 sin forma de nombrarse.
+// El peso del archivo, al lado del nombre. Un video de 300 MB falla al
+// subir, y el mensaje de Storage no dice cuanto pesaba: hay que poder verlo
+// ANTES de darle guardar.
+function pdPeso(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}
+
 function pdLetra(i) {
   let n = Number(i);
   if (!Number.isFinite(n) || n < 0) return '?';
@@ -339,6 +349,12 @@ Router.register('procesos-disciplinarios', {
   // texto que escribió la máquina del que escribió una persona, y por
   // tanto saber cuál se puede limpiar y cuál no.
   _normasCompuesto: '',
+  // Las pruebas en archivo que esperan a que el proceso exista. No se
+  // pueden subir antes: la ruta en el bucket y la fila llevan el id del
+  // proceso. Suben en _submit(), apenas hay id y ANTES de abrir la
+  // citacion, que es el documento que las imprime.
+  _pruebasNuevas: [],
+  _pruebaSeq: 0,
 
   async onEnter() {
     if (!this._bound) {
@@ -354,6 +370,12 @@ Router.register('procesos-disciplinarios', {
       });
       document.getElementById('pd-filtros-limpiar').addEventListener('click', () => this._limpiarFiltros());
       document.getElementById('pd-importar').addEventListener('click', () => this._importar());
+      document.getElementById('pd-prueba-nueva').addEventListener('change', (e) => {
+        this._agregarPruebasNuevas(e.target.files);
+        // Sin esto, volver a elegir EL MISMO archivo no dispara 'change' y
+        // parece que el boton dejo de funcionar.
+        e.target.value = '';
+      });
       this._llenarCatalogos();
       // La ficha arranca vacia pero diciendolo: sin esto el hueco de
       // las faltas y el del resumen de numerales se ven como si
@@ -1763,6 +1785,138 @@ Router.register('procesos-disciplinarios', {
     }
   },
 
+  // ---- Las pruebas que se adjuntan en el formulario ----------------------
+
+  _agregarPruebasNuevas(files) {
+    Array.from(files || []).forEach((file) => {
+      this._pruebaSeq += 1;
+      const item = { clave: `n${this._pruebaSeq}`, file, descripcion: '', url: null };
+      // La miniatura sale del archivo que ya esta en el navegador: todavia
+      // no hay nada subido que firmar.
+      if (pdEsImagen(file.name)) item.url = URL.createObjectURL(file);
+      this._pruebasNuevas.push(item);
+    });
+    this._pintarPruebasNuevas();
+  },
+
+  _quitarPruebaNueva(clave) {
+    const i = this._pruebasNuevas.findIndex((x) => x.clave === clave);
+    if (i === -1) return;
+    if (this._pruebasNuevas[i].url) URL.revokeObjectURL(this._pruebasNuevas[i].url);
+    this._pruebasNuevas.splice(i, 1);
+    this._pintarPruebasNuevas();
+  },
+
+  _moverPruebaNueva(clave, paso) {
+    const i = this._pruebasNuevas.findIndex((x) => x.clave === clave);
+    const j = i + Number(paso);
+    if (i === -1 || j < 0 || j >= this._pruebasNuevas.length) return;
+    const [x] = this._pruebasNuevas.splice(i, 1);
+    this._pruebasNuevas.splice(j, 0, x);
+    this._pintarPruebasNuevas();
+  },
+
+  _limpiarPruebasNuevas() {
+    this._pruebasNuevas.forEach((x) => { if (x.url) URL.revokeObjectURL(x.url); });
+    this._pruebasNuevas = [];
+    const campo = document.getElementById('pd-prueba-nueva');
+    if (campo) campo.value = '';
+    this._pintarPruebasNuevas();
+  },
+
+  // Se numeran, NO se les pone letra. La letra depende de si el proceso
+  // queda enlazado a un informe: la a) es del informe y sus evidencias van
+  // delante. Poner "a)" aca seria escribir una letra que el documento no le
+  // va a dar a esa foto.
+  _pintarPruebasNuevas() {
+    const caja = document.getElementById('pd-pruebas-nuevas-lista');
+    if (!caja) return;
+    const total = this._pruebasNuevas.length;
+    caja.innerHTML = this._pruebasNuevas.map((x, i) => {
+      const peso = pdPeso(x.file.size);
+      const tipo = pdEsVideo(x.file.name) ? 'video' : (pdEsImagen(x.file.name) ? 'foto' : 'PDF');
+      return `
+      <div class="pd-prueba" data-nueva="${pdEsc(x.clave)}">
+        <span class="pd-prueba-letra">${i + 1}.</span>
+        <span class="pd-prueba-vista">${x.url
+          ? `<img src="${pdEsc(x.url)}" alt="Prueba" class="pd-prueba-mini">`
+          : `<span class="pd-prueba-tipo">${tipo}</span>`}</span>
+        <span class="pd-prueba-datos">
+          <input type="text" class="pd-prueba-desc" data-desc-nueva="${pdEsc(x.clave)}"
+                 value="${pdEsc(x.descripcion)}"
+                 placeholder="Qué es esta prueba — es lo que se imprime en la citación" />
+          <span class="pd-prueba-archivo">${pdEsc(x.file.name)}${peso ? ` · ${peso}` : ''}</span>
+        </span>
+        <span class="pd-prueba-botones">
+          ${i > 0 ? `<button type="button" class="btn-secondary" data-subir-nueva="${pdEsc(x.clave)}" title="Subirla">↑</button>` : ''}
+          ${i < total - 1 ? `<button type="button" class="btn-secondary" data-bajar-nueva="${pdEsc(x.clave)}" title="Bajarla">↓</button>` : ''}
+          <button type="button" class="btn-secondary" data-quitar-nueva="${pdEsc(x.clave)}" style="color:var(--danger-text)">Quitar</button>
+        </span>
+      </div>`;
+    }).join('');
+
+    // La descripcion se guarda mientras se escribe, no al salir del campo:
+    // mover o quitar una prueba vuelve a pintar la lista, y lo que no este
+    // en el estado se pierde sin que nadie lo note.
+    caja.querySelectorAll('[data-desc-nueva]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const x = this._pruebasNuevas.find((y) => y.clave === inp.dataset.descNueva);
+        if (x) x.descripcion = inp.value;
+      });
+    });
+    caja.querySelectorAll('[data-quitar-nueva]').forEach((b) => {
+      b.addEventListener('click', () => this._quitarPruebaNueva(b.dataset.quitarNueva));
+    });
+    caja.querySelectorAll('[data-subir-nueva]').forEach((b) => {
+      b.addEventListener('click', () => this._moverPruebaNueva(b.dataset.subirNueva, -1));
+    });
+    caja.querySelectorAll('[data-bajar-nueva]').forEach((b) => {
+      b.addEventListener('click', () => this._moverPruebaNueva(b.dataset.bajarNueva, 1));
+    });
+  },
+
+  _pistaPruebas(p) {
+    const pista = document.getElementById('pd-pruebas-pista');
+    if (!pista) return;
+    const ya = ((p && p.pruebas) || []).length;
+    pista.textContent = ya
+      ? `Este proceso ya tiene ${ya} prueba${ya === 1 ? '' : 's'} adjunta${ya === 1 ? '' : 's'}; `
+        + 'esas se mueven y se describen en la ficha. Las que adjuntes ac\u00e1 se agregan al final.'
+      : 'Entran a la citaci\u00f3n que se genera al guardar: cada una con su letra, y las fotos en el anexo.';
+  },
+
+  // Sube las que esperaban y devuelve las que NO se pudieron subir. Una que
+  // falle no se lleva por delante a las demas: con seis fotos, perder las
+  // cinco buenas por una mala es volver a adjuntarlas todas.
+  async _subirPruebasNuevas(procesoId, yaTenia) {
+    const nombres = this._pruebasNuevas.map((x) => x.file.name);
+    let orden = 0;
+    if (yaTenia) {
+      // Al editar hay pruebas de antes, y su `orden` no viene en el listado.
+      // Si no se puede leer, NO se sube nada: empezar en 0 dejaria empates y
+      // las letras del expediente cambiarian de prueba sin avisar.
+      try {
+        const actual = await DB.getProcesoDisciplinario(procesoId);
+        orden = (actual.pruebas || []).reduce((m, x) => Math.max(m, (x.orden || 0) + 1), 0);
+      } catch (err) {
+        return nombres.map((n) => `${n}: no se pudo leer el orden de las pruebas que ya tiene `
+          + `(${pdMensajeError(err)})`);
+      }
+    }
+    const fallaron = [];
+    for (const x of this._pruebasNuevas) {
+      try {
+        await DB.subirPruebaProceso(procesoId, x.file, orden, x.descripcion.trim() || null);
+        orden += 1;
+      } catch (err) {
+        fallaron.push(`${x.file.name}: ${pdMensajeError(err)}`);
+      }
+    }
+    // La lista de espera la vacia _salirDeEdicion(), que corre siempre
+    // justo despues: vaciarla tambien aqui era codigo muerto.
+    return fallaron;
+  },
+
   async _borrarPrueba(p, pruebaId) {
     if (!confirm('¿Quitar esta prueba del proceso?')) return;
     Loading.show('Quitando…');
@@ -1860,6 +2014,10 @@ Router.register('procesos-disciplinarios', {
     set('pd-motivo', p.motivo);
     set('pd-normas', p.normas);
     set('pd-pruebas-texto', p.pruebas_texto);
+    // Las que ya estan adjuntas se administran en la ficha; aca solo se
+    // agregan nuevas, y la lista de espera arranca vacia.
+    this._limpiarPruebasNuevas();
+    this._pistaPruebas(p);
     set('pd-fecha-citacion', (p.fecha_citacion || '').slice(0, 10));
     set('pd-hora-citacion', pdHora(p.hora_citacion));
     // Las faltas: la principal sale de la columna `falta` (texto, como
@@ -1936,6 +2094,8 @@ Router.register('procesos-disciplinarios', {
     this._faltasSel = [];
     this._normasLibres = '';
     this._informeCedula = null;
+    this._limpiarPruebasNuevas();
+    this._pistaPruebas(null);
     this._llenarInformes(null);
     this._devolverNormasLibres();
     this._pintarFaltas();
@@ -2031,11 +2191,36 @@ Router.register('procesos-disciplinarios', {
         await this._load();
         return;
       }
+      // Las pruebas en archivo, apenas el proceso existe y ANTES de abrir
+      // la citacion: la citacion las imprime con su letra y pone las fotos
+      // en el anexo, y una citacion que sale sin ellas hay que volver a
+      // hacerla.
+      let pruebasFallidas = [];
+      if (this._pruebasNuevas.length) {
+        Loading.show('Subiendo las pruebas\u2026');
+        pruebasFallidas = await this._subirPruebasNuevas(id, !!editando);
+      }
+
       this._salirDeEdicion();
       document.getElementById('pd-registrar-detalle').open = false;
       await this._load();
       msg.textContent = editando ? 'Proceso actualizado.' : 'Proceso creado.';
       msg.className = 'form-msg success';
+      // Una prueba que no subio no se puede quedar callada: la citacion que
+      // esta a punto de abrirse NO la lleva, y eso solo se ve leyendo el
+      // documento entero.
+      if (pruebasFallidas.length) {
+        msg.textContent = (editando ? 'Proceso actualizado' : 'Proceso creado')
+          + `, pero ${pruebasFallidas.length === 1 ? 'una prueba no se pudo subir' : `${pruebasFallidas.length} pruebas no se pudieron subir`}`
+          + ` \u2014 ${pruebasFallidas.join(' | ')}. `
+          // Al editar no se abre ninguna citacion: decir que "la que se abre
+          // no las lleva" seria afirmar algo que no pasa.
+          + (editando
+            ? 'Adj\u00fantalas desde \u00abVer detalle\u00bb y vuelve a generar la citaci\u00f3n.'
+            : 'La citaci\u00f3n que se abre NO las lleva: adjunt\u00e1ndolas desde '
+              + '\u00abVer detalle\u00bb y volviendo a generarla, s\u00ed.');
+        msg.className = 'form-msg error';
+      }
       // Al crear se abre la citación de una: el proceso existe para citar.
       // Se pide completo porque el documento usa los campos largos, que el
       // listado ya no trae.

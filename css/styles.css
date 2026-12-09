@@ -2057,6 +2057,16 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 .pd-prueba-botones { flex: 0 0 auto; display: flex; gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end; }
 .pd-prueba-botones button { padding: 0.25rem 0.5rem; font-size: 0.8rem; min-height: 0; width: auto; }
 
+/* Las pruebas en archivo del formulario: la misma lista de la ficha, pero
+   antes de que el proceso exista. Van en una caja aparte del campo de texto
+   de arriba porque no son lo mismo: ese dice qué pruebas hay, esta las trae. */
+.pd-pruebas-nuevas {
+  border: 1px solid var(--slate-200); border-radius: 12px;
+  padding: 0.8rem 0.9rem; margin-bottom: 1.1rem; background: var(--slate-50);
+}
+.pd-pruebas-titulo { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.25rem; }
+.pd-pruebas-nuevas .foto-picker-row { margin-bottom: 0; }
+
 /* Las conductas que proponen numerales. Son botones de marcar, no una
    clasificacion que se guarde: lo que queda guardado son los numerales. */
 .pd-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }

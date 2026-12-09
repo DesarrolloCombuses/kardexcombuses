@@ -2683,7 +2683,7 @@ const DB = {
   // La carpeta del bucket es el id del proceso: acá sí existe antes de subir
   // (a diferencia de los informes, donde el id lo genera la función al
   // guardar), así que agrupar por proceso es lo natural.
-  async subirPruebaProceso(procesoId, file, orden = 0) {
+  async subirPruebaProceso(procesoId, file, orden = 0, descripcion = null) {
     const extension = (file.name.split('.').pop() || 'bin').toLowerCase();
     const archivoUrl = await this.uploadToBucket('procesos-disciplinarios', file, extension, procesoId);
     const { data: sessionData } = await window.supabaseClient.auth.getSession();
@@ -2694,6 +2694,7 @@ const DB = {
         archivo_url: archivoUrl,
         archivo_nombre: file.name,
         orden,
+        descripcion: descripcion || null,
         creado_por_email: sessionData?.session?.user?.email || null,
       });
     if (error) throw error;

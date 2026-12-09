@@ -75,5 +75,5 @@ sql/import_*.sql
 # El kit de citaciones a descargos trae en casos/ nombres, cedulas y
 # evidencias de trabajadores reales. Se revisa FUERA del repositorio, que es
 # publico; ni el zip ni lo que salga de el entran aca.
-kit_citaciones_descargos.zip
+kit_citaciones_descargos*.zip
 kit_descomprimido/
