@@ -607,7 +607,7 @@ Router.register('procesos-disciplinarios', {
         <h3 class="modal-section-title">Documentos</h3>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
           <button type="button" class="btn-secondary" data-doc="citacion">Citación a descargos</button>
-          <button type="button" class="btn-secondary" data-doc="acta">${p.asistencia === 'no' ? 'Acta de no comparecencia' : 'Diligencia de descargos'}</button>
+          <button type="button" class="btn-secondary" data-doc="acta">${p.asistencia === 'no' ? 'Acta de no comparecencia' : p.asistencia === 'si' ? 'Diligencia de descargos' : 'Acta de la diligencia'}</button>
           <button type="button" class="btn-secondary" data-doc="sancion"${p.tipo_decision ? '' : ' disabled title="Registra primero la decisión"'}>Decisión / sanción</button>
         </div>
       </div>
@@ -968,7 +968,54 @@ Router.register('procesos-disciplinarios', {
     };
   },
 
+  // Se pregunta porque el documento AFIRMA la asistencia, no por llenar un
+  // campo. Ojo con dos cosas al tocar esto: este modal reemplaza la ficha
+  // (comparten #modal-body), así que quien llama tiene que reponerla; y la
+  // promesa se resuelve dentro del clic de un botón, que es la activación
+  // que después abre la ventana del documento.
+  _pedirAsistencia(p) {
+    return new Promise((resolve) => {
+      const quien = p.empleado_nombre || p.empleado_cedula || 'este proceso';
+      document.getElementById('modal-body').innerHTML = `
+        <div class="modal-section">
+          <h3 class="modal-section-title">¿Compareció a la diligencia?</h3>
+          <p class="prose-p">De <strong>${pdEsc(quien)}</strong> no hay constancia de si asistió a la diligencia de descargos${p.fecha_citacion ? ` citada para el ${pdEsc(p.fecha_citacion)}` : ''}.</p>
+          <p class="muted">El documento afirma que el trabajador compareció, así que no se puede imprimir sin saberlo. La respuesta queda guardada en el proceso.</p>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
+            <button type="button" id="pd-asis-si">Sí compareció</button>
+            <button type="button" class="btn-secondary" id="pd-asis-no">No compareció</button>
+            <button type="button" class="btn-secondary" id="pd-asis-cancelar">Cancelar</button>
+          </div>
+        </div>`;
+      document.getElementById('modal-backdrop').classList.remove('hidden');
+      document.getElementById('pd-asis-si').addEventListener('click', () => resolve('si'));
+      document.getElementById('pd-asis-no').addEventListener('click', () => resolve('no'));
+      document.getElementById('pd-asis-cancelar').addEventListener('click', () => resolve(null));
+    });
+  },
+
   async _generarDocumento(p, tipo) {
+    let asistenciaNueva = null;
+    if (tipo !== 'citacion' && !String(p.asistencia || '').trim()) {
+      if (String(p.acta_descargos || '').trim()) {
+        // Hay acta con el cuestionario y las respuestas de la diligencia:
+        // eso ES la constancia de que compareció, no hace falta preguntar.
+        // Son 60 de los importados; se deja escrito lo que ya estaba dicho.
+        asistenciaNueva = 'si';
+      } else {
+        asistenciaNueva = await this._pedirAsistencia(p);
+        if (!asistenciaNueva) {
+          this._verDetalle(p);   // canceló: se repone la ficha que tapó el modal
+          return;
+        }
+      }
+      p = { ...p, asistencia: asistenciaNueva };
+      // Reponer la ficha ANTES de abrir la ventana: _verDetalle es
+      // sincrónico y no gasta la activación del clic; el guardado sí, y por
+      // eso va después del window.open.
+      this._verDetalle(p);
+    }
+
     // El popup se abre en el mismo tick del clic; después de un await el
     // navegador lo bloquea por no venir de una acción del usuario.
     const ventana = window.open('', '_blank');
@@ -977,6 +1024,19 @@ Router.register('procesos-disciplinarios', {
       return;
     }
     ventana.document.write('<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#445">Generando documento…</p>');
+
+    // Acá y no antes: guardar va a la red, y una ida a la red le consume al
+    // clic la activación con la que se abre la ventana. Si el guardado
+    // falla, el documento sale bien igual -- el dato lo acabó de dar la
+    // persona -- y la próxima vez se vuelve a preguntar.
+    if (asistenciaNueva) {
+      try {
+        await DB.guardarProcesoDisciplinario({ asistencia: asistenciaNueva }, p.id);
+        this._load();
+      } catch {
+        /* se imprime igual; lo que no quedó es el dato escrito */
+      }
+    }
 
     const firmante = this._firmante();
     let firmaImg = null;
@@ -1049,7 +1109,17 @@ Router.register('procesos-disciplinarios', {
       }
     }
 
-    const { titulo, cuerpo, showTitle } = window.PD_DOCS.construir(tipo, datos, cf);
+    let armado;
+    try {
+      armado = window.PD_DOCS.construir(tipo, datos, cf);
+    } catch (err) {
+      // La ventana ya dice "Generando documento…"; sin esto se quedaría ahí
+      // para siempre y el motivo no llegaría a ninguna parte.
+      ventana.document.write(`<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#a4262c">${pdEsc(err.message || 'No se pudo armar el documento.')}</p>`);
+      ventana.document.close();
+      return;
+    }
+    const { titulo, cuerpo, showTitle } = armado;
 
     // Los márgenes del documento viven en el @page de PRINT_CSS, y la hoja de
     // paginaImprimible fija @page margin 0 -- se reponen como padding de la

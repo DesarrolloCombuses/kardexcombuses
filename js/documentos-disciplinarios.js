@@ -101,6 +101,19 @@
   // Construye el cuerpo del documento según el tipo. Devuelve { titulo, cuerpo, showTitle }.
   function construir(tipo, p, cf) {
     p = p || {}; cf = cf || {};
+    // La diligencia dice "comparece a las oficinas de la empresa el
+    // trabajador" y la sanción dice "usted participó": las dos AFIRMAN que
+    // asistió, y hasta hoy lo afirmaban también cuando no había dato --
+    // `asistencia === 'no' ? ... : 'usted participó'` tomaba el "no sé" por
+    // un sí. En 157 de los 471 procesos importados ese dato nunca se
+    // registró. No se cambia una palabra del texto de jurídica: se niega a
+    // imprimir un documento que afirmaría un hecho que nadie puso. La vista
+    // lo pregunta antes (_pedirAsistencia), así que acá no debería llegar.
+    // La citación no afirma nada sobre la asistencia y pasa de largo.
+    if (tipo !== 'citacion' && !String(p.asistencia ?? '').trim()) {
+      throw new Error('Falta registrar si el trabajador compareció a la '
+        + 'diligencia: sin ese dato el documento afirmaría que sí compareció.');
+    }
     const hoy = fechaLarga(new Date());
     const firmasSancion = `
     <div class="firmas-sanc">
