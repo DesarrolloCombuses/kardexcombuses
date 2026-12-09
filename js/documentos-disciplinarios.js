@@ -133,12 +133,19 @@
       throw new Error('Falta registrar si el trabajador compareció a la '
         + 'diligencia: sin ese dato el documento afirmaría que sí compareció.');
     }
+    // Donde va el NOMBRE de quien firma iba `cf.nombreFirma ||
+    // cf.responsable`, y cf.responsable no es un nombre sino un cargo
+    // ('COORDINADOR DE PROCESOS DISCIPLINARIOS' en los 471 procesos). Si
+    // _firmante() no encuentra a nadie -- hoy cuelga de UNA sola fila de
+    // employees -- el documento salia firmado por un cargo, con el cargo
+    // otra vez debajo. Donde va un nombre va un nombre, o una raya.
+    const quienFirma = cf.nombreFirma || '____________';
     const hoy = fechaLarga(new Date());
     const firmasSancion = `
     <div class="firmas-sanc">
       <div class="fs-col"><p>Atentamente,</p>
         <div class="fs-sp">${cf.firmaImg ? `<img src="${cf.firmaImg}" alt="firma">` : ''}</div>
-        <p><strong>${esc(cf.nombreFirma || cf.responsable)}</strong><br>${esc(cf.cargoFirma || 'Coordinación de Procesos Disciplinarios')}<br>${esc(cf.empresa)}</p></div>
+        <p><strong>${esc(quienFirma)}</strong><br>${esc(cf.cargoFirma || 'Coordinación de Procesos Disciplinarios')}<br>${esc(cf.empresa)}</p></div>
       <div class="fs-col"><p>Recibí,</p>
         <div class="fs-sp">${p.firmaDecision ? `<img src="${p.firmaDecision}" alt="firma trabajador">` : ''}</div>
         <p><strong>${esc(p.nombre)}</strong><br>C.C. ${esc(p.cc)}</p></div>
@@ -206,7 +213,7 @@
       <div class="firmas-cit">
         <div class="fc-col"><p>Atentamente,</p>
           <div class="fc-sp">${cf.firmaImg ? `<img src="${cf.firmaImg}" alt="firma">` : ''}</div>
-          <p>NOMBRE: ${esc(cf.nombreFirma || cf.responsable)}</p></div>
+          <p>NOMBRE: ${esc(quienFirma)}</p></div>
         <div class="fc-col"><p>Recibí:</p><div class="fc-sp">${p.firmaCitacion ? `<img src="${p.firmaCitacion}" alt="firma trabajador">` : ''}</div>
           <p>C.C: ${esc(p.cc || '____________')}<br>NOMBRE: ${esc(p.nombre || '____________')}<br>Fecha de recibido: ____________</p></div>
       </div>
@@ -216,7 +223,6 @@
     } else if (tipo === 'acta') {
       const fechaDil = p.fechaActaDescargos || p.fechaDiligenciamiento || p.fechaCitacion;
       const horaDil = p.horaActaDescargos || p.horaDiligenciamiento || p.horaCitacion || '____';
-      const dirige = cf.nombreFirma || p.disciplinario || cf.responsable;
       if (norm(p.asistencia) === 'no') {
         titulo = 'ACTA DE NO COMPARECENCIA A DESCARGOS';
         // 157 de los 471 procesos son de personal que no conduce: no tienen
@@ -249,7 +255,7 @@
         <h3 class="sec">CONSTANCIA</h3>
         <p>Se deja la presente acta como evidencia de la no comparecencia del (de la) trabajador(a) a la citación a descargos, lo cual será tenido en cuenta dentro del proceso disciplinario conforme a la normatividad laboral vigente y el Reglamento Interno de Trabajo.</p>
         <div class="firmas2" style="margin-top:36px">
-          <div>${cf.firmaImg ? `<div class="f2-linea"><img src="${cf.firmaImg}" alt="firma"></div>` : '<div class="f2-linea"></div>'}<strong>${esc(dirige)}</strong><br>${esc(cf.cargoFirma || 'Coordinación de Procesos Disciplinarios')}<br>${esc(cf.empresa)}</div>
+          <div>${cf.firmaImg ? `<div class="f2-linea"><img src="${cf.firmaImg}" alt="firma"></div>` : '<div class="f2-linea"></div>'}<strong>${esc(quienFirma)}</strong><br>${esc(cf.cargoFirma || 'Coordinación de Procesos Disciplinarios')}<br>${esc(cf.empresa)}</div>
           <div><div class="f2-linea"></div>Firma testigo<br>C.C. ____________</div>
         </div>`;
         showTitle = true;
@@ -277,13 +283,13 @@
           <tr><td><strong>C.C.:</strong> ${esc(p.cc)}</td><td><strong>Cargo:</strong> ${esc(p.cargo || p.area)}</td></tr></table>
         <p><strong>Motivo de la diligencia:</strong> Presentación de descargos por la siguiente presunta falta:</p>
         <p>El (la) trabajador(a) <strong>${esc(p.nombre)}</strong> fue citado(a) con el fin de rendir descargos por los hechos reportados relacionados con que el día ${p.fechaHechos ? `<strong>${fechaLarga(p.fechaHechos)}</strong>` : '____________'}, durante su jornada laboral como ${esc(p.cargo || p.area)}${interno}${ruta}, presuntamente: ${esc(p.motivo || '____________')}</p>
-        <p>En la fecha y hora antes anotada y previa convocatoria que se hizo por escrito al trabajador para diligencia de descargos con fecha de citación del <strong>${fechaLarga(p.fechaCitacion)}</strong>, misma en la que también se le dieron a conocer las posibles faltas disciplinarias, comparece a las oficinas de la empresa el trabajador antes mencionado, con el propósito de presentar descargos o las presuntas justificaciones que pueda tener con relación a los cargos que le endilga la empresa; a tal efecto, comparece a esta diligencia en representación de la empresa la ${esc(cf.responsable || 'Coordinación de Procesos Disciplinarios')} y el trabajador antes anotado. Se invita al trabajador a que de manera libre y espontánea manifieste voluntariamente los descargos o justificaciones que pueda tener con relación a las presuntas faltas disciplinarias a que se alude y a que sea veraz en sus explicaciones:</p>
+        <p>En la fecha y hora antes anotada y previa convocatoria que se hizo por escrito al trabajador para diligencia de descargos con fecha de citación del <strong>${fechaLarga(p.fechaCitacion)}</strong>, misma en la que también se le dieron a conocer las posibles faltas disciplinarias, comparece a las oficinas de la empresa el trabajador antes mencionado, con el propósito de presentar descargos o las presuntas justificaciones que pueda tener con relación a los cargos que le endilga la empresa; a tal efecto, comparece a esta diligencia en representación de la empresa, ${esc(cf.cargoFirma || cf.responsable || 'la Coordinación de Procesos Disciplinarios')}, y el trabajador antes anotado. Se invita al trabajador a que de manera libre y espontánea manifieste voluntariamente los descargos o justificaciones que pueda tener con relación a las presuntas faltas disciplinarias a que se alude y a que sea veraz en sus explicaciones:</p>
         <p class="dd-cuest"><strong>CUESTIONARIO DE DESCARGOS</strong></p>
         <div class="dd-qa">${textoActa ? esc(textoActa).replace(/\n/g, '<br>') : '<br><br><br><br><br><br>'}</div>
         ${yaCierra ? '' : `<p>Siendo las <strong>${esc(horaFin)}</strong>, se da por terminada la presente diligencia y se le informa al trabajador que dentro del término legal la empresa le dará a conocer cualquier pronunciamiento con relación a los cargos y a los descargos que ha presentado.</p>`}
         ${yaFirma ? '' : '<p>Para constancia se firma por los intervinientes,</p>'}
         <div class="firmas2" style="margin-top:40px">
-          <div>Por la Empresa,<div class="f2-linea">${cf.firmaImg ? `<img src="${cf.firmaImg}" alt="firma">` : ''}</div>${esc(cf.nombreFirma || cf.responsable)}<br>${esc(cf.cargoFirma || 'Coordinador(a) de Procesos Disciplinarios')}</div>
+          <div>Por la Empresa,<div class="f2-linea">${cf.firmaImg ? `<img src="${cf.firmaImg}" alt="firma">` : ''}</div>${esc(quienFirma)}<br>${esc(cf.cargoFirma || 'Coordinador(a) de Procesos Disciplinarios')}</div>
           <div>Recibe,<div class="f2-linea">${p.firmaDescargos ? `<img src="${p.firmaDescargos}" alt="firma trabajador">` : ''}</div>${esc(p.nombre)}<br>C.C. ${esc(p.cc)}</div>
         </div>`;
         showTitle = false;
