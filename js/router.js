@@ -215,3 +215,10 @@ const Router = {
     section.prepend(banner);
   },
 };
+
+// `const Router` de arriba es una declaración léxica: NO cuelga nada de
+// window. Cualquier `if (window.Router)` daba falso para siempre y la rama
+// se saltaba en silencio -- le pasó al botón "Ver los contratos" de la
+// franja de aviso, que durante toda su vida solo escondió la franja. Se
+// exporta igual que el resto de módulos del repositorio.
+window.Router = Router;

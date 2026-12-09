@@ -126,7 +126,13 @@ function avContratosPintar(aviso) {
   caja.setAttribute('role', 'alert');
 
   document.getElementById('aviso-contratos-ir').addEventListener('click', () => {
-    if (window.Router) Router.navigate('personal-alertas');
+    // Sin guard a propósito. Antes decía `if (window.Router)`, y eso era
+    // falso SIEMPRE (ver el final de js/router.js), así que el botón se
+    // quedaba en esconder la franja: clic, la alerta desaparece y la
+    // pantalla no se mueve. Un guard cuyo camino de respaldo es "no hacer
+    // nada, callado" esconde su propio defecto; js/router.js se carga
+    // antes que este archivo, así que Router está.
+    Router.navigate('personal-alertas');
     caja.classList.add('hidden');
   });
   document.getElementById('aviso-contratos-cerrar').addEventListener('click', () => {
