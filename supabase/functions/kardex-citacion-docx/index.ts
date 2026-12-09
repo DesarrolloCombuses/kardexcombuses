@@ -1,0 +1,151 @@
+// Genera la citación a descargos en Word, con la hoja membrete de COMBUSES
+// S.A. y el formato aprobado por Gestión Humana.
+//
+// POR QUÉ ESTO ES UNA FUNCIÓN Y NO CÓDIGO DEL NAVEGADOR
+// El formato aprobado se produce con la librería `docx` montando el cuerpo
+// dentro de Hoja_Membrete.docx (kit_citaciones_descargos). Eso es Node, y el
+// ERP es una PWA estática servida desde GitHub Pages: no tiene dónde correr
+// el generador. Acá sí. El navegador arma el JSON -- que es lo que el kit
+// dice que le toca al programa -- y esta función devuelve el .docx.
+//
+// El PDF NO se genera acá: el kit exige que sea la conversión del .docx
+// (LibreOffice o el propio Word), no un PDF dibujado aparte. Hacer uno con
+// una librería de PDF daría otro documento, con otras márgenes y otras
+// fuentes, que es justo lo que Gestión Humana reportó.
+//
+// PRIVILEGIOS: esta función NO usa la service_role key. Lee la hoja membrete
+// con el token de quien llama, así que no puede alcanzar nada que esa cuenta
+// no pueda leer por sí misma. Las evidencias llegan en el cuerpo de la
+// petición, ya que el navegador tiene que rasterizar de todos modos las
+// páginas de los PDF y los fotogramas de los videos.
+import "@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "@supabase/supabase-js";
+import { generarCuerpo } from "./cuerpo.js";
+import { unirConMembrete } from "./membrete.js";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+
+// Dónde vive la hoja membrete. En un bucket privado y no en el repositorio:
+// el repositorio es público y el membrete es con el que se firman los
+// documentos oficiales de la empresa.
+const BUCKET_FORMATOS = Deno.env.get("KARDEX_BUCKET_FORMATOS") || "formatos";
+const RUTA_MEMBRETE = Deno.env.get("KARDEX_RUTA_MEMBRETE") || "citacion/Hoja_Membrete.docx";
+
+// Topes. Una citación con seis fotos de celular cabe de sobra; lo que no
+// cabe es un video entero mandado por error.
+const MAX_EVIDENCIAS = 40;
+const MAX_BYTES_EVIDENCIA = 8 * 1024 * 1024;
+const MAX_BYTES_TOTAL = 24 * 1024 * 1024;
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Expose-Headers": "content-disposition",
+};
+
+function json(body: unknown, status = 200): Response {
+  return Response.json(body, { status, headers: CORS_HEADERS });
+}
+
+function debase64(s: string): Uint8Array {
+  const limpio = String(s).replace(/^data:[^;]*;base64,/, "");
+  const bin = atob(limpio);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// El kit nombra el archivo "Citacion_Descargos_{Nombre}_{Apellido1}_{Apellido2}".
+// Acá el nombre viene como lo guarda el ERP (apellidos primero) y repartirlo
+// en nombres y apellidos no se puede hacer bien -- hay nombres compuestos y
+// apellidos de dos palabras. Se usa el nombre completo tal como está, sin
+// tildes: el archivo se sigue identificando y no se inventa un orden.
+function nombreArchivo(nombre: string): string {
+  const limpio = nombre
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^A-Za-z0-9 ]/g, " ")
+    .trim().split(/\s+/).join("_");
+  return `Citacion_Descargos_${limpio || "Trabajador"}.docx`;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
+  if (req.method !== "POST") return json({ ok: false, message: "Método no permitido." }, 405);
+
+  const authHeader = req.headers.get("authorization") || "";
+  if (!authHeader) return json({ ok: false, message: "Falta la sesión." }, 401);
+
+  const caller = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: autorizado, error: authErr } = await caller.rpc("kardex_is_authorized");
+  if (authErr || !autorizado) return json({ ok: false, message: "No autorizado." }, 403);
+
+  // deno-lint-ignore no-explicit-any
+  let body: any;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ ok: false, message: "Body inválido." }, 400);
+  }
+
+  const datos = body.datos;
+  if (!datos || typeof datos !== "object") {
+    return json({ ok: false, message: 'Falta "datos".' }, 400);
+  }
+
+  // Las evidencias llegan en base64 y se vuelven bytes antes de nada: si una
+  // viene rota, se dice cuál, y no se genera media citación.
+  const entradas = datos.evidencias || [];
+  if (entradas.length > MAX_EVIDENCIAS) {
+    return json({ ok: false, message: `Demasiadas evidencias (${entradas.length}); el tope es ${MAX_EVIDENCIAS}.` }, 400);
+  }
+  let total = 0;
+  try {
+    for (const e of entradas) {
+      if (!e.base64) throw new Error(`la evidencia ${e.archivo || e.leyenda || "?"} llegó sin contenido`);
+      e.datos = debase64(e.base64);
+      delete e.base64;
+      if (e.datos.length > MAX_BYTES_EVIDENCIA) {
+        throw new Error(`la evidencia ${e.archivo || e.leyenda} pesa ${(e.datos.length / 1048576).toFixed(1)} MB y el tope por archivo es ${MAX_BYTES_EVIDENCIA / 1048576} MB`);
+      }
+      total += e.datos.length;
+    }
+  } catch (err) {
+    return json({ ok: false, message: "No se pudieron leer las evidencias: " + (err as Error).message }, 400);
+  }
+  if (total > MAX_BYTES_TOTAL) {
+    return json({ ok: false, message: `Las evidencias suman ${(total / 1048576).toFixed(1)} MB y el tope es ${MAX_BYTES_TOTAL / 1048576} MB.` }, 400);
+  }
+
+  // La hoja membrete, con el token de quien llama. Si esto falla, la citación
+  // NO sale sin membrete: sale el error. Un documento sin membrete es
+  // exactamente lo que Gestión Humana reportó como malo.
+  const { data: archivo, error: errMembrete } = await caller.storage
+    .from(BUCKET_FORMATOS).download(RUTA_MEMBRETE);
+  if (errMembrete || !archivo) {
+    return json({
+      ok: false,
+      message: `No se pudo leer la hoja membrete (${BUCKET_FORMATOS}/${RUTA_MEMBRETE}): `
+        + (errMembrete?.message || "no está") + ". Sin ella la citación saldría sin el formato aprobado.",
+    }, 502);
+  }
+  const membrete = new Uint8Array(await archivo.arrayBuffer());
+
+  try {
+    const cuerpo = await generarCuerpo(datos);
+    const final = await unirConMembrete(cuerpo, membrete);
+    return new Response(final, {
+      status: 200,
+      headers: {
+        ...CORS_HEADERS,
+        "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Content-Disposition": `attachment; filename="${nombreArchivo(datos.trabajador?.nombre || "")}"`,
+      },
+    });
+  } catch (err) {
+    return json({ ok: false, message: (err as Error).message || "No se pudo generar la citación." }, 400);
+  }
+});
