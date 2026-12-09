@@ -756,9 +756,11 @@ Router.register('procesos-disciplinarios', {
     // problema, pero lo que trajo la hoja no se tira: si no se puede leer
     // como número se muestra aparte, porque es lo único que queda de lo que
     // se decidió ese día.
-    const diasCrudo = String(p.dias_suspension ?? '').trim();
-    const diasNum = Number((diasCrudo.match(/-?\d+/) || [])[0]);
-    const diasOk = Number.isFinite(diasNum) && diasNum > 0 ? String(diasNum) : '';
+    // El mismo lector que usa el documento (PD_DOCS.leerDias): tenerlo
+    // escrito dos veces fue justo lo que dejó que el documento imprimiera
+    // "1 días día(s)" mientras la ficha mostraba 1.
+    const { crudo: diasCrudo, num: diasNum } = PD_DOCS.leerDias(p.dias_suspension);
+    const diasOk = diasNum === null ? '' : String(diasNum);
     // Dos cosas distintas: que lo de la hoja no se parezca a lo que queda en
     // el campo ("1 días" -> 1), y que no se pueda leer en absoluto ("Dos",
     // "-23 días"). La primera es un dato de contexto; la segunda hay que

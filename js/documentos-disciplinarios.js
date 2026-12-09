@@ -43,10 +43,29 @@
   // el mismo descuido que trae la version en Word. Si el valor se puede leer
   // como numero se concuerda de verdad; si no (viene de la hoja vieja como
   // "Dos" o viene en blanco), se deja tal cual y no se inventa plural.
+  // Los días de suspensión llegan como texto libre del programa anterior:
+  // 422 de los 471 procesos dicen "1 días", tres dicen "Dos" y uno dice
+  // "-23 días". dias() solo sabía formatear un número y a lo demás le pegaba
+  // " día(s)" detrás, así que la sanción salía impresa "por el término de
+  // 1 días día(s)" -- 435 procesos. La ficha de la pantalla sí sabía leerlo;
+  // el que acababa en el documento era el lector que no. Ahora hay uno solo
+  // y vive acá, que es el módulo del que todos cuelgan.
+  //
+  // Lo que no se pueda leer como un término positivo no se imprime: queda la
+  // raya para llenar a mano, igual que las consideraciones cuando el
+  // trabajador no compareció. Un documento no puede decir que la suspensión
+  // es de "-23 días".
+  function leerDias(valor) {
+    const crudo = String(valor ?? '').trim();
+    const n = Number((crudo.match(/-?\d+/) || [])[0]);
+    const legible = Number.isFinite(n) && n > 0;
+    return { crudo, num: legible ? n : null, legible };
+  }
+
   function dias(valor) {
-    const n = Number(String(valor ?? '').trim());
-    if (!Number.isFinite(n) || String(valor ?? '').trim() === '') return `${valor} día(s)`;
-    return `${valor} ${Math.abs(n) === 1 ? 'día' : 'días'}`;
+    const { num } = leerDias(valor);
+    if (num === null) return '____ día(s)';
+    return `${num} ${num === 1 ? 'día' : 'días'}`;
   }
 
   const PRINT_CSS = `
@@ -200,11 +219,24 @@
       const dirige = cf.nombreFirma || p.disciplinario || cf.responsable;
       if (norm(p.asistencia) === 'no') {
         titulo = 'ACTA DE NO COMPARECENCIA A DESCARGOS';
+        // 157 de los 471 procesos son de personal que no conduce: no tienen
+        // interno, ni ruta, ni propietario. El acta imprimía las tres
+        // etiquetas vacías. Mismo criterio que la citación y las sanciones
+        // (lineaVehiculo): solo sale lo que el empleado tiene.
+        const celdas = [
+          p.area ? `<strong>Área:</strong> ${esc(p.area)}` : '',
+          p.interno ? `<strong>Interno:</strong> ${esc(p.interno)}` : '',
+          p.propietario ? `<strong>Propietario del vehículo:</strong> ${esc(p.propietario)}` : '',
+          p.ruta ? `<strong>Ruta:</strong> ${esc(p.ruta)}` : '',
+        ].filter(Boolean);
+        let filasVeh = '';
+        for (let i = 0; i < celdas.length; i += 2) {
+          filasVeh += `<tr><td>${celdas[i]}</td><td>${celdas[i + 1] || ''}</td></tr>`;
+        }
         const datos = `<table class="dd-datos">
         <tr><td colspan="2"><strong>Nombre:</strong> ${esc(p.nombre)}</td></tr>
         <tr><td><strong>C.C.:</strong> ${esc(p.cc)}</td><td><strong>Cargo:</strong> ${esc(p.cargo || p.area || '')}</td></tr>
-        <tr><td><strong>Área:</strong> ${esc(p.area || '')}</td><td><strong>Interno:</strong> ${esc(p.interno || '')}</td></tr>
-        <tr><td><strong>Propietario del vehículo:</strong> ${esc(p.propietario || '')}</td><td><strong>Ruta:</strong> ${esc(p.ruta || '')}</td></tr></table>`;
+        ${filasVeh}</table>`;
         cuerpo = `<p class="lugar2">${esc(cf.ciudad)}, ${fechaLarga(fechaDil)}</p>
         ${datos}
         <h3 class="sec">MOTIVO DE LA CITACIÓN</h3>
@@ -223,6 +255,16 @@
         showTitle = true;
       } else {
         titulo = 'Diligencia de descargos';
+        // De los 298 cuestionarios ya escritos, 102 traen ellos mismos el
+        // "se da por terminada" y 121 el "para constancia se firma": venían
+        // pegados así del programa anterior. La plantilla añadía los suyos
+        // detrás y el acta quedaba con DOS cierres y DOS horas distintas
+        // (8:50 escrita a mano contra 08:30 de la hora de cierre
+        // registrada). Cuál de las dos es la buena no lo sabe el programa:
+        // se respeta la que ya está escrita y no se repite el párrafo.
+        const textoActa = String(p.acta || p.textoActa || '');
+        const yaCierra = /da\s+por\s+terminada/i.test(textoActa);
+        const yaFirma = /para\s+constancia\s+se\s+firma/i.test(textoActa);
         const horaIni = p.horaActaDescargos || p.horaCitacion || '____';
         const horaFin = p.horaDiligenciamiento || '____';
         const interno = p.interno ? ` del interno ${esc(p.interno)}` : '';
@@ -237,9 +279,9 @@
         <p>El (la) trabajador(a) <strong>${esc(p.nombre)}</strong> fue citado(a) con el fin de rendir descargos por los hechos reportados relacionados con que el día ${p.fechaHechos ? `<strong>${fechaLarga(p.fechaHechos)}</strong>` : '____________'}, durante su jornada laboral como ${esc(p.cargo || p.area)}${interno}${ruta}, presuntamente: ${esc(p.motivo || '____________')}</p>
         <p>En la fecha y hora antes anotada y previa convocatoria que se hizo por escrito al trabajador para diligencia de descargos con fecha de citación del <strong>${fechaLarga(p.fechaCitacion)}</strong>, misma en la que también se le dieron a conocer las posibles faltas disciplinarias, comparece a las oficinas de la empresa el trabajador antes mencionado, con el propósito de presentar descargos o las presuntas justificaciones que pueda tener con relación a los cargos que le endilga la empresa; a tal efecto, comparece a esta diligencia en representación de la empresa la ${esc(cf.responsable || 'Coordinación de Procesos Disciplinarios')} y el trabajador antes anotado. Se invita al trabajador a que de manera libre y espontánea manifieste voluntariamente los descargos o justificaciones que pueda tener con relación a las presuntas faltas disciplinarias a que se alude y a que sea veraz en sus explicaciones:</p>
         <p class="dd-cuest"><strong>CUESTIONARIO DE DESCARGOS</strong></p>
-        <div class="dd-qa">${(p.acta || p.textoActa) ? esc(p.acta || p.textoActa).replace(/\n/g, '<br>') : '<br><br><br><br><br><br>'}</div>
-        <p>Siendo las <strong>${esc(horaFin)}</strong>, se da por terminada la presente diligencia y se le informa al trabajador que dentro del término legal la empresa le dará a conocer cualquier pronunciamiento con relación a los cargos y a los descargos que ha presentado.</p>
-        <p>Para constancia se firma por los intervinientes,</p>
+        <div class="dd-qa">${textoActa ? esc(textoActa).replace(/\n/g, '<br>') : '<br><br><br><br><br><br>'}</div>
+        ${yaCierra ? '' : `<p>Siendo las <strong>${esc(horaFin)}</strong>, se da por terminada la presente diligencia y se le informa al trabajador que dentro del término legal la empresa le dará a conocer cualquier pronunciamiento con relación a los cargos y a los descargos que ha presentado.</p>`}
+        ${yaFirma ? '' : '<p>Para constancia se firma por los intervinientes,</p>'}
         <div class="firmas2" style="margin-top:40px">
           <div>Por la Empresa,<div class="f2-linea">${cf.firmaImg ? `<img src="${cf.firmaImg}" alt="firma">` : ''}</div>${esc(cf.nombreFirma || cf.responsable)}<br>${esc(cf.cargoFirma || 'Coordinador(a) de Procesos Disciplinarios')}</div>
           <div>Recibe,<div class="f2-linea">${p.firmaDescargos ? `<img src="${p.firmaDescargos}" alt="firma trabajador">` : ''}</div>${esc(p.nombre)}<br>C.C. ${esc(p.cc)}</div>
@@ -273,7 +315,7 @@
         p.ruta ? `Ruta: ${esc(p.ruta)}` : '',
       ].filter(Boolean).join('<br>');
       const encabezado = `<p class="lugar2">${esc(cf.ciudad)}, ${hoy}</p>
-      <p>Señor(a)<br><strong>${esc(p.nombre)}</strong><br>C.C. ${esc(p.cc)}<br>Cargo: ${esc(cargoTxt)}<br>${lineaVehiculo ? lineaVehiculo + '<br>' : ''}Ciudad</p>`;
+      <p>Señor(a)<br><strong>${esc(p.nombre)}</strong><br>C.C. ${esc(p.cc)}<br>Cargo: ${esc(cargoTxt)}<br>${lineaVehiculo ? lineaVehiculo + '<br>' : ''}Ciudad: ${esc(cf.ciudad)}</p>`;
       const bloqueDescargos = (p.resumenDescargos && p.resumenDescargos.trim())
         ? `<h3 class="sec">DESCARGOS DEL TRABAJADOR</h3><p>${esc(p.resumenDescargos).replace(/\n/g, '<br>')}</p>` : '';
       const bloqueNormas = (p.reglamento && p.reglamento.trim())
@@ -374,5 +416,5 @@
     return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(titulo)}</title></head><body>${documentoInner(titulo, cuerpo, showTitle, cf)}</body></html>`;
   }
 
-  window.PD_DOCS = { construir, documentoHTML, documentoInner, PRINT_CSS };
+  window.PD_DOCS = { construir, documentoHTML, documentoInner, leerDias, PRINT_CSS };
 })();
