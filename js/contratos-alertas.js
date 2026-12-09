@@ -153,6 +153,17 @@ function ctPanelVacio(texto) {
   </div>`;
 }
 
+// Cuando la carga fallo, el renglon NO puede ser el mismo visto verde: una
+// lista vacia por no haber nada que hacer y una lista vacia por no haber
+// podido leer se ven igual, y la primera lectura es la tranquilizadora. Este
+// se pinta en rojo y con triangulo, y dice el motivo.
+function ctPanelFallo(texto) {
+  return `<div class="alerta-vacio fallo">
+    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.2l7 12.3H3l7-12.3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8v3.1M10 13.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    <span>${ctEscapeHtml(texto)}</span>
+  </div>`;
+}
+
 // El periodo de prueba que propone la pantalla: los 18 dias de la empresa,
 // contados desde el dia de ingreso. Antes proponia la quinta parte del plazo
 // pactado, que en un contrato de 2 meses son 12 dias y no 18.
@@ -404,6 +415,14 @@ function ctMensajeError(err) {
     return 'Falta correr sql/contratos_laborales_2026-10-22.sql y sql/contratos_evaluacion_interna_2026-11-28.sql en la base de datos.';
   }
   if (codigo === '42501' || /permission denied|row-level security|policy/i.test(texto)) {
+    // El servidor ya dice QUE es lo que no se puede, y son cosas distintas:
+    // "ver los contratos", "registrar preavisos", "registrar evaluaciones de
+    // contrato". Aplanarlas todas a "registrar contratos" mandaba a buscar el
+    // problema al lado equivocado -- la pantalla hablaba de registrar cuando
+    // lo que faltaba era permiso de VER, y entonces esto no se leia como un
+    // problema de permisos sino como que las alertas no existian.
+    const propio = String((err && err.message) || '');
+    if (/^Tu cuenta no tiene permiso/i.test(propio)) return propio;
     return 'Tu cuenta no tiene permiso para registrar contratos.';
   }
   if (/kardex_contratos_fin_despues_inicio/i.test(texto)) {
@@ -477,11 +496,15 @@ const ContratosAlertas = {
     const mensaje = document.getElementById('ct-mensaje');
     try {
       this._contratos = await DB.getAlertasContratos(CT_DIAS_PREAVISO_LEY);
+      this._fallo = null;
       mensaje.textContent = '';
       mensaje.className = 'muted';
     } catch (err) {
       this._contratos = [];
-      mensaje.textContent = ctMensajeError(err);
+      // Se guarda el motivo, no solo se muestra: _pintar lo necesita para no
+      // afirmar que no hay nada pendiente. Ver el comentario de _pintar.
+      this._fallo = ctMensajeError(err);
+      mensaje.textContent = this._fallo;
       mensaje.className = 'muted form-msg error';
     }
     this._pintar();
@@ -492,6 +515,18 @@ const ContratosAlertas = {
   },
 
   _pintar() {
+    // Si no se pudo leer, no hay nada que clasificar -- y sobre todo no se
+    // puede pintar "al dia".
+    //
+    // Antes esto no se distinguia: la lista quedaba vacia y con la lista
+    // vacia los cinco indicadores daban 0 y los tres paneles mostraban el
+    // visto verde de "Ningun preaviso pendiente en este plazo". O sea que la
+    // pantalla AFIRMABA que no habia nada que hacer cuando lo que habia
+    // pasado es que la cuenta no tenia permiso de ver los contratos. El unico
+    // rastro era un texto chico al lado del filtro. Por eso esto se reportaba
+    // como "no me salen las alertas" y no como "no tengo permiso", y por eso
+    // ningun cambio en como se clasifican las alertas lo podia arreglar.
+    if (this._fallo) { this._pintarFallo(); return; }
     const todos = this._contratos || [];
     const ventana = this._ventana();
     const activos = todos.filter((c) => c.activo !== false);
@@ -566,6 +601,33 @@ const ContratosAlertas = {
     this._pintarLista('ct-eval-lista', evaluacion, 'evaluacion');
     this._pintarNuevos();
     this._pintarTodos();
+  },
+
+  // Lo que se pinta cuando no se pudo leer. Los indicadores van a "—" y no a
+  // 0, que es un dato y seria mentira; cada panel dice el motivo.
+  //
+  // El panel de personas nuevas tambien: sale de los empleados MENOS los que
+  // tienen contrato, y sin la lista de contratos todo el mundo parece estar
+  // sin contrato. Pintarlo con lo que hay inflaria esa alerta justo cuando
+  // menos se puede confiar en ella.
+  _pintarFallo() {
+    const motivo = this._fallo || 'No se pudieron leer los contratos.';
+    ['ct-kpi-nuevos', 'ct-kpi-prueba', 'ct-kpi-evaluacion', 'ct-kpi-preaviso',
+      'ct-kpi-total'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '—';
+    });
+    ['ct-nuevos-subtitulo', 'ct-prueba-subtitulo', 'ct-eval-subtitulo',
+      'ct-preaviso-subtitulo', 'ct-todos-subtitulo', 'ct-nuevos-nota',
+      'ct-eval-nota'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '';
+    });
+    ['ct-nuevos-lista', 'ct-prueba-lista', 'ct-eval-lista', 'ct-preaviso-lista',
+      'ct-todos-lista'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = ctPanelFallo(motivo);
+    });
   },
 
   // ---- Personas nuevas sin contrato registrado --------------------------

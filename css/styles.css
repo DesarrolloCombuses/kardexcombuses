@@ -2913,6 +2913,9 @@ label.er-label { display: block; font-size: 0.89rem; }
   font-size: 0.86rem; font-weight: 600;
 }
 .alerta-vacio svg { width: 18px; height: 18px; flex: none; }
+/* Mismo renglón, pero cuando no se pudo leer. En verde se leería como "todo
+   al día", que es justo lo contrario de lo que pasó. */
+.alerta-vacio.fallo { background: var(--danger-bg); color: var(--danger-text); }
 
 /* Cinco indicadores: en pantalla ancha van en una sola fila (el quinto se
    quedaba solo en un segundo renglón con auto-fit), y de ahí para abajo
