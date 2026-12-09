@@ -159,6 +159,17 @@
           </figure>`).join('')}</div>` : ''}
         ${noImagen.length ? `<p class="anexo-otros"><strong>Otras pruebas que no son imagen</strong> (se ponen de presente en la diligencia): ${esc(noImagen.join(', '))}.</p>` : ''}
       </div>` : '';
+      // Antes esta frase salía SIEMPRE, hubiera pruebas o no: en 460 de los
+      // 471 procesos importados decía "cuenta con las siguientes pruebas,
+      // que se le ponen de presente" y debajo no iba ninguna. Poner de
+      // presente las pruebas es un acto del debido proceso (art. 106 del
+      // RIT, num. 2): afirmarlo sin listar nada es justo la contradicción
+      // que sirve para pedir la nulidad de la sanción. No se cambia una
+      // palabra de la frase -- deja de salir en falso, nada más.
+      const hayQuePonerDePresente = !!(pruebasTxt || evid.length || noImagen.length);
+      const bloquePruebas = hayQuePonerDePresente
+        ? `<p>La empresa cuenta con las siguientes pruebas, que se le ponen de presente para que ejerza su derecho a la defensa.${pruebasTxt ? '<br>' + pruebasTxt : ''}</p>`
+        : '';
       cuerpo = `
       <p class="lugar2">${esc(cf.ciudad)}, ${hoy}</p>
       <p>Señor(a) <strong>${esc(p.nombre)}</strong><br>
@@ -169,7 +180,7 @@
       <p class="reporte">${esc(p.motivo || '____________').replace(/\n/g, '<br>')}</p>
       <p>Estas conductas presuntamente transgreden el Reglamento Interno de Trabajo, contrato de trabajo, manual de funciones y el Código Sustantivo del Trabajo, en los artículos:</p>
       <div class="reglamento">${esc(p.reglamento || '____________')}</div>
-      <p>La empresa cuenta con las siguientes pruebas, que se le ponen de presente para que ejerza su derecho a la defensa.${pruebasTxt ? '<br>' + pruebasTxt : ''}</p>
+      ${bloquePruebas}
       <p>Se le informa que cuenta con <strong>cinco (5) días hábiles</strong>, contados a partir del recibo de la presente citación, para controvertir o allegar las pruebas que considere pertinentes y conducentes para esclarecer los hechos, con el fin de que las mismas sean practicadas en la diligencia de descargos, conforme al numeral 2 del artículo 106 del Reglamento Interno de Trabajo.</p>
       <p>Recuerde que puede presentarse a la diligencia con dos personas quienes actuarán como testigos de los descargos, los cuales tienen el fin único de observar el cumplimiento de las garantías constitucionales y legales en el proceso disciplinario que actualmente se tramita. Los mismos no tendrán ni voz ni voto en la diligencia, salvo que vayan a rendir testimonios como pruebas para su defensa.</p>
       <p>La no comparecencia a los descargos constituye la renuncia a rendir las declaraciones sobre lo sucedido por parte del trabajador, entendiéndose así la renuncia a su derecho a la defensa.</p>
