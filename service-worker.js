@@ -1,6 +1,6 @@
 // Service Worker con caché versionado. Al liberar una nueva versión:
 // 1) subir el número en version.json, 2) actualizar APP_VERSION aquí abajo.
-const APP_VERSION = '1.197.0';
+const APP_VERSION = '1.198.0';
 const CACHE_NAME = `kardex-cache-v${APP_VERSION}`;
 
 const APP_SHELL = [
@@ -87,26 +87,62 @@ const APP_SHELL = [
   'icons/icon-512.png',
 ];
 
+// Los archivos se piden de a pocos y no los 77 de golpe. GitHub Pages
+// responde 503 cuando le llega una ráfaga: comprobado el 2026-12-09,
+// pedir el APP_SHELL entero a la vez saca un 503 pasajero en alguno.
+// Antes esa respuesta se guardaba igual (ver pedirArchivo), y de ahí en
+// adelante ese .js era una página de error.
+const LOTE = 6;
+const INTENTOS = 3;
+
+function esperar(ms) {
+  return new Promise((listo) => setTimeout(listo, ms));
+}
+
+// Devuelve la respuesta SOLO si vino bien; si no, revienta y con ella el
+// install entero. Fallar la actualización y quedarse en la versión
+// anterior es mucho mejor que guardar una página de error con el nombre
+// de un .js: el fetch de más abajo tira del caché primero, así que nadie
+// vuelve a pedir ese archivo nunca, el script no corre, su vista no se
+// registra en el Router y el enlace del menú deja de hacer nada (ver
+// js/router.js).
+async function pedirArchivo(url) {
+  let ultimo = null;
+  for (let intento = 1; intento <= INTENTOS; intento++) {
+    try {
+      const respuesta = await fetch(url, { cache: 'reload' });
+      if (respuesta.ok) return respuesta;
+      ultimo = new Error(url + ' respondió ' + respuesta.status);
+    } catch (err) {
+      ultimo = err;
+    }
+    if (intento < INTENTOS) await esperar(intento * 500);
+  }
+  throw ultimo;
+}
+
+// { cache: 'reload' } es clave: cache.addAll() por sí solo puede reusar
+// una copia que el navegador todavía considera "fresca" en su propio
+// caché HTTP (por Last-Modified), aunque ya haya una versión nueva en el
+// servidor. Eso explicaba que, al liberar una versión, algunos archivos
+// se actualizaran y otros se quedaran atrás según cuál tuviera el caché
+// del navegador vencido en ese momento.
+async function llenarCache() {
+  const cache = await caches.open(CACHE_NAME);
+  for (let i = 0; i < APP_SHELL.length; i += LOTE) {
+    await Promise.all(APP_SHELL.slice(i, i + LOTE).map(async (url) => {
+      const respuesta = await pedirArchivo(url);
+      await cache.put(url, respuesta);
+    }));
+  }
+}
+
 self.addEventListener('install', (event) => {
   // Activa esta versión de inmediato en vez de quedarse "esperando" hasta
   // que se cierren todas las pestañas abiertas (lo que en la práctica casi
   // nunca pasa y dejaba a la gente atascada en versiones viejas).
   self.skipWaiting();
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      // { cache: 'reload' } es clave: cache.addAll() por sí solo puede
-      // reusar una copia que el navegador todavía considera "fresca" en su
-      // propio caché HTTP (por Last-Modified), aunque ya haya una versión
-      // nueva en el servidor. Eso explicaba que, al liberar una versión,
-      // algunos archivos se actualizaran y otros se quedaran atrás según
-      // cuál tuviera el caché del navegador vencido en ese momento.
-      Promise.all(
-        APP_SHELL.map((url) =>
-          fetch(url, { cache: 'reload' }).then((response) => cache.put(url, response))
-        )
-      )
-    )
-  );
+  event.waitUntil(llenarCache());
 });
 
 self.addEventListener('activate', (event) => {
@@ -132,16 +168,31 @@ self.addEventListener('fetch', (event) => {
   // Solo interceptar GET same-origin; todo lo demás pasa directo a la red.
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      }).catch(() => cached);
-    })
-  );
+  event.respondWith(responderPeticion(event.request));
 });
+
+async function responderPeticion(request) {
+  const guardado = await caches.match(request);
+  // `guardado.ok` no sobra. cache.put() acepta cualquier respuesta, 503
+  // incluido, así que en un caché armado por una versión anterior puede
+  // haber una página de error guardada con el nombre de un .js. Servirla
+  // deja esa pantalla rota en silencio y para siempre.
+  if (guardado && guardado.ok) return guardado;
+  // Y si había una guardada que no estaba bien, se tira: así el navegador
+  // se cura solo en la siguiente vuelta en vez de arrastrar el error.
+  if (guardado) caches.open(CACHE_NAME).then((cache) => cache.delete(request));
+
+  try {
+    const respuesta = await fetch(request);
+    if (respuesta.ok) {
+      const copia = respuesta.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(request, copia));
+    }
+    return respuesta;
+  } catch (err) {
+    // Sin red: se devuelve lo que haya, aunque no sirva, en vez de un error
+    // del navegador sin explicación.
+    if (guardado) return guardado;
+    throw err;
+  }
+}

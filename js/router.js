@@ -26,9 +26,67 @@ const Router = {
     location.hash = `#/${name}`;
   },
 
+  // Deja anotado el aviso y devuelve al usuario a una vista que SÍ existe.
+  // No se monta la sección rota aunque su HTML esté en la página: sin su
+  // script, esa pantalla muestra el armazón vacío -- ceros y listas sin
+  // nada -- y eso se lee como "no hay nada pendiente", que es mentira.
+  _avisarNoCargo(name) {
+    const enlace = document.querySelector(`[data-nav="${name}"]`);
+    const etiqueta = (enlace ? enlace.textContent.trim() : '') || name;
+    this._avisoPendiente = `No se pudo abrir "${etiqueta}": esa sección no `
+      + 'alcanzó a cargar en este navegador. Recarga la página para '
+      + 'bajarla de nuevo.';
+
+    const destino = (this.current && this.views[this.current])
+      ? this.current
+      : (this.defaultView || 'dashboard');
+    // Si ya estamos en el destino no se toca el hash: cambiarlo por el mismo
+    // valor no dispara hashchange, y el aviso se quedaría sin pintar.
+    if (location.hash === `#/${destino}`) {
+      this._pintarAviso(destino);
+      return;
+    }
+    location.hash = `#/${destino}`;
+  },
+
+  _pintarAviso(viewName) {
+    const texto = this._avisoPendiente;
+    this._avisoPendiente = null;
+    if (!texto) return;
+    const section = document.querySelector(`[data-view="${viewName}"]`);
+    if (!section) return;
+    section.querySelector(':scope > .view-no-cargo')?.remove();
+
+    const banner = document.createElement('div');
+    banner.className = 'view-error view-no-cargo';
+    const span = document.createElement('span');
+    span.textContent = texto;
+    banner.append(span);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-secondary view-error-retry';
+    btn.textContent = 'Recargar';
+    btn.addEventListener('click', () => window.location.reload());
+    banner.append(btn);
+
+    section.prepend(banner);
+  },
+
   _render() {
     const name = (location.hash.replace('#/', '') || this.defaultView || 'dashboard').split('?')[0];
-    if (!this.views[name]) return;
+    // Una vista sin registrar no es un hash mal escrito: es que el archivo
+    // js de esa sección no llegó a correr en este navegador (p. ej. el
+    // service worker guardó una página de error en vez del .js; ver
+    // service-worker.js). Esto era un `return` a secas, y entonces el clic
+    // del menú no hacía absolutamente NADA: cambiaba el hash, la pantalla
+    // se quedaba en la vista anterior y no salía un solo mensaje. Desde
+    // afuera se ve como un módulo que "no sirve" o, peor, como si la
+    // aplicación te hubiera mandado a otra parte.
+    if (!this.views[name]) {
+      this._avisarNoCargo(name);
+      return;
+    }
 
     // Defensa extra además de ocultar los enlaces del menú: si alguien
     // escribe a mano el hash de una sección que su cuenta no tiene
@@ -47,6 +105,11 @@ const Router = {
     document.querySelectorAll('[data-nav]').forEach((el) => {
       el.classList.toggle('active', el.dataset.nav === name);
     });
+
+    // Va antes del guard de abajo a propósito: el aviso de "no cargó" se
+    // pinta sobre la vista a la que se volvió, y esa suele ser la misma en
+    // la que ya se estaba, que es justo el caso que ese guard corta.
+    if (this._avisoPendiente) this._pintarAviso(name);
 
     // Evita re-montar la misma vista dos veces seguidas: al cargar la app
     // sin hash todavía en la URL, fijar location.hash dispara "hashchange"
