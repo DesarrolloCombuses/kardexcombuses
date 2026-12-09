@@ -226,11 +226,20 @@ function pdFechaISO(v) {
 }
 
 // Dias habiles entre dos fechas, como los cuenta el RIT: "cinco (5) dias
-// habiles (entendida de lunes a viernes)" (art. 106 num. 7). NO descuenta
-// festivos, porque Kardex no tiene calendario de festivos. Eso hace que el
-// conteo salga por lo alto y el aviso pueda adelantarse un dia o dos; se
-// prefiere avisar de mas que dejar pasar un proceso vencido.
+// habiles (entendida de lunes a viernes)" (art. 106 num. 7).
+//
+// Desde el 2026-12-09 SI descuenta los festivos de Colombia: el calendario
+// lo trae js/fechas-proceso.js, que es el port del que usa Gestion Humana
+// para fechar las citaciones. Antes se contaba "todo lo que no sea fin de
+// semana" y el comentario de aca lo decia: en una semana con festivo eso
+// cuenta un dia de mas y el aviso de plazo vencido salia antes de tiempo.
+// Un aviso que grita cuando no debe es un aviso que la gente aprende a
+// ignorar, y entonces no sirve el dia que de verdad haya un proceso fuera
+// de plazo.
 function pdHabilesEntre(desdeIso, hastaIso) {
+  if (window.FechasProceso) return window.FechasProceso.habilesEntre(desdeIso, hastaIso);
+  // Sin el calendario, se cuenta de lunes a viernes y se sigue avisando:
+  // quedarse callado por no tener festivos seria peor que contar de mas.
   const a = pdFechaISO(desdeIso);
   const b = pdFechaISO(hastaIso);
   if (!a || !b || b < a) return null;
@@ -255,8 +264,8 @@ function pdCorridosEntre(desdeIso, hastaIso) {
 // cae en el momento: se cae despues, cuando alguien lo discute y ya no hay
 // como devolverse. Por eso se avisa mientras todavia se puede hacer algo.
 //
-// Avisa, no bloquea: el plazo puede estar justificado (la empresa se entero
-// tarde de los hechos) y el conteo de habiles no descuenta festivos.
+// Avisa, no bloquea: el plazo puede estar justificado, por ejemplo cuando la
+// empresa se entero tarde de los hechos.
 function pdAvisosPlazos(p, hoyIso) {
   const avisos = [];
   const hechos = p.fecha_hechos || '';
@@ -356,10 +365,19 @@ Router.register('procesos-disciplinarios', {
   _pruebasNuevas: [],
   _pruebaSeq: 0,
 
+  // Los hechos de la citación que se esté escribiendo: uno por falta, con su
+  // título «Presunto…» y su relato. Vacío = la citación usa el campo de
+  // hechos reportados como el relato de un único hecho, que es lo que hacen
+  // los 471 procesos importados.
+  _hechos: [],
+  _hechoSeq: 0,
+
   async onEnter() {
     if (!this._bound) {
       document.getElementById('pd-form').addEventListener('submit', (e) => this._submit(e));
       document.getElementById('pd-falta-agregar').addEventListener('change', () => this._agregarFalta());
+      document.getElementById('pd-hecho-agregar').addEventListener('click', () => this._agregarHecho());
+      document.getElementById('pd-hechos-proponer').addEventListener('click', () => this._proponerHechos());
       // La fecha de citación decide qué procesos cuentan como anteriores.
       document.getElementById('pd-fecha-citacion').addEventListener('change', () => this._pintarEscala());
       document.getElementById('pd-normas-libre').addEventListener('click', () => this._devolverNormasLibres());
@@ -381,6 +399,7 @@ Router.register('procesos-disciplinarios', {
       // las faltas y el del resumen de numerales se ven como si
       // faltara algo por cargar.
       this._pintarFaltas();
+      this._pintarHechos();
       this._recomponerNormas();
       this._bound = true;
     }
@@ -540,6 +559,9 @@ Router.register('procesos-disciplinarios', {
     caja.querySelectorAll('[data-quitar-falta]').forEach((b) => {
       b.addEventListener('click', () => this._quitarFalta(b.dataset.quitarFalta));
     });
+    // Cuántas faltas hay cambia lo que dice la caja de los hechos: con dos
+    // faltas y un solo hecho, el documento sale fuera del formato aprobado.
+    this._pistaHechos();
     caja.querySelectorAll('[data-subir-falta]').forEach((b) => {
       b.addEventListener('click', () => this._moverFalta(b.dataset.subirFalta, -1));
     });
@@ -1033,7 +1055,7 @@ Router.register('procesos-disciplinarios', {
       <div class="modal-section">
         <h3 class="modal-section-title">Documentos</h3>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
-          <button type="button" class="btn-secondary" data-doc="citacion">Citación a descargos</button>
+          <button type="button" class="btn-secondary" id="pd-citacion-word">Citación a descargos (Word)</button>
           <button type="button" class="btn-secondary" data-doc="acta">${p.asistencia === 'no' ? 'Acta de no comparecencia' : p.asistencia === 'si' ? 'Diligencia de descargos' : 'Acta de la diligencia'}</button>
           <button type="button" class="btn-secondary" data-doc="sancion"${p.tipo_decision ? '' : ' disabled title="Registra primero la decisión"'}>Decisión / sanción</button>
         </div>
@@ -1130,6 +1152,7 @@ Router.register('procesos-disciplinarios', {
     });
     this._pintarMiniaturas(p);
     document.getElementById('pd-prueba-input').addEventListener('change', (e) => this._subirPruebas(p, e.target.files));
+    document.getElementById('pd-citacion-word').addEventListener('click', () => this._citacionWord(p));
     document.getElementById('pd-editar').addEventListener('click', () => this._editar(p));
     document.getElementById('pd-borrar').addEventListener('click', () => this._borrar(p));
     document.getElementById('pd-paso-descargos').addEventListener('submit', (e) => this._guardarDescargos(e, p));
@@ -1233,7 +1256,7 @@ Router.register('procesos-disciplinarios', {
       ${plazos.length ? `<div class="modal-section">
         <h3 class="modal-section-title">Plazos del Art. 106 del RIT</h3>
         <ul class="pd-plazos">${plazos.map((t) => `<li>${pdEsc(t)}</li>`).join('')}</ul>
-        <p class="form-msg">Son avisos, no bloqueos: el plazo puede estar justificado, y los días hábiles se cuentan sin descontar festivos.</p>
+        <p class="form-msg">Son avisos, no bloqueos: el plazo puede estar justificado. Los días hábiles se cuentan de lunes a viernes, descontando los festivos de Colombia.</p>
       </div>` : ''}
 
       <div class="modal-section">
@@ -1472,6 +1495,19 @@ Router.register('procesos-disciplinarios', {
   },
 
   async _generarDocumento(p, tipo) {
+    // La citación YA NO sale de acá. El kit de Gestión Humana prohíbe
+    // producirla con HTML -- es lo que reportaron como "sale sin el formato
+    // correcto" -- y la hace la Edge Function, montando el cuerpo dentro de
+    // la hoja membrete (ver _citacionWord).
+    //
+    // Esto revienta en vez de imprimir: el camino de HTML sigue escrito más
+    // abajo porque el acta y la decisión lo usan, y un botón que vuelva a
+    // apuntar acá con 'citacion' sacaría otra vez el documento equivocado,
+    // sin que nadie lo note hasta que lo vea Gestión Humana.
+    if (tipo === 'citacion') {
+      throw new Error('La citación se genera con _citacionWord(): el formato '
+        + 'aprobado sale de la hoja membrete, no de HTML.');
+    }
     let asistenciaNueva = null;
     if (tipo !== 'citacion' && !String(p.asistencia || '').trim()) {
       if (String(p.acta_descargos || '').trim()) {
@@ -1875,6 +1911,170 @@ Router.register('procesos-disciplinarios', {
     });
   },
 
+  // ---- Los hechos de la citación ----------------------------------------
+  //
+  // El formato aprobado pide UN HECHO POR CADA FALTA, numerado, con un título
+  // en negrita que empieza por «Presunto» o «Presunta» y termina con la
+  // fecha, seguido del relato. El campo de «Hechos reportados» de arriba es
+  // uno solo y de texto libre: con varias faltas no se puede repartir sin
+  // inventar, porque quién escribe la citación es quien sabe qué parte de los
+  // hechos corresponde a qué falta.
+
+  _nuevoHecho(datos = {}) {
+    this._hechoSeq += 1;
+    return {
+      clave: `h${this._hechoSeq}`,
+      titulo: datos.titulo || '',
+      texto: datos.texto || '',
+      falta_num: Number.isFinite(Number(datos.falta_num)) && Number(datos.falta_num) > 0
+        ? Number(datos.falta_num) : null,
+    };
+  },
+
+  _agregarHecho(datos) {
+    this._hechos.push(this._nuevoHecho(datos));
+    this._pintarHechos();
+  },
+
+  _quitarHecho(clave) {
+    this._hechos = this._hechos.filter((h) => h.clave !== clave);
+    this._pintarHechos();
+  },
+
+  _moverHecho(clave, paso) {
+    const i = this._hechos.findIndex((h) => h.clave === clave);
+    const j = i + paso;
+    if (i < 0 || j < 0 || j >= this._hechos.length) return;
+    const copia = this._hechos.slice();
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+    this._hechos = copia;
+    this._pintarHechos();
+  },
+
+  _limpiarHechos() {
+    this._hechos = [];
+    this._pintarHechos();
+  },
+
+  // Propone un hecho por cada falta marcada. El título sale de la CONDUCTA
+  // que se marcó arriba, cuando la hay: así el documento dice «Presunto
+  // incumplimiento del protocolo de comunicación» y no «Presunta falta del
+  // artículo 108, numeral 109», que es verdad pero no se entiende.
+  //
+  // El relato NO se reparte: se deja vacío y la persona lo escribe. Partir el
+  // texto libre de arriba en pedazos sería adivinar qué frase va con qué
+  // falta, y lo que saliera mal nadie lo vería hasta que lo discutieran.
+  _proponerHechos() {
+    const fecha = (document.getElementById('pd-fecha-hechos') || {}).value || '';
+    const cola = fecha ? ` (${window.DatosCitacion ? window.DatosCitacion.fechaCorta(fecha) : fecha})` : '';
+    const porConducta = (this._conductasSel || [])
+      .map((id) => (window.RIT && window.RIT.hechoDe ? window.RIT.hechoDe(id) : null))
+      .filter(Boolean);
+
+    const nuevos = [];
+    this._faltasSel.forEach((n, i) => {
+      // Las conductas marcadas se reparten en orden entre las faltas. Es una
+      // propuesta, no una correspondencia real: la persona la corrige.
+      const base = porConducta[i] || porConducta[0]
+        || `Presunta falta del artículo 108, numeral ${n}`;
+      nuevos.push(this._nuevoHecho({ titulo: `${base}${cola}`, falta_num: n }));
+    });
+    if (!nuevos.length) {
+      const base = porConducta[0] || 'Presunta falta disciplinaria';
+      nuevos.push(this._nuevoHecho({ titulo: `${base}${cola}` }));
+    }
+    // Lo que ya estuviera escrito NO se pisa: se conservan los hechos que
+    // tengan relato, y se agregan los que falten.
+    const conRelato = this._hechos.filter((h) => h.texto.trim());
+    this._hechos = conRelato.concat(
+      nuevos.filter((x) => !conRelato.some((h) => h.falta_num === x.falta_num && x.falta_num !== null)),
+    );
+    this._pintarHechos();
+  },
+
+  _pintarHechos() {
+    const caja = document.getElementById('pd-hechos-lista');
+    if (!caja) return;
+    const faltas = window.CATALOGO_FALTAS || [];
+    const total = this._hechos.length;
+    caja.innerHTML = this._hechos.map((h, i) => {
+      const f = h.falta_num ? faltas.find((x) => x.n === h.falta_num) : null;
+      const malTitulo = h.titulo.trim() && !/^Presunt[oa] /.test(h.titulo.trim());
+      return `
+      <div class="pd-hecho" data-hecho="${pdEsc(h.clave)}">
+        <span class="pd-hecho-num">${i + 1}.</span>
+        <span class="pd-hecho-campos">
+          <input type="text" data-hecho-titulo="${pdEsc(h.clave)}" value="${pdEsc(h.titulo)}"
+                 placeholder="Presunto incumplimiento de… (25/11/2026)" />
+          ${malTitulo ? '<span class="pd-hecho-aviso">El título tiene que empezar por «Presunto» o «Presunta»: mientras no haya decisión, los hechos son presuntos.</span>' : ''}
+          <textarea rows="3" data-hecho-texto="${pdEsc(h.clave)}"
+                    placeholder="El 25 de noviembre de 2026, siendo las 12:28, usted presuntamente…">${pdEsc(h.texto)}</textarea>
+          ${h.falta_num ? `<span class="pd-hecho-falta">Falta ${h.falta_num}${f ? ` · ${pdEsc(f.d)}` : ''}</span>` : ''}
+        </span>
+        <span class="pd-hecho-botones">
+          ${i > 0 ? `<button type="button" class="btn-secondary" data-subir-hecho="${pdEsc(h.clave)}" title="Subirlo">↑</button>` : ''}
+          ${i < total - 1 ? `<button type="button" class="btn-secondary" data-bajar-hecho="${pdEsc(h.clave)}" title="Bajarlo">↓</button>` : ''}
+          <button type="button" class="btn-secondary" data-quitar-hecho="${pdEsc(h.clave)}" style="color:var(--danger-text)" title="Quitarlo">✕</button>
+        </span>
+      </div>`;
+    }).join('');
+
+    // El título y el relato se guardan mientras se escribe, no al salir del
+    // campo: mover o quitar un hecho vuelve a pintar la lista, y lo que no
+    // esté en el estado se pierde sin que nadie lo note.
+    caja.querySelectorAll('[data-hecho-titulo]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const h = this._hechos.find((x) => x.clave === inp.dataset.hechoTitulo);
+        if (h) h.titulo = inp.value;
+      });
+      // El aviso de «Presunto» aparece al salir del campo, no en cada letra:
+      // mientras se escribe «Pre…» todavía no está mal.
+      inp.addEventListener('blur', () => { this._pintarHechos(); this._pistaHechos(); });
+    });
+    caja.querySelectorAll('[data-hecho-texto]').forEach((ta) => {
+      ta.addEventListener('input', () => {
+        const h = this._hechos.find((x) => x.clave === ta.dataset.hechoTexto);
+        if (h) h.texto = ta.value;
+      });
+    });
+    caja.querySelectorAll('[data-quitar-hecho]').forEach((b) => {
+      b.addEventListener('click', () => { this._quitarHecho(b.dataset.quitarHecho); this._pistaHechos(); });
+    });
+    caja.querySelectorAll('[data-subir-hecho]').forEach((b) => {
+      b.addEventListener('click', () => this._moverHecho(b.dataset.subirHecho, -1));
+    });
+    caja.querySelectorAll('[data-bajar-hecho]').forEach((b) => {
+      b.addEventListener('click', () => this._moverHecho(b.dataset.bajarHecho, 1));
+    });
+    this._pistaHechos();
+  },
+
+  // Dice en qué queda la citación con lo que hay escrito. Sin esto, dejar la
+  // caja vacía no se distingue de haberla llenado: el documento sale igual y
+  // solo leyéndolo entero se nota qué trae.
+  _pistaHechos() {
+    const pista = document.getElementById('pd-hechos-pista');
+    if (!pista) return;
+    const escritos = this._hechos.filter((h) => h.titulo.trim() && h.texto.trim()).length;
+    const incompletos = this._hechos.length - escritos;
+    const nFaltas = this._faltasSel.length;
+    if (!this._hechos.length) {
+      pista.textContent = nFaltas > 1
+        ? `Vacío: la citación va a contar los hechos como UNO solo, con el texto de «Hechos reportados» como relato, aunque hay ${nFaltas} faltas marcadas. El formato aprobado pide uno por falta.`
+        : 'Vacío: la citación va a usar el texto de «Hechos reportados» como el relato de un único hecho.';
+      pista.className = nFaltas > 1 ? 'form-msg error' : 'muted';
+      return;
+    }
+    let texto = `${escritos} hecho${escritos === 1 ? '' : 's'} para la citación`;
+    if (nFaltas) texto += `, para ${nFaltas} falta${nFaltas === 1 ? '' : 's'} marcada${nFaltas === 1 ? '' : 's'}`;
+    texto += '.';
+    if (incompletos) {
+      texto += ` ${incompletos} sin título o sin relato: ${incompletos === 1 ? 'ese no sale' : 'esos no salen'} en el documento.`;
+    }
+    pista.textContent = texto;
+    pista.className = incompletos ? 'form-msg error' : 'muted';
+  },
+
   _pistaPruebas(p) {
     const pista = document.getElementById('pd-pruebas-pista');
     if (!pista) return;
@@ -2018,6 +2218,12 @@ Router.register('procesos-disciplinarios', {
     // agregan nuevas, y la lista de espera arranca vacia.
     this._limpiarPruebasNuevas();
     this._pistaPruebas(p);
+    // Los hechos que ya tenga, en su orden. No se inventa ninguno: un proceso
+    // sin hechos escritos se edita igual de vacío que como se guardó.
+    this._hechos = (p.hechos || []).slice()
+      .sort((a, b) => (a.orden || 0) - (b.orden || 0))
+      .map((h) => this._nuevoHecho(h));
+    this._pintarHechos();
     set('pd-fecha-citacion', (p.fecha_citacion || '').slice(0, 10));
     set('pd-hora-citacion', pdHora(p.hora_citacion));
     // Las faltas: la principal sale de la columna `falta` (texto, como
@@ -2096,6 +2302,7 @@ Router.register('procesos-disciplinarios', {
     this._informeCedula = null;
     this._limpiarPruebasNuevas();
     this._pistaPruebas(null);
+    this._limpiarHechos();
     this._llenarInformes(null);
     this._devolverNormasLibres();
     this._pintarFaltas();
@@ -2182,10 +2389,11 @@ Router.register('procesos-disciplinarios', {
       try {
         await DB.guardarFaltasProceso(id, this._faltasSel);
         await DB.guardarNormasProceso(id, this._normasSel);
+        await DB.guardarHechosProceso(id, this._hechos);
       } catch (errDetalle) {
         Loading.hide();
         btn.disabled = false;
-        msg.textContent = 'El proceso se guardó, pero no se pudieron guardar las faltas y los numerales: '
+        msg.textContent = 'El proceso se guardó, pero no se pudieron guardar las faltas, los numerales o los hechos: '
           + pdMensajeError(errDetalle) + ' Ábrelo con «Editar» y vuelve a marcarlos.';
         msg.className = 'form-msg error';
         await this._load();
@@ -2213,27 +2421,27 @@ Router.register('procesos-disciplinarios', {
         msg.textContent = (editando ? 'Proceso actualizado' : 'Proceso creado')
           + `, pero ${pruebasFallidas.length === 1 ? 'una prueba no se pudo subir' : `${pruebasFallidas.length} pruebas no se pudieron subir`}`
           + ` \u2014 ${pruebasFallidas.join(' | ')}. `
-          // Al editar no se abre ninguna citacion: decir que "la que se abre
-          // no las lleva" seria afirmar algo que no pasa.
+          // Al editar no se genera ninguna citacion: decir que "la que se
+          // genera no las lleva" seria afirmar algo que no pasa.
           + (editando
             ? 'Adj\u00fantalas desde \u00abVer detalle\u00bb y vuelve a generar la citaci\u00f3n.'
-            : 'La citaci\u00f3n que se abre NO las lleva: adjunt\u00e1ndolas desde '
+            : 'La citaci\u00f3n que se genera NO las lleva: adjunt\u00e1ndolas desde '
               + '\u00abVer detalle\u00bb y volviendo a generarla, s\u00ed.');
         msg.className = 'form-msg error';
       }
-      // Al crear se abre la citación de una: el proceso existe para citar.
-      // Se pide completo porque el documento usa los campos largos, que el
-      // listado ya no trae.
+      // Al crear se genera la citación de una: el proceso existe para citar.
+      // Se pide completo porque el documento usa los campos largos y los
+      // hechos, que el listado no trae.
       //
-      // Va en su propio try: el proceso YA quedó guardado, y si falla traerlo
-      // para imprimir, el mensaje no puede decir "no se pudo guardar". Eso
+      // Va en su propio try: el proceso YA quedó guardado, y si falla generar
+      // el documento, el mensaje no puede decir "no se pudo guardar". Eso
       // haría que alguien lo volviera a crear y quedara duplicado.
       if (!editando && id) {
         try {
-          this._generarDocumento(await DB.getProcesoDisciplinario(id), 'citacion');
+          await this._citacionWord(await DB.getProcesoDisciplinario(id));
         } catch (err) {
-          msg.textContent = 'Proceso creado, pero no se pudo abrir la citación: '
-            + pdMensajeError(err) + ' Ábrela desde “Ver detalle”.';
+          msg.textContent = 'Proceso creado, pero no se pudo generar la citación: '
+            + pdMensajeError(err) + ' Genérala desde “Ver detalle”.';
           msg.className = 'form-msg error';
         }
       }
@@ -2244,6 +2452,114 @@ Router.register('procesos-disciplinarios', {
       btn.disabled = false;
       Loading.hide();
     }
+  },
+
+  // ---- La citación en Word ------------------------------------------------
+  //
+  // El documento lo arma la Edge Function kardex-citacion-docx, montando el
+  // cuerpo dentro de la hoja membrete. Acá se junta lo que la función
+  // necesita y que solo el navegador sabe: el informe vinculado, quién firma,
+  // si hay reincidencia, y las evidencias reducidas.
+  //
+  // No se imprime en pantalla y no se abre ninguna ventana: se descarga el
+  // .docx. El PDF lo saca la persona desde Word, que es lo que manda el kit
+  // (el PDF es la conversión de ese .docx, no un PDF dibujado aparte).
+
+  // Si la persona ya viene por segunda vez por alguna de las faltas del
+  // proceso. Con reincidencia, la citación agrega la nota de los arts. 102 y
+  // 103 del RIT, que es la que sirve para calificar la falta como grave.
+  //
+  // Se cuenta sobre los procesos que la cuenta puede ver. Si viera menos de
+  // los que hay, el número saldría corto -- que es el lado prudente: de los
+  // dos errores, afirmar una reincidencia que no existe es el que se puede
+  // discutir.
+  _hayReincidencia(p) {
+    const nums = pdFaltasDe(p);
+    if (!nums || !nums.size) return false;
+    return [...nums].some((n) => {
+      const conteo = pdVezPorFalta({
+        empleado_cedula: p.empleado_cedula,
+        falta: `${n}. `,
+        id: p.id,
+        fecha_citacion: p.fecha_citacion || null,
+      }, this._procesos);
+      return !!conteo && conteo.vez > 1;
+    });
+  },
+
+  async _citacionWord(p) {
+    if (!window.CitacionWord) {
+      alert('No se cargó el generador de la citación. Recarga la página.');
+      return;
+    }
+    const msg = document.getElementById('pd-detalle-msg');
+    const decir = (texto, clase) => {
+      if (msg) {
+        msg.textContent = texto;
+        msg.className = `form-msg ${clase || ''}`.trim();
+      } else if (clase === 'error') {
+        alert(texto);
+      }
+    };
+
+    // El informe, cuando lo hay. Puede fallar por permisos: los informes son
+    // otro módulo con otro permiso, y una cuenta puede ver el proceso sin
+    // poder ver el informe. En ese caso la citación sale SIN decir que exista
+    // un FO-GH-06, en vez de nombrar un documento que no se pudo leer.
+    let informe = null;
+    if (p.informe_id) {
+      try {
+        informe = await DB.getInformeDisciplinario(p.informe_id);
+      } catch {
+        informe = null;
+      }
+    }
+
+    Loading.show('Armando la citación\u2026');
+    decir('');
+    try {
+      const r = await CitacionWord.generar(p, {
+        informe,
+        firmante: this._firmante(),
+        reincidencia: this._hayReincidencia(p),
+      });
+      Loading.hide();
+      this._avisosCitacion(r);
+    } catch (err) {
+      Loading.hide();
+      decir('No se pudo generar la citación: ' + CitacionWord.mensajeError(err)
+        + ' El documento NO se descargó.', 'error');
+    }
+  },
+
+  // Los avisos son los datos que el ERP no tiene y el documento sí nombra. El
+  // documento ya está descargado: no son un bloqueo, son la lista de lo que
+  // hay que revisar antes de firmarlo. Van en un modal y no en una línea
+  // porque suelen ser cuatro o cinco, y una línea de cuatro avisos no se lee.
+  _avisosCitacion(r) {
+    if (!r.avisos.length) {
+      const msg = document.getElementById('pd-detalle-msg');
+      if (msg) {
+        msg.textContent = `Se descargó ${r.nombre}. Ábrelo en Word y expórtalo a PDF.`;
+        msg.className = 'form-msg success';
+      }
+      return;
+    }
+    const backdrop = document.getElementById('modal-backdrop');
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-section">
+        <h3 class="modal-section-title">Se descargó ${pdEsc(r.nombre)}</h3>
+        <p class="muted">Ábrelo en Word y expórtalo a PDF. Antes de firmarlo, revisa
+          ${r.avisos.length === 1 ? 'esto' : 'estas ' + r.avisos.length + ' cosas'}:</p>
+        <ul class="pd-avisos-numerales">
+          ${r.avisos.map((a) => `<li>${pdEsc(a)}</li>`).join('')}
+        </ul>
+        <div><button type="button" id="pd-avisos-cerrar">Entendido</button></div>
+      </div>`;
+    backdrop.classList.remove('hidden');
+    document.getElementById('pd-avisos-cerrar').addEventListener('click', () => {
+      backdrop.classList.add('hidden');
+    });
   },
 
   // ---- Importación del programa anterior ---------------------------------

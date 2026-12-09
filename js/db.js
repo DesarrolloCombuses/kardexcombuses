@@ -1318,6 +1318,19 @@ const DB = {
     return Object.fromEntries((data || []).map((d) => [d.path, d.signedUrl]));
   },
 
+  // El archivo en si, no un enlace. Para la citacion en Word hace falta el
+  // contenido: las evidencias viajan dentro de la peticion a la Edge
+  // Function, porque el navegador tiene que reducirlas antes de mandarlas y
+  // un enlace firmado no serviria -- la funcion no usa la service_role key y
+  // no puede bajar nada que la cuenta no pueda bajar por si misma.
+  async descargarDeBucket(bucket, path) {
+    const { data, error } = await window.supabaseClient.storage
+      .from(bucket)
+      .download(path);
+    if (error) throw error;
+    return data;
+  },
+
   async getSignedUrl(bucket, path, expiresInSeconds = 3600) {
     if (!path) return null;
     const { data, error } = await window.supabaseClient.storage
@@ -2495,7 +2508,8 @@ const DB = {
     'id', 'origen_key', 'employee_id', 'empleado_cedula', 'empleado_nombre',
     'empleado_cargo', 'empleado_area', 'empleado_interno', 'empleado_ruta',
     'empleado_fecha_ingreso', 'vehiculo_propietario', 'celular', 'correo',
-    'fecha_hechos', 'fecha_registro', 'motivo', 'normas', 'pruebas_texto',
+    'fecha_hechos', 'fecha_conocimiento', 'fecha_registro', 'motivo',
+    'normas', 'pruebas_texto',
     'falta', 'falta_numero', 'sancion_primera', 'sancion_segunda',
     'sancion_tercera', 'sancion_cuarta', 'fecha_citacion', 'hora_citacion',
     'asistencia', 'fecha_descargos', 'hora_descargos_inicio',
@@ -2551,7 +2565,8 @@ const DB = {
       .select(`${this._COLS_PROCESO}`
         + ', pruebas:kardex_procesos_disc_pruebas(id, archivo_url, archivo_nombre, descripcion, orden, created_at)'
         + ', faltas:kardex_procesos_disc_faltas(id, falta_num, orden)'
-        + ', normas_sel:kardex_procesos_disc_normas(id, articulo, num, orden)')
+        + ', normas_sel:kardex_procesos_disc_normas(id, articulo, num, orden)'
+        + ', hechos:kardex_procesos_disc_hechos(id, orden, titulo, texto, falta_num)')
       .eq('id', id)
       .single();
     if (error) throw error;
@@ -2668,6 +2683,37 @@ const DB = {
     if (!filas.length) return;
     const { error } = await window.supabaseClient
       .from('kardex_procesos_disc_normas')
+      .insert(filas);
+    if (error) throw error;
+  },
+
+  // Los hechos de la citación, uno por falta. Mismo criterio que las faltas
+  // y los numerales: se borran y se vuelven a insertar.
+  //
+  // `motivo` NO se toca. Un proceso sin hechos acá imprime `motivo` como el
+  // relato del único hecho, que es lo que hacen los 471 importados.
+  async guardarHechosProceso(procesoId, hechos) {
+    const { data: sessionData } = await window.supabaseClient.auth.getSession();
+    const email = sessionData?.session?.user?.email || null;
+    const { error: errBorrar } = await window.supabaseClient
+      .from('kardex_procesos_disc_hechos')
+      .delete()
+      .eq('proceso_id', procesoId);
+    if (errBorrar) throw errBorrar;
+    const filas = (hechos || [])
+      .filter((h) => h && String(h.titulo || '').trim() && String(h.texto || '').trim())
+      .map((h, i) => ({
+        proceso_id: procesoId,
+        orden: i,
+        titulo: String(h.titulo).trim(),
+        texto: String(h.texto).trim(),
+        falta_num: Number.isFinite(Number(h.falta_num)) && Number(h.falta_num) > 0
+          ? Number(h.falta_num) : null,
+        creado_por_email: email,
+      }));
+    if (!filas.length) return;
+    const { error } = await window.supabaseClient
+      .from('kardex_procesos_disc_hechos')
       .insert(filas);
     if (error) throw error;
   },

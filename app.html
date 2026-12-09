@@ -2754,6 +2754,26 @@
               <div id="pd-faltas-lista"></div>
               <div id="pd-escala" class="hidden"></div>
 
+              <!-- Los hechos de la citación, uno por cada falta.
+                   El formato aprobado los numera y pide para cada uno un
+                   título en negrita que empiece por «Presunto» o «Presunta» y
+                   termine con la fecha, seguido del relato. Acá arriba hay UN
+                   solo campo de hechos (texto libre), y con varias faltas eso
+                   no se puede repartir sin inventar: quien escribe la
+                   citación es quien sabe qué parte de los hechos va con qué
+                   falta.
+                   Si se deja vacío, la citación usa el texto de arriba como
+                   el relato de un único hecho. -->
+              <fieldset class="pd-hechos-caja">
+                <legend>Hechos de la citación <span class="pd-pista">(uno por cada falta)</span></legend>
+                <p id="pd-hechos-pista" class="muted" style="margin:0 0 0.6rem"></p>
+                <div id="pd-hechos-lista"></div>
+                <div class="pd-hechos-botones">
+                  <button type="button" id="pd-hechos-proponer" class="btn-secondary">Proponer uno por falta</button>
+                  <button type="button" id="pd-hecho-agregar" class="btn-secondary">Agregar un hecho</button>
+                </div>
+              </fieldset>
+
               <!-- Los numerales, uno a uno y en el orden del reglamento.
                    Antes acá había un select que pegaba el ARTÍCULO COMPLETO
                    en el campo de texto de abajo. -->
@@ -4355,6 +4375,12 @@
   <script src="js/catalogo-faltas.js"></script>
   <script src="js/catalogo-rit.js"></script>
   <script src="js/rit-numerales.js"></script>
+  <!-- El calendario de dias habiles de Colombia y el mapeador del proceso
+       al JSON de la citacion. Van DESPUES de los catalogos del RIT: el
+       mapeador lee window.RIT para armar la seccion de normas. -->
+  <script src="js/fechas-proceso.js"></script>
+  <script src="js/datos-citacion.js"></script>
+  <script src="js/citacion-word.js"></script>
   <script src="js/documentos-disciplinarios.js"></script>
   <script src="js/hoja-procesos.js"></script>
   <script src="js/views/procesos-disciplinarios.js"></script>

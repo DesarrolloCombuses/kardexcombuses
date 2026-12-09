@@ -120,7 +120,7 @@
     f(105,'Ingresar memorias USB o cualquier dispositivo con el fin de compartir o grabar información',[LA,S(2),S(5),FG]),
     f(106,'Violar el compromiso de exclusividad de servicios pactado en el contrato de trabajo, prestando servicios profesionales a terceros',[FG,'','','']),
     f(107,'El incumplimiento de memorandos, directrices, circulares de carácter informativo',[FG,'','','']),
-    f(108,'Incumplir con el perfil de cargos y funciones, no realizar las funciones asignadas por su jefe o superior o cualquier representante del empleador en los términos estipulados y tiempos asignados',[FG,'','','']),
+    f(108,'Incumplir con el perfil de cargos y funciones, no realizar las funciones asignadas por su jefe o superior o cualquier representante del empleador en los términos estipulados y tiempos asignados para ello',[FG,'','','']),
     f(109,'Incumplir las políticas definidas por la empresa en el manual de políticas y procedimientos de la compañía',[FG,'','','']),
     f(110,'Destruir las instalaciones de la compañía y/o dejar perder las herramientas de trabajo, los elementos de protección personal y pertenencias de la compañía o de los compañeros, de manera intencional o por desatención',[FG,'','','']),
     f(111,'Realizar actos considerados inmorales, inaceptables o delictivos dentro de las instalaciones de la compañía o con uso del uniforme de la compañía',[FG,'','','']),
