@@ -110,6 +110,13 @@
   .anexo-item img{max-width:100%;max-height:9.2cm;object-fit:contain;border:1px solid #ccc}
   .anexo-item figcaption{font-size:8.5pt;margin-top:4px;line-height:1.25}
   .anexo-otros{font-size:9pt;margin-top:14px}
+  /* Las pruebas con su letra. No es una lista con vinetas ni un <ol>
+     automatico: la letra tiene que ser LA MISMA que la del anexo, y la
+     pone quien conoce el orden, no el navegador. */
+  .pruebas-lista{list-style:none;margin:5px 0 8px;padding:0 0 0 16px}
+  .pruebas-lista li{margin:2px 0;text-align:justify;line-height:1.3}
+  .pruebas-letra{font-weight:bold}
+  .pruebas-archivo{color:#555;font-size:8.5pt}
   .firmas-sanc{display:flex;justify-content:space-between;gap:40px;margin-top:34px;page-break-inside:avoid}
   .firmas-sanc .fs-col{flex:1;text-align:center}
   .firmas-sanc .fs-col p{text-align:center;margin:3px 0}
@@ -173,17 +180,26 @@
       // `src` ya viene como data URI (lo arma la vista): un enlace firmado
       // del bucket expira en una hora y el documento se quedaria sin
       // evidencia al reabrirlo o al pasarlo a PDF.
+      // Las pruebas en orden, cada una con su letra. La arma la vista.
+      const lista = (p.pruebasLista || []).filter((x) => x && x.letra);
       const evid = (p.evidencias || []).filter((e) => e && e.src);
-      const noImagen = (p.evidenciasOtras || []).filter(Boolean);
-      const anexo = (evid.length || noImagen.length) ? `
+      const sinImagen = lista.filter((x) => !x.esImagen);
+      // Como se nombra una prueba: por lo que es, y el nombre del archivo
+      // entre parentesis. Al reves -- que era lo que habia -- el documento
+      // dice "WhatsApp Image 2026-06-15 at 14.32.08.jpeg" y el trabajador
+      // no sabe que le estan poniendo de presente.
+      const nombrar = (x) => (x.descripcion
+        ? esc(x.descripcion) + (x.archivo ? ` <span class="pruebas-archivo">(${esc(x.archivo)})</span>` : '')
+        : esc(x.archivo || 'Prueba sin describir'));
+      const anexo = (evid.length || sinImagen.length) ? `
       <div class="anexo">
-        <h2>Anexo — Evidencias del informe disciplinario</h2>
+        <h2>Anexo — Pruebas que se ponen de presente</h2>
         ${evid.length ? `<div class="anexo-grid">${evid.map((e) => `
           <figure class="anexo-item">
-            <img src="${e.src}" alt="Evidencia">
-            ${e.leyenda ? `<figcaption>${esc(e.leyenda)}</figcaption>` : ''}
+            <img src="${e.src}" alt="Prueba ${esc(e.letra)}">
+            <figcaption><span class="pruebas-letra">${esc(e.letra)})</span> ${esc(e.leyenda || '')}</figcaption>
           </figure>`).join('')}</div>` : ''}
-        ${noImagen.length ? `<p class="anexo-otros"><strong>Otras pruebas que no son imagen</strong> (se ponen de presente en la diligencia): ${esc(noImagen.join(', '))}.</p>` : ''}
+        ${sinImagen.length ? `<p class="anexo-otros"><strong>Pruebas que no son imagen</strong> y se ponen de presente en la diligencia:<br>${sinImagen.map((x) => `<span class="pruebas-letra">${esc(x.letra)})</span> ${nombrar(x)}`).join('<br>')}</p>` : ''}
       </div>` : '';
       // Antes esta frase salía SIEMPRE, hubiera pruebas o no: en 460 de los
       // 471 procesos importados decía "cuenta con las siguientes pruebas,
@@ -192,9 +208,12 @@
       // RIT, num. 2): afirmarlo sin listar nada es justo la contradicción
       // que sirve para pedir la nulidad de la sanción. No se cambia una
       // palabra de la frase -- deja de salir en falso, nada más.
-      const hayQuePonerDePresente = !!(pruebasTxt || evid.length || noImagen.length);
+      const hayQuePonerDePresente = !!(pruebasTxt || lista.length);
       const bloquePruebas = hayQuePonerDePresente
         ? `<p>La empresa cuenta con las siguientes pruebas, que se le ponen de presente para que ejerza su derecho a la defensa.${pruebasTxt ? '<br>' + pruebasTxt : ''}</p>`
+          + (lista.length
+            ? `<ul class="pruebas-lista">${lista.map((x) => `<li><span class="pruebas-letra">${esc(x.letra)})</span> ${nombrar(x)}</li>`).join('')}</ul>`
+            : '')
         : '';
       cuerpo = `
       <p class="lugar2">${esc(cf.ciudad)}, ${hoy}</p>

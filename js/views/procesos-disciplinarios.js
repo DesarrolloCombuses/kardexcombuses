@@ -92,6 +92,27 @@ function pdNumeroFalta(texto) {
   return porTexto ? porTexto.n : null;
 }
 
+// TODAS las faltas de un proceso, como numeros.
+//
+// Son dos sitios, y hay que mirar los dos: la columna `falta` (la principal,
+// y la unica que traen los 471 procesos importados) y la tabla
+// kardex_procesos_disc_faltas, donde van las demas desde que la ficha
+// permite poner varias.
+//
+// Si esto mirara solo la columna, una falta registrada como secundaria no
+// contaria como antecedente y la escala del Art. 108 se quedaria corta sin
+// avisar: primera vez donde iba tercera.
+function pdFaltasDe(x) {
+  const nums = new Set();
+  const principal = pdNumeroFalta(x.falta);
+  if (principal) nums.add(principal);
+  (x.faltas || []).forEach((f) => {
+    const n = Number(f && f.falta_num !== undefined ? f.falta_num : f);
+    if (Number.isFinite(n) && n > 0) nums.add(n);
+  });
+  return nums;
+}
+
 // La escala que le aplica a ESTE proceso.
 //
 // Se prefiere la copia que se guardó al crearlo (sancion_primera..cuarta):
@@ -125,13 +146,13 @@ function pdVezPorFalta(p, todos) {
   const otros = (todos || []).filter((x) => x.empleado_cedula === cedula
     && x.id !== p.id
     && (!p.fecha_citacion || !x.fecha_citacion || x.fecha_citacion < p.fecha_citacion));
-  const mismos = n ? otros.filter((x) => pdNumeroFalta(x.falta) === n) : [];
+  const mismos = n ? otros.filter((x) => pdFaltasDe(x).has(n)) : [];
   return {
     falta: n,
     vez: mismos.length + 1,
     anteriores: mismos.length,
     otros: otros.length,
-    sinClasificar: otros.filter((x) => !pdNumeroFalta(x.falta)).length,
+    sinClasificar: otros.filter((x) => pdFaltasDe(x).size === 0).length,
   };
 }
 
@@ -142,6 +163,48 @@ const PD_IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'];
 function pdEsImagen(nombreOPath) {
   const ext = String(nombreOPath || '').split('.').pop().toLowerCase();
   return PD_IMG_EXT.indexOf(ext) !== -1;
+}
+
+const PD_VIDEO_EXT = ['mp4', 'mov', 'avi', 'mkv', 'webm', '3gp', 'm4v', 'mpg', 'mpeg'];
+
+function pdEsVideo(nombreOPath) {
+  const ext = String(nombreOPath || '').split('.').pop().toLowerCase();
+  return PD_VIDEO_EXT.indexOf(ext) !== -1;
+}
+
+// a), b), c)... y después de la z, aa). La letra es el único nombre con el
+// que el resto del expediente se refiere a una prueba ("controvierta la
+// prueba c)"), así que tiene que existir para cuantas haya: quedarse en 26
+// dejaría la 27 sin forma de nombrarse.
+function pdLetra(i) {
+  let n = Number(i);
+  if (!Number.isFinite(n) || n < 0) return '?';
+  let s = '';
+  do {
+    s = String.fromCharCode(97 + (n % 26)) + s;
+    n = Math.floor(n / 26) - 1;
+  } while (n >= 0);
+  return s;
+}
+
+// El orden de esta lista es el que decide las letras, así que tiene que ser
+// el MISMO en la ficha y en el documento, y el mismo cada vez.
+//
+// Las pruebas subidas antes de que esta pantalla existiera tienen todas
+// orden 0 y empatan: se desempata por fecha de subida y luego por nombre,
+// que son estables. Sin desempate el orden lo decide lo que devuelva la
+// base, y las letras bailan entre una impresión y la siguiente.
+function pdOrdenarPruebas(pruebas) {
+  return (pruebas || []).slice().sort((a, b) => {
+    const oa = Number(a.orden || 0);
+    const ob = Number(b.orden || 0);
+    if (oa !== ob) return oa - ob;
+    const ca = String(a.created_at || '');
+    const cb = String(b.created_at || '');
+    if (ca !== cb) return ca < cb ? -1 : 1;
+    return String(a.archivo_nombre || a.archivo_url || '')
+      .localeCompare(String(b.archivo_nombre || b.archivo_url || ''));
+  });
 }
 
 function pdFechaISO(v) {
@@ -260,13 +323,30 @@ Router.register('procesos-disciplinarios', {
 
   _editandoId: null,
 
+  // Las faltas del Art. 108 de la ficha que se esté escribiendo, por número.
+  // La PRIMERA es la principal: es la que va a la columna `falta` y la que
+  // manda en el listado, los filtros y la escala.
+  _faltasSel: [],
+  // Los numerales marcados: [{articulo, num}].
+  _normasSel: [],
+  // Las conductas marcadas. No se guardan: solo sirven para proponer.
+  _conductasSel: [],
+  // El texto que tenía el campo de normas antes de marcar nada. Sin esto,
+  // marcar un numeral en uno de los 463 procesos importados se lleva por
+  // delante el texto que alguien escribió a mano, sin preguntar.
+  _normasLibres: '',
+  // Lo último que compuso el programa. Es lo que permite distinguir el
+  // texto que escribió la máquina del que escribió una persona, y por
+  // tanto saber cuál se puede limpiar y cuál no.
+  _normasCompuesto: '',
+
   async onEnter() {
     if (!this._bound) {
       document.getElementById('pd-form').addEventListener('submit', (e) => this._submit(e));
-      document.getElementById('pd-falta').addEventListener('change', () => this._pintarEscala());
+      document.getElementById('pd-falta-agregar').addEventListener('change', () => this._agregarFalta());
       // La fecha de citación decide qué procesos cuentan como anteriores.
       document.getElementById('pd-fecha-citacion').addEventListener('change', () => this._pintarEscala());
-      document.getElementById('pd-articulo').addEventListener('change', () => this._agregarArticulo());
+      document.getElementById('pd-normas-libre').addEventListener('click', () => this._devolverNormasLibres());
       document.getElementById('pd-cancelar-edicion').addEventListener('click', () => this._salirDeEdicion());
       document.getElementById('pd-search').addEventListener('input', () => this._render());
       ['pd-filtro-estado', 'pd-filtro-desde', 'pd-filtro-hasta'].forEach((id) => {
@@ -275,6 +355,11 @@ Router.register('procesos-disciplinarios', {
       document.getElementById('pd-filtros-limpiar').addEventListener('click', () => this._limpiarFiltros());
       document.getElementById('pd-importar').addEventListener('click', () => this._importar());
       this._llenarCatalogos();
+      // La ficha arranca vacia pero diciendolo: sin esto el hueco de
+      // las faltas y el del resumen de numerales se ven como si
+      // faltara algo por cargar.
+      this._pintarFaltas();
+      this._recomponerNormas();
       this._bound = true;
     }
     await this._load();
@@ -287,6 +372,14 @@ Router.register('procesos-disciplinarios', {
     ]);
     this._procesos = procesos;
     this._empleados = empleados;
+    // Los informes son otro módulo con otro permiso. Si esta cuenta no los
+    // puede leer, el campo no aparece y el proceso se crea igual: pedir un
+    // dato que la cuenta no puede ver es una pantalla que no se puede usar.
+    try {
+      this._informes = await DB.getInformesDisciplinarios();
+    } catch {
+      this._informes = null;
+    }
     this._setupCombobox();
     this._pintarStats();
     this._render();
@@ -296,37 +389,344 @@ Router.register('procesos-disciplinarios', {
 
   _llenarCatalogos() {
     const faltas = window.CATALOGO_FALTAS || [];
-    document.getElementById('pd-falta').innerHTML =
-      '<option value="">Sin clasificar todavía…</option>'
+    document.getElementById('pd-falta-agregar').innerHTML =
+      '<option value="">Agregar una falta del Art. 108…</option>'
       + faltas.map((f) => `<option value="${f.n}">${f.n}. ${pdEsc(f.d)}</option>`).join('');
 
-    const articulos = window.CATALOGO_ARTICULOS || [];
-    document.getElementById('pd-articulo').innerHTML =
-      '<option value="">Insertar un artículo del RIT…</option>'
-      + articulos.map((a) => `<option value="${a.id}">${pdEsc(a.titulo)}</option>`).join('');
+    // Las conductas que proponen numerales. Vienen de js/rit-numerales.js,
+    // que las deriva del criterio que entregó Gestión Humana.
+    document.getElementById('pd-conductas').innerHTML = RIT.SUGERENCIAS
+      .map((s) => `<label class="pd-chip" data-conducta="${pdEsc(s.id)}">`
+        + `<input type="checkbox" value="${pdEsc(s.id)}" />`
+        + `<span>${pdEsc(s.conducta)}</span></label>`)
+      .join('');
+    document.getElementById('pd-conductas').addEventListener('change', (e) => {
+      if (e.target.type === 'checkbox') this._cambiarConductas();
+    });
+
+    // Los numerales, artículo por artículo y en el orden del reglamento.
+    // Van dentro de <details> cerrados: son 291 numerales y abrirlos todos
+    // es la pantalla que había antes, donde no se encontraba nada.
+    document.getElementById('pd-numerales').innerHTML = RIT.articulos()
+      .map((a) => `
+        <details class="pd-art-grupo" data-art="${pdEsc(a.art)}">
+          <summary>${pdEsc(a.etiqueta)}<span class="pd-art-cuenta" data-cuenta="${pdEsc(a.art)}"></span></summary>
+          <div class="pd-numeral-lista">${a.items.map((i) => `
+            <label class="pd-numeral" data-art="${pdEsc(a.art)}" data-num="${pdEsc(i.num)}">
+              <input type="checkbox" />
+              <span><span class="pd-numeral-n">${pdEsc(i.num)}.</span>
+                ${pdEsc(i.texto)}
+                <span class="pd-numeral-porque" data-porque="${pdEsc(a.art)}#${pdEsc(i.num)}"></span></span>
+            </label>`).join('')}</div>
+        </details>`)
+      .join('');
+    document.getElementById('pd-numerales').addEventListener('change', (e) => {
+      if (e.target.type === 'checkbox') this._cambiarNumerales();
+    });
+    document.getElementById('pd-solo-marcados').addEventListener('change', () => this._filtrarNumerales());
 
     // OJO: el select de tipo de decisión NO se llena acá. Vive dentro del
     // modal de detalle (_bloquePasos), que no existe hasta que se abre una
     // ficha -- buscarlo al arrancar tiraba onEnter antes de cargar los datos.
   },
 
+  // Solo los informes de ESTA persona: una lista con todos los informes de
+  // la empresa es imposible de usar, y escoger el de otra persona es
+  // imputarle a alguien un informe que no es suyo.
+  _llenarInformes(empleado) {
+    const campo = document.getElementById('pd-informe-campo');
+    const sel = document.getElementById('pd-informe');
+    if (!this._informes) {
+      campo.classList.add('hidden');
+      return;
+    }
+    const cedula = empleado ? empleado.cedula : (this._informeCedula || null);
+    const suyos = cedula
+      ? this._informes.filter((i) => i.empleado_cedula === cedula)
+      : [];
+    sel.innerHTML = '<option value="">Ninguno — el proceso no sale de un informe</option>'
+      + suyos.map((i) => `<option value="${i.id}">${pdFecha(i.fecha_hechos)} — ${pdEsc(
+        (i.tipo_novedad || i.descripcion_hechos || '').slice(0, 70))}</option>`).join('');
+    campo.classList.toggle('hidden', !cedula);
+    if (!suyos.length && cedula) {
+      sel.innerHTML = '<option value="">Esta persona no tiene informes registrados</option>';
+    }
+  },
+
+  // ---- Las faltas del Art. 108: varias ----------------------------------
+
+  _agregarFalta() {
+    const sel = document.getElementById('pd-falta-agregar');
+    const n = Number(sel.value);
+    sel.value = '';
+    if (!Number.isFinite(n) || n <= 0) return;
+    if (this._faltasSel.indexOf(n) !== -1) return;
+    this._faltasSel.push(n);
+    this._pintarFaltas();
+    this._pintarEscala();
+    // Agregar la falta la cita: _pintarFaltas() ya marcó su numeral del
+    // art. 108, y esto es lo que lo baja al texto que se imprime.
+    this._cambiarNumerales();
+  },
+
+  _quitarFalta(n) {
+    this._faltasSel = this._faltasSel.filter((x) => x !== Number(n));
+    this._pintarFaltas();
+    this._pintarEscala();
+    this._cambiarNumerales();
+  },
+
+  // Subir una falta no es cosmético: la primera de la lista es la principal,
+  // y de la principal dependen la columna `falta`, el listado y la escala
+  // que se le va a aplicar a la persona.
+  _moverFalta(n, paso) {
+    const i = this._faltasSel.indexOf(Number(n));
+    const j = i + paso;
+    if (i === -1 || j < 0 || j >= this._faltasSel.length) return;
+    const copia = this._faltasSel.slice();
+    copia[i] = copia[j];
+    copia[j] = Number(n);
+    this._faltasSel = copia;
+    this._pintarFaltas();
+    this._pintarEscala();
+  },
+
+  _pintarFaltas() {
+    this._reflejarFaltasEn108();
+    const caja = document.getElementById('pd-faltas-lista');
+    caja.className = 'pd-faltas-lista';
+    if (!this._faltasSel.length) {
+      caja.innerHTML = '<p class="muted" style="margin:0">Sin clasificar todavía. Puedes guardar el proceso sin falta, pero entonces no se puede contrastar con la escala del Art. 108.</p>';
+      return;
+    }
+    const faltas = window.CATALOGO_FALTAS || [];
+    caja.innerHTML = this._faltasSel.map((n, i) => {
+      const f = faltas.find((x) => x.n === n);
+      return `<div class="pd-falta-fila${i === 0 ? ' pd-falta-principal' : ''}">
+        <span class="pd-falta-num">${n}.</span>
+        <span class="pd-falta-texto">${pdEsc(f ? f.d : 'Falta ' + n + ', que no está en el catálogo')}
+          <span class="pd-falta-rol">${i === 0
+            ? 'Principal: es la que manda en la escala y en el listado.'
+            : 'Se cita también en la citación.'}</span></span>
+        <span class="pd-falta-botones">
+          ${i > 0 ? `<button type="button" class="btn-secondary" data-subir-falta="${n}" title="Hacerla principal o subirla">↑</button>` : ''}
+          ${i < this._faltasSel.length - 1 ? `<button type="button" class="btn-secondary" data-bajar-falta="${n}" title="Bajarla">↓</button>` : ''}
+          <button type="button" class="btn-secondary" data-quitar-falta="${n}" style="color:var(--danger-text)" title="Quitarla">✕</button>
+        </span>
+      </div>`;
+    }).join('');
+    caja.querySelectorAll('[data-quitar-falta]').forEach((b) => {
+      b.addEventListener('click', () => this._quitarFalta(b.dataset.quitarFalta));
+    });
+    caja.querySelectorAll('[data-subir-falta]').forEach((b) => {
+      b.addEventListener('click', () => this._moverFalta(b.dataset.subirFalta, -1));
+    });
+    caja.querySelectorAll('[data-bajar-falta]').forEach((b) => {
+      b.addEventListener('click', () => this._moverFalta(b.dataset.bajarFalta, 1));
+    });
+  },
+
+  // Marca en la lista de numerales del art. 108 exactamente las faltas de
+  // la lista de arriba. Asignar `.checked` no dispara el evento `change`,
+  // así que esto no se llama a sí mismo.
+  _reflejarFaltasEn108() {
+    document.querySelectorAll('#pd-numerales .pd-numeral[data-art="108"]').forEach((l) => {
+      const marcado = this._faltasSel.indexOf(Number(l.dataset.num)) !== -1;
+      const input = l.querySelector('input');
+      if (input.checked !== marcado) input.checked = marcado;
+    });
+  },
+
+  // ---- Los numerales del RIT --------------------------------------------
+
+  // Las conductas PROPONEN. Se marcan los numerales que sugieren y se
+  // enseña de dónde sale cada uno, pero no se desmarca nada de lo que la
+  // persona haya puesto a mano: el programa sugiere, decide quien instruye.
+  _cambiarConductas() {
+    this._conductasSel = Array.from(
+      document.querySelectorAll('#pd-conductas input:checked')
+    ).map((i) => i.value);
+
+    document.querySelectorAll('#pd-conductas .pd-chip').forEach((l) => {
+      l.classList.toggle('pd-chip-on', !!l.querySelector('input').checked);
+    });
+
+    const sugeridos = RIT.sugerir(this._conductasSel);
+    const porId = {};
+    sugeridos.forEach((s) => { porId[s.articulo + '#' + s.num] = s.porque; });
+
+    document.querySelectorAll('#pd-numerales .pd-numeral').forEach((l) => {
+      const clave = l.dataset.art + '#' + l.dataset.num;
+      const porque = porId[clave];
+      const nota = l.querySelector('[data-porque]');
+      if (porque) {
+        l.querySelector('input').checked = true;
+        l.classList.add('pd-numeral-sug');
+        nota.textContent = 'Propuesto por: ' + porque.join('; ');
+      } else {
+        l.classList.remove('pd-numeral-sug');
+        nota.textContent = '';
+      }
+    });
+
+    // Los avisos de las conductas con condición. No se resuelven solos a
+    // propósito: si la falta 36 aplica solo pasadas 24 horas, eso lo sabe
+    // quien instruye el proceso, no el programa.
+    const avisos = RIT.avisos(this._conductasSel);
+    document.getElementById('pd-conductas-avisos').innerHTML =
+      avisos.map((a) => `<li>${pdEsc(a)}</li>`).join('');
+
+    // Las faltas del Art. 108 que proponen las conductas NO se empujan a la
+    // lista a mano: ya quedaron marcadas arriba, y _cambiarNumerales() es
+    // el único sitio donde una casilla del 108 se convierte en falta. Dos
+    // caminos para lo mismo es como se acaba con la lista y el documento
+    // diciendo cosas distintas.
+    this._cambiarNumerales();
+  },
+
+  _cambiarNumerales() {
+    this._normasSel = Array.from(
+      document.querySelectorAll('#pd-numerales .pd-numeral')
+    )
+      .filter((l) => l.querySelector('input').checked)
+      .map((l) => ({ articulo: l.dataset.art, num: l.dataset.num }));
+
+    // Lo que se marque en el art. 108 es una falta, y tiene que entrar en
+    // la lista de arriba o no contaría para la escala. Se conserva el orden
+    // que ya tenía (la principal sigue siendo la principal) y lo nuevo
+    // entra al final.
+    const del108 = this._normasSel
+      .filter((s) => s.articulo === '108')
+      .map((s) => Number(s.num))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const siguen = this._faltasSel.filter((n) => del108.indexOf(n) !== -1);
+    const combinada = siguen.concat(del108.filter((n) => this._faltasSel.indexOf(n) === -1));
+    if (combinada.join(',') !== this._faltasSel.join(',')) {
+      this._faltasSel = combinada;
+      this._pintarFaltas();
+      this._pintarEscala();
+    }
+
+    // La cuenta por artículo, en el resumen del desplegable: sin esto hay
+    // que abrir los siete para saber qué quedó marcado.
+    document.querySelectorAll('#pd-numerales [data-cuenta]').forEach((s) => {
+      const n = this._normasSel.filter((x) => x.articulo === s.dataset.cuenta).length;
+      s.textContent = n ? `${n} marcado${n === 1 ? '' : 's'}` : '';
+    });
+
+    // Quién está marcado, para poder enseñar solo esos.
+    document.querySelectorAll('#pd-numerales .pd-numeral').forEach((l) => {
+      l.classList.toggle('pd-numeral-on', !!l.querySelector('input').checked);
+    });
+    document.querySelectorAll('#pd-numerales .pd-art-grupo').forEach((d) => {
+      d.classList.toggle('pd-grupo-marcado', !!d.querySelector('input:checked'));
+    });
+
+    this._filtrarNumerales();
+    this._recomponerNormas();
+  },
+
+  // Enseña solo los marcados, o la lista entera.
+  _filtrarNumerales() {
+    const caja = document.getElementById('pd-numerales');
+    const campo = document.getElementById('pd-solo-campo');
+    const solo = document.getElementById('pd-solo-marcados').checked;
+    // Sin nada marcado no hay nada que filtrar, y un interruptor que no
+    // hace nada es un interruptor que se prueba por curiosidad.
+    campo.classList.toggle('hidden', !this._normasSel.length);
+    caja.classList.toggle('pd-solo', solo && this._normasSel.length > 0);
+    // Filtrando hay que abrir los grupos: lo marcado tiene que verse, con
+    // su porqué, sin un clic de por medio.
+    if (solo && this._normasSel.length) {
+      document.querySelectorAll('#pd-numerales .pd-grupo-marcado').forEach((d) => { d.open = true; });
+    }
+  },
+
+  // Vuelca lo marcado al campo de texto, que es lo que de verdad imprime el
+  // documento. Mientras no haya nada marcado el campo no se toca: es el modo
+  // en que están los 463 procesos importados, con las normas escritas a mano.
+  _recomponerNormas() {
+    const campo = document.getElementById('pd-normas');
+    const resumen = document.getElementById('pd-normas-resumen');
+    const boton = document.getElementById('pd-normas-libre');
+
+    if (!this._normasSel.length) {
+      campo.readOnly = false;
+      // Si lo que hay en el campo lo escribió el programa, se va con lo
+      // último que se desmarcó: dejarlo ahí es imputar en el documento una
+      // falta que en la pantalla ya no está marcada en ninguna parte.
+      // Si lo escribió una persona, no se toca.
+      if (this._normasCompuesto && campo.value === this._normasCompuesto) {
+        campo.value = this._normasLibres;
+      }
+      this._normasCompuesto = '';
+      resumen.textContent = 'Nada marcado: lo que escribas acá es lo que sale impreso.';
+      boton.classList.add('hidden');
+      return;
+    }
+
+    const texto = RIT.componer(this._normasSel);
+    campo.value = texto;
+    this._normasCompuesto = texto;
+    campo.readOnly = true;
+    resumen.textContent = `${this._normasSel.length} numeral(es) marcado(s). El texto de abajo se arma solo, en el orden del reglamento.`;
+    // El texto que había antes no desaparece sin más: queda a un clic.
+    boton.classList.toggle('hidden', !this._normasLibres.trim()
+      || this._normasLibres.trim() === texto.trim());
+  },
+
+  _devolverNormasLibres() {
+    document.querySelectorAll('#pd-numerales input:checked').forEach((i) => { i.checked = false; });
+    document.querySelectorAll('#pd-conductas input:checked').forEach((i) => { i.checked = false; });
+    this._conductasSel = [];
+    document.querySelectorAll('#pd-conductas .pd-chip').forEach((l) => l.classList.remove('pd-chip-on'));
+    document.getElementById('pd-conductas-avisos').innerHTML = '';
+    document.querySelectorAll('#pd-numerales .pd-numeral').forEach((l) => {
+      l.classList.remove('pd-numeral-sug');
+      l.querySelector('[data-porque]').textContent = '';
+    });
+    this._normasSel = [];
+    document.querySelectorAll('#pd-numerales [data-cuenta]').forEach((s) => { s.textContent = ''; });
+    document.querySelectorAll('#pd-numerales .pd-numeral').forEach((l) => l.classList.remove('pd-numeral-on'));
+    document.querySelectorAll('#pd-numerales .pd-art-grupo').forEach((d) => {
+      d.classList.remove('pd-grupo-marcado');
+      d.open = false;
+    });
+    document.getElementById('pd-solo-marcados').checked = true;
+    this._filtrarNumerales();
+    const campo = document.getElementById('pd-normas');
+    campo.value = this._normasLibres;
+    this._normasCompuesto = '';
+    campo.readOnly = false;
+    document.getElementById('pd-normas-resumen').textContent =
+      'Nada marcado: lo que escribas acá es lo que sale impreso.';
+    document.getElementById('pd-normas-libre').classList.add('hidden');
+  },
+
   // La escala de la falta (1ª, 2ª, 3ª, 4ª vez) se muestra al elegirla: es lo
   // que le dice a Gestión Humana qué sanción corresponde según cuántas veces
   // lleva la persona, que es la decisión difícil de este proceso.
   _pintarEscala() {
-    const n = Number(document.getElementById('pd-falta').value);
     const caja = document.getElementById('pd-escala');
-    const falta = (window.CATALOGO_FALTAS || []).find((f) => f.n === n);
-    if (!falta) {
+    const faltas = (this._faltasSel || [])
+      .map((n) => (window.CATALOGO_FALTAS || []).find((f) => f.n === n))
+      .filter(Boolean);
+    if (!faltas.length) {
       caja.classList.add('hidden');
       caja.innerHTML = '';
       return;
     }
+    // Una escala por falta: cada una tiene la suya, y la persona puede ir
+    // por primera vez en una y por tercera en otra. Enseñar solo la de la
+    // principal esconde justo la que más pesa.
+    caja.innerHTML = faltas
+      .map((f, i) => this._bloqueEscala(f, i, faltas.length))
+      .join('');
+    caja.classList.remove('hidden');
+  },
 
-    // Cuál de las cuatro columnas le toca a ESTA persona por ESTA falta.
-    // Antes la pantalla mostraba las cuatro y el total de procesos por
-    // separado, y dejaba que quien decide las juntara de cabeza. Juntarlas
-    // mal es escalar de más, que es lo que después se discute en un juzgado.
+  // La escala de UNA falta: qué vez le corresponde a esta persona por ella.
+  _bloqueEscala(falta, indice, total) {
     const emp = this._empleadoElegido;
     const conteo = emp ? pdVezPorFalta({
       empleado_cedula: emp.cedula,
@@ -373,23 +773,27 @@ Router.register('procesos-disciplinarios', {
       }
     }
 
-    caja.innerHTML = `
-      <p class="muted" style="margin:0 0 0.4rem">Escala del Art. 108 del RIT para esta falta.</p>
-      <div class="detalle-facts">${filas}</div>
-      <p class="${alarma ? 'form-msg error' : 'muted'}" style="margin:0.4rem 0 0">${pdEsc(nota)}</p>`;
-    caja.classList.remove('hidden');
-  },
+    // Que a esta falta le corresponda la TERMINACIÓN del contrato no puede
+    // leerse igual que un llamado de atención: es la diferencia entre una
+    // anotación en la hoja de vida y quedarse sin trabajo. Sale del
+    // catálogo con la misma función que contrasta la decisión ya tomada, no
+    // de una lista aparte que mañana diga otra cosa.
+    const prevista = vez ? pdDecisionDeEscala(falta.s[vez - 1] || '') : null;
+    if (prevista && prevista.tipo === 'terminacion') {
+      nota = `A esta falta, por la ${veces[vez - 1].toLowerCase()}, el RIT le prevé la `
+        + `TERMINACIÓN del contrato por justa causa. ${nota}`;
+      alarma = true;
+    }
 
-  // Los artículos se van sumando al campo de normas en vez de reemplazarlo:
-  // una citación normalmente cita varios.
-  _agregarArticulo() {
-    const sel = document.getElementById('pd-articulo');
-    const art = (window.CATALOGO_ARTICULOS || []).find((a) => a.id === sel.value);
-    sel.value = '';
-    if (!art) return;
-    const campo = document.getElementById('pd-normas');
-    if (campo.value.includes(art.texto)) return;
-    campo.value = campo.value.trim() ? `${campo.value.trim()}\n\n${art.texto}` : art.texto;
+    const titulo = total > 1
+      ? `Falta ${falta.n}${indice === 0 ? ' (principal)' : ''} — escala del Art. 108 del RIT`
+      : 'Escala del Art. 108 del RIT para esta falta.';
+    return `
+      <div style="margin-top:${indice ? '0.9rem' : '0'}">
+        <p class="muted" style="margin:0 0 0.4rem">${pdEsc(titulo)}</p>
+        <div class="detalle-facts">${filas}</div>
+        <p class="${alarma ? 'form-msg error' : 'muted'}" style="margin:0.4rem 0 0">${pdEsc(nota)}</p>
+      </div>`;
   },
 
   // ---- Buscador de empleado ---------------------------------------------
@@ -442,6 +846,7 @@ Router.register('procesos-disciplinarios', {
     // una se elige en un campo distinto.
     this._empleadoElegido = empleado || null;
     this._pintarEscala();
+    this._llenarInformes(empleado);
     if (!empleado) {
       caja.classList.add('hidden');
       caja.innerHTML = '';
@@ -614,14 +1019,31 @@ Router.register('procesos-disciplinarios', {
 
       <div class="modal-section">
         <h3 class="modal-section-title">Pruebas</h3>
+        ${p.informe_id
+          ? '<p class="muted" style="margin:0 0 0.5rem">La prueba a) de la citación es el informe disciplinario FO-GH-06 que dio origen al proceso, con sus evidencias. Las de abajo van después.</p>'
+          : '<p class="muted" style="margin:0 0 0.5rem">Este proceso no está enlazado a ningún informe disciplinario: la citación empieza por la prueba a) de esta lista.</p>'}
         ${p.pruebas_texto ? `<p class="prose-p" style="white-space:pre-wrap">${pdEsc(p.pruebas_texto)}</p>` : ''}
         ${pruebas.length
-          ? `<div class="detalle-list">${pruebas.map((a) => `
-              <div class="detalle-list-item">
-                <span class="lc-item-texto">${pdEsc(a.archivo_nombre || a.archivo_url)}</span>
-                <button type="button" class="btn-secondary" data-prueba="${a.archivo_url}">Ver</button>
-                <button type="button" class="btn-secondary" data-borrar-prueba="${a.id}" style="color:var(--danger-text)">Quitar</button>
-              </div>`).join('')}</div>`
+          ? `<div class="pd-pruebas-lista">${pdOrdenarPruebas(pruebas).map((a, i) => `
+              <div class="pd-prueba" data-id="${a.id}">
+                <span class="pd-prueba-letra">${pdLetra(i)})</span>
+                <span class="pd-prueba-vista" data-vista="${pdEsc(a.archivo_url)}">${pdEsImagen(a.archivo_nombre || a.archivo_url)
+                  ? '<span class="pd-prueba-tipo">foto</span>'
+                  : `<span class="pd-prueba-tipo">${pdEsVideo(a.archivo_nombre || a.archivo_url) ? 'video' : 'PDF'}</span>`}</span>
+                <span class="pd-prueba-datos">
+                  <input type="text" class="pd-prueba-desc" data-desc="${a.id}"
+                         value="${pdEsc(a.descripcion || '')}"
+                         placeholder="Qué es esta prueba — es lo que se imprime en la citación" />
+                  <span class="pd-prueba-archivo">${pdEsc(a.archivo_nombre || a.archivo_url)}</span>
+                </span>
+                <span class="pd-prueba-botones">
+                  ${i > 0 ? `<button type="button" class="btn-secondary" data-subir-prueba="${a.id}" title="Subirla">↑</button>` : ''}
+                  ${i < pruebas.length - 1 ? `<button type="button" class="btn-secondary" data-bajar-prueba="${a.id}" title="Bajarla">↓</button>` : ''}
+                  <button type="button" class="btn-secondary" data-prueba="${pdEsc(a.archivo_url)}">Ver</button>
+                  <button type="button" class="btn-secondary" data-borrar-prueba="${a.id}" style="color:var(--danger-text)">Quitar</button>
+                </span>
+              </div>`).join('')}</div>
+             <p class="muted" style="margin:0.5rem 0 0">La letra la pone el orden de esta lista, y es la que se imprime en la citación y en el anexo.</p>`
           : '<p class="muted">Sin archivos adjuntos.</p>'}
         <div class="foto-picker-row" style="margin-top:0.5rem">
           <label class="file-picker" for="pd-prueba-input">
@@ -672,6 +1094,19 @@ Router.register('procesos-disciplinarios', {
     document.querySelectorAll('[data-borrar-prueba]').forEach((b) => {
       b.addEventListener('click', () => this._borrarPrueba(p, b.dataset.borrarPrueba));
     });
+    // La descripción se guarda al salir del campo, no con un botón de
+    // guardar: es un renglón por prueba, y un botón más es un paso que se
+    // olvida -- y entonces la citación sale con el nombre del archivo.
+    document.querySelectorAll('[data-desc]').forEach((i) => {
+      i.addEventListener('change', () => this._guardarDescripcionPrueba(p, i.dataset.desc, i.value));
+    });
+    document.querySelectorAll('[data-subir-prueba]').forEach((b) => {
+      b.addEventListener('click', () => this._moverPrueba(p, b.dataset.subirPrueba, -1));
+    });
+    document.querySelectorAll('[data-bajar-prueba]').forEach((b) => {
+      b.addEventListener('click', () => this._moverPrueba(p, b.dataset.bajarPrueba, 1));
+    });
+    this._pintarMiniaturas(p);
     document.getElementById('pd-prueba-input').addEventListener('change', (e) => this._subirPruebas(p, e.target.files));
     document.getElementById('pd-editar').addEventListener('click', () => this._editar(p));
     document.getElementById('pd-borrar').addEventListener('click', () => this._borrar(p));
@@ -1104,27 +1539,55 @@ Router.register('procesos-disciplinarios', {
     // firmado expira en una hora y el documento se quedaba sin evidencia al
     // reabrirlo, y html2canvas deja en blanco lo que venga de otro dominio.
     if (tipo === 'citacion') {
-      const adjuntos = p.pruebas || [];
-      const imagenes = adjuntos.filter((a) => pdEsImagen(a.archivo_nombre || a.archivo_url));
+      // La letra sale del ORDEN, acá, que es donde está la lista completa.
+      // No se guarda en la base a propósito: así borrar una prueba del
+      // medio no puede dejar dos "b)" ni un hueco en la serie.
+      // El informe FO-GH-06 va PRIMERO: el formato aprobado lo cita como
+      // prueba a) de toda citación, porque es el papel con el que la
+      // empresa se enteró de los hechos.
+      const delInforme = await this._pruebasDelInforme(p);
+      const adjuntos = delInforme
+        .concat(pdOrdenarPruebas(p.pruebas || []).map((a) => ({
+          fila: a,
+          descripcion: a.descripcion || '',
+          archivo: a.archivo_nombre || a.archivo_url || '',
+          esImagen: pdEsImagen(a.archivo_nombre || a.archivo_url),
+        })))
+        // La letra se pone al final, sobre la lista ya completa y ordenada:
+        // ponerla antes de juntar las dos listas dejaba dos "a)".
+        .map((x, i) => Object.assign({}, x, { letra: pdLetra(i) }));
+      datos.pruebasLista = adjuntos.map((x) => ({
+        letra: x.letra, descripcion: x.descripcion,
+        archivo: x.archivo, esImagen: x.esImagen,
+      }));
       datos.evidencias = [];
-      datos.evidenciasOtras = adjuntos
-        .filter((a) => !pdEsImagen(a.archivo_nombre || a.archivo_url))
-        .map((a) => a.archivo_nombre || a.archivo_url);
+      const imagenes = adjuntos.filter((x) => x.esImagen);
       let hechas = 0;
-      if (imagenes.length) Loading.show(`Preparando evidencia… 1 de ${imagenes.length}`);
+      if (imagenes.length) Loading.show(`Preparando prueba… 1 de ${imagenes.length}`);
       try {
-        for (const a of imagenes) {
-          Loading.setMessage(`Preparando evidencia… ${hechas + 1} de ${imagenes.length}`);
+        for (const x of imagenes) {
+          Loading.setMessage(`Preparando prueba… ${hechas + 1} de ${imagenes.length}`);
           try {
-            const url = await DB.getSignedUrl('procesos-disciplinarios', a.archivo_url);
+            const url = await DB.getSignedUrl(x.bucket || 'procesos-disciplinarios',
+                                              x.fila.archivo_url);
             datos.evidencias.push({
               src: await imagenComoDataUri(url),
-              leyenda: a.archivo_nombre || '',
+              letra: x.letra,
+              // Lo que se lee bajo la foto es QUÉ ES, no cómo se llama el
+              // archivo. Si nadie la describió, el nombre es mejor que nada.
+              leyenda: x.descripcion || x.archivo,
             });
           } catch {
-            // Una prueba que no se pudo leer no bota la citación: se nombra
-            // entre las que no son imagen y el documento sale con las demás.
-            datos.evidenciasOtras.push((a.archivo_nombre || a.archivo_url) + ' (no se pudo incrustar)');
+            // Una prueba que no se pudo leer no bota la citación: se queda
+            // en la lista con su letra, marcada, y el documento sale con
+            // las demás. Callarlo sería imprimir un anexo al que le falta
+            // una letra sin decir por qué.
+            const enLista = datos.pruebasLista.find((y) => y.letra === x.letra);
+            if (enLista) {
+              enLista.esImagen = false;
+              enLista.descripcion = (x.descripcion || x.archivo)
+                + ' — no se pudo incrustar la imagen; se pone de presente en la diligencia';
+            }
           }
           hechas += 1;
         }
@@ -1179,11 +1642,118 @@ Router.register('procesos-disciplinarios', {
     }
   },
 
+  // El informe de origen, como prueba a), y sus archivos detrás.
+  //
+  // Si el informe no se puede leer -- otro módulo, otro permiso, o se borró
+  // -- la citación NO sale sin prueba a) en silencio: lo dice. El formato
+  // aprobado afirma que la prueba a) es el informe, y una citación que
+  // afirma eso y no lo lleva es justo la contradicción que sirve para pedir
+  // la nulidad de la sanción.
+  async _pruebasDelInforme(p) {
+    if (!p.informe_id) return [];
+    let informe = null;
+    try {
+      informe = await DB.getInformeDisciplinario(p.informe_id);
+    } catch {
+      return [{
+        fila: {}, descripcion: 'Informe disciplinario (FO-GH-06) que dio origen al '
+          + 'proceso — no se pudo traer del sistema; se pone de presente en la diligencia',
+        archivo: '', esImagen: false,
+      }];
+    }
+    const quien = informe.creado_por_nombre || informe.creado_por_email || '';
+    const salida = [{
+      fila: {},
+      descripcion: `Informe disciplinario (FO-GH-06) de los hechos del ${pdFecha(informe.fecha_hechos)}`
+        + (quien ? `, reportados por ${quien}` : ''),
+      archivo: '',
+      esImagen: false,
+    }];
+    (informe.archivos || []).forEach((a) => {
+      salida.push({
+        fila: a,
+        // Las fotos del informe viven en su propio bucket.
+        bucket: 'informes-disciplinarios',
+        // Sin el nombre del archivo: lo pone el documento entre
+        // parentesis, y repetirlo salia 'foto.jpg (foto.jpg)'.
+        descripcion: 'Evidencia del informe disciplinario',
+        archivo: a.archivo_nombre || a.archivo_url || '',
+        esImagen: pdEsImagen(a.archivo_nombre || a.archivo_url),
+      });
+    });
+    return salida;
+  },
+
+  // Las fotos se ven en la ficha sin tener que abrirlas una por una: con
+  // seis pruebas, comprobar que la foto correcta quedó en la letra correcta
+  // eran seis pestañas.
+  async _pintarMiniaturas(p) {
+    for (const a of pdOrdenarPruebas(p.pruebas || [])) {
+      if (!pdEsImagen(a.archivo_nombre || a.archivo_url)) continue;
+      const caja = document.querySelector(`[data-vista="${CSS.escape(a.archivo_url)}"]`);
+      if (!caja) continue;
+      try {
+        const url = await DB.getSignedUrl('procesos-disciplinarios', a.archivo_url);
+        // La ficha puede haberse cerrado mientras llegaba la firma.
+        if (!caja.isConnected) return;
+        caja.innerHTML = `<img src="${url}" alt="Prueba" class="pd-prueba-mini">`;
+      } catch {
+        // Una foto que no se puede mostrar no deja la ficha a medias: se
+        // queda con su rótulo y el botón «Ver» sigue estando.
+        if (caja.isConnected) caja.innerHTML = '<span class="pd-prueba-tipo">foto</span>';
+      }
+    }
+  },
+
+  async _guardarDescripcionPrueba(p, pruebaId, texto) {
+    try {
+      await DB.actualizarPruebaProceso(pruebaId, { descripcion: texto.trim() || null });
+      const fila = (p.pruebas || []).find((x) => x.id === pruebaId);
+      if (fila) fila.descripcion = texto.trim() || null;
+    } catch (err) {
+      alert('No se pudo guardar la descripción: ' + pdMensajeError(err));
+    }
+  },
+
+  // Mover una prueba cambia su letra, y la letra es con la que el resto del
+  // expediente se refiere a ella. Se renumera la lista entera: intercambiar
+  // solo dos `orden` deja empates en las pruebas que vienen de antes de
+  // esta pantalla, donde todas valen 0.
+  async _moverPrueba(p, pruebaId, paso) {
+    const lista = pdOrdenarPruebas(p.pruebas || []);
+    const i = lista.findIndex((x) => x.id === pruebaId);
+    const j = i + paso;
+    if (i === -1 || j < 0 || j >= lista.length) return;
+    const movida = lista.splice(i, 1)[0];
+    lista.splice(j, 0, movida);
+    Loading.show('Reordenando…');
+    try {
+      for (let k = 0; k < lista.length; k += 1) {
+        if (lista[k].orden !== k) {
+          await DB.actualizarPruebaProceso(lista[k].id, { orden: k });
+          lista[k].orden = k;
+        }
+      }
+      await this._abrirDetalle(p.id);
+    } catch (err) {
+      alert('No se pudo reordenar: ' + pdMensajeError(err));
+    } finally {
+      Loading.hide();
+    }
+  },
+
   async _subirPruebas(p, files) {
     if (!files || !files.length) return;
     Loading.show('Subiendo pruebas…');
     try {
-      for (const file of files) await DB.subirPruebaProceso(p.id, file);
+      // Las nuevas van al final de la lista, no todas con orden 0: si no,
+      // qué letra le toca a cada una lo decide el orden en que la base de
+      // datos devuelva las filas.
+      let siguiente = (p.pruebas || []).reduce((m, x) => Math.max(m, (x.orden || 0) + 1), 0);
+      for (const file of files) {
+        await DB.subirPruebaProceso(p.id, file, siguiente);
+        siguiente += 1;
+      }
       await this._load();
       await this._abrirDetalle(p.id);
     } catch (err) {
@@ -1292,9 +1862,34 @@ Router.register('procesos-disciplinarios', {
     set('pd-pruebas-texto', p.pruebas_texto);
     set('pd-fecha-citacion', (p.fecha_citacion || '').slice(0, 10));
     set('pd-hora-citacion', pdHora(p.hora_citacion));
-    const falta = (window.CATALOGO_FALTAS || []).find((f) => `${f.n}. ${f.d}` === p.falta || f.d === p.falta);
-    set('pd-falta', falta ? String(falta.n) : '');
+    // Las faltas: la principal sale de la columna `falta` (texto, como
+    // venía del programa anterior) y las demás de la tabla nueva. Se
+    // ordenan por `orden` para que la principal quede primera.
+    const principal = pdNumeroFalta(p.falta);
+    const extra = (p.faltas || [])
+      .slice()
+      .sort((a, b) => (a.orden || 0) - (b.orden || 0))
+      .map((f) => Number(f.falta_num))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    this._faltasSel = [];
+    [principal].concat(extra).forEach((n) => {
+      if (n && this._faltasSel.indexOf(n) === -1) this._faltasSel.push(n);
+    });
+    this._pintarFaltas();
     this._pintarEscala();
+
+    // La cédula del proceso, no la del buscador: al editar, el combobox
+    // queda bloqueado y _pintarDatosEmpleado() no corre.
+    this._informeCedula = p.empleado_cedula || null;
+    this._llenarInformes(null);
+    set('pd-informe', p.informe_id || '');
+
+    // El texto que trae el proceso se guarda ANTES de marcar nada: es el
+    // que devuelve el botón si alguien marca un numeral sin querer.
+    this._normasLibres = p.normas || '';
+    this._marcarNumerales((p.normas_sel || [])
+      .slice()
+      .sort((a, b) => (a.orden || 0) - (b.orden || 0)));
 
     const buscador = document.getElementById('pd-empleado-input');
     buscador.readOnly = true;
@@ -1308,6 +1903,29 @@ Router.register('procesos-disciplinarios', {
     document.getElementById('pd-registrar-detalle').scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
 
+  // Marca en la pantalla los numerales que trae un proceso guardado.
+  // Si uno ya no existe en el catálogo -- el RIT puede cambiar -- no se
+  // pierde en silencio: se avisa, porque es texto que la citación imprimió.
+  _marcarNumerales(seleccion) {
+    document.querySelectorAll('#pd-numerales input:checked').forEach((i) => { i.checked = false; });
+    const perdidos = [];
+    (seleccion || []).forEach((s) => {
+      const l = document.querySelector(
+        `#pd-numerales .pd-numeral[data-art="${CSS.escape(String(s.articulo))}"]`
+        + `[data-num="${CSS.escape(String(s.num))}"]`);
+      if (!l) {
+        perdidos.push(`${s.articulo}.${s.num}`);
+        return;
+      }
+      l.querySelector('input').checked = true;
+    });
+    this._cambiarNumerales();
+    if (perdidos.length) {
+      document.getElementById('pd-conductas-avisos').innerHTML =
+        `<li>Este proceso cita ${perdidos.length} numeral(es) que ya no están en el catálogo del RIT (${pdEsc(perdidos.join(', '))}). El texto guardado se conserva; revísalo antes de reimprimir.</li>`;
+    }
+  },
+
   _salirDeEdicion() {
     this._editandoId = null;
     document.getElementById('pd-form').reset();
@@ -1315,6 +1933,12 @@ Router.register('procesos-disciplinarios', {
     const buscador = document.getElementById('pd-empleado-input');
     buscador.readOnly = false;
     buscador.classList.remove('input-bloqueado');
+    this._faltasSel = [];
+    this._normasLibres = '';
+    this._informeCedula = null;
+    this._llenarInformes(null);
+    this._devolverNormasLibres();
+    this._pintarFaltas();
     this._pintarDatosEmpleado(null);
     this._pintarEscala();
     document.getElementById('pd-form-titulo').textContent = 'Nuevo proceso (citación a descargos)';
@@ -1350,7 +1974,9 @@ Router.register('procesos-disciplinarios', {
       return fallar('La empresa no pudo enterarse antes de que ocurrieran los hechos — revisa las dos fechas.');
     }
 
-    const faltaN = Number(document.getElementById('pd-falta').value);
+    // La PRIMERA de la lista es la principal, y es la que va a la columna
+    // `falta` con su escala copiada. Las demás van a la tabla de faltas.
+    const faltaN = Number(this._faltasSel[0]);
     const falta = (window.CATALOGO_FALTAS || []).find((f) => f.n === faltaN);
     const empleado = this._empleados.find((x) => x.id === employeeId);
 
@@ -1359,6 +1985,7 @@ Router.register('procesos-disciplinarios', {
       fecha_conocimiento: fechaConoc || null,
       motivo,
       normas: document.getElementById('pd-normas').value.trim() || null,
+      informe_id: document.getElementById('pd-informe').value || null,
       pruebas_texto: document.getElementById('pd-pruebas-texto').value.trim() || null,
       falta: falta ? `${falta.n}. ${falta.d}` : null,
       falta_numero: falta ? falta.n : null,
@@ -1389,6 +2016,21 @@ Router.register('procesos-disciplinarios', {
     Loading.show('Guardando…');
     try {
       const id = await DB.guardarProcesoDisciplinario(campos, editando);
+      // Las faltas y los numerales van después: necesitan el id del
+      // proceso. Si esto falla, el proceso YA quedó guardado -- se dice,
+      // en vez de dejar creer que se guardó todo.
+      try {
+        await DB.guardarFaltasProceso(id, this._faltasSel);
+        await DB.guardarNormasProceso(id, this._normasSel);
+      } catch (errDetalle) {
+        Loading.hide();
+        btn.disabled = false;
+        msg.textContent = 'El proceso se guardó, pero no se pudieron guardar las faltas y los numerales: '
+          + pdMensajeError(errDetalle) + ' Ábrelo con «Editar» y vuelve a marcarlos.';
+        msg.className = 'form-msg error';
+        await this._load();
+        return;
+      }
       this._salirDeEdicion();
       document.getElementById('pd-registrar-detalle').open = false;
       await this._load();

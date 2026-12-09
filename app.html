@@ -2733,14 +2733,46 @@
 
               <label>Hechos reportados <span class="req-star">*</span><textarea id="pd-motivo" rows="4" required placeholder="Qué pasó, cuándo y cómo lo reportó la empresa."></textarea></label>
 
-              <!-- Las 122 faltas del Art. 108, con su escala de sanción. -->
-              <label>Falta del Reglamento Interno (Art. 108)<select id="pd-falta"></select></label>
+              <!-- El informe (FO-GH-06) del que sale el proceso. El formato
+                   aprobado lo cita como prueba a) de toda citación, y antes
+                   había que volver a adjuntarlo a mano con sus fotos. Se
+                   esconde si la cuenta no puede leer los informes: son otro
+                   módulo con otro permiso. -->
+              <label id="pd-informe-campo" class="hidden">Informe disciplinario que da origen <span class="pd-pista">(se cita como prueba a) y sus fotos van al anexo)</span>
+                <select id="pd-informe"></select>
+              </label>
+
+              <!-- Las 122 faltas del Art. 108, con su escala de sanción.
+                   VARIAS, no una: un mismo hecho suele encajar en más de una
+                   falta, y cada una trae su propia escala de 1.ª a 4.ª vez.
+                   La primera de la lista es la principal, y es la que queda
+                   en la columna `falta` de la que ya dependen el listado,
+                   los filtros y los 471 procesos importados. -->
+              <label>Faltas del Reglamento Interno (Art. 108) <span class="pd-pista">(puedes poner varias; la primera es la principal)</span>
+                <select id="pd-falta-agregar"></select>
+              </label>
+              <div id="pd-faltas-lista"></div>
               <div id="pd-escala" class="hidden"></div>
 
-              <label>Artículos del RIT<select id="pd-articulo"></select></label>
-              <label>Normas presuntamente vulneradas<textarea id="pd-normas" rows="4" placeholder="Elige arriba un artículo para insertarlo, o escríbelo."></textarea></label>
+              <!-- Los numerales, uno a uno y en el orden del reglamento.
+                   Antes acá había un select que pegaba el ARTÍCULO COMPLETO
+                   en el campo de texto de abajo. -->
+              <fieldset class="pd-normas-caja">
+                <legend>Normas presuntamente vulneradas</legend>
+                <p class="muted" style="margin:0 0 0.55rem">Marca qué hay en los hechos y te propongo numerales, diciendo de dónde sale cada uno. Cuáles citar lo decides tú.</p>
+                <div id="pd-conductas" class="pd-chips"></div>
+                <ul id="pd-conductas-avisos" class="pd-avisos-numerales"></ul>
+                <label class="pd-solo-check hidden" id="pd-solo-campo">
+                  <input type="checkbox" id="pd-solo-marcados" checked />
+                  <span>Ver solo los numerales marcados</span>
+                </label>
+                <div id="pd-numerales"></div>
+                <p id="pd-normas-resumen" class="muted" style="margin:0.6rem 0 0.3rem"></p>
+                <textarea id="pd-normas" rows="5" placeholder="Marca los numerales arriba, o escríbelos acá."></textarea>
+                <button type="button" id="pd-normas-libre" class="btn-secondary hidden" style="margin-top:0.5rem">Devolver el texto que tenía</button>
+              </fieldset>
 
-              <label>Pruebas con que cuenta la empresa<textarea id="pd-pruebas-texto" rows="2" placeholder="Se le ponen de presente en la citación. Los archivos se adjuntan después, en la ficha del proceso."></textarea></label>
+              <label>Pruebas con que cuenta la empresa <span class="pd-pista">(las que adjuntes como archivo se listan solas)</span><textarea id="pd-pruebas-texto" rows="2" placeholder="Se le ponen de presente en la citación. Los archivos se adjuntan después, en la ficha del proceso."></textarea></label>
 
               <div>
                 <button type="submit" id="pd-submit">Guardar y generar la citación</button>
@@ -4303,6 +4335,7 @@
        disciplinarios, portados del programa aparte. Van antes de la vista. -->
   <script src="js/catalogo-faltas.js"></script>
   <script src="js/catalogo-rit.js"></script>
+  <script src="js/rit-numerales.js"></script>
   <script src="js/documentos-disciplinarios.js"></script>
   <script src="js/hoja-procesos.js"></script>
   <script src="js/views/procesos-disciplinarios.js"></script>

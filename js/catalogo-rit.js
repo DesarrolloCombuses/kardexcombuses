@@ -207,9 +207,16 @@ En virtud de la Sentencia C-593 de 2014 de la Corte Constitucional y de la Ley 2
 6) Comunicación de la decisión tomada por parte de la empresa cumpliendo con la proporcionalidad y razonabilidad ante la falta cometida y se indicará al trabajador que, si considera que la decisión es contraria a la ley, puede acudir a la jurisdicción ordinaria.
 7) La posibilidad de impugnar la decisión.` },
 
+{ id:'cst58', titulo:'CST · Art. 58 num. 1 — Obligaciones del trabajador',
+texto:`CÓDIGO SUSTANTIVO DEL TRABAJO
+ARTÍCULO 58. Obligaciones especiales del trabajador.
+1. Realizar personalmente la labor, en los términos estipulados; observar los preceptos del reglamento y acatar y cumplir las órdenes e instrucciones que de modo particular le impartan el empleador o sus representantes, según el orden jerárquico establecido.` },
+
 { id:'cst62', titulo:'Código Sustantivo del Trabajo · Art. 62',
 texto:`CÓDIGO SUSTANTIVO DEL TRABAJO
 ARTÍCULO 62. Terminación del contrato por justa causa.
+a) Por parte del empleador:
+2. Todo acto de violencia, injuria, malos tratos o grave indisciplina en que incurra el trabajador en sus labores, contra el empleador, los miembros de su familia, el personal directivo o los compañeros de trabajo.
 6. Cualquier violación grave de las obligaciones o prohibiciones especiales que incumben al trabajador de acuerdo con los artículos 58 y 60 del Código Sustantivo del Trabajo, o cualquier falta grave calificada como tal en pactos o convenciones colectivas, fallos arbitrales, contratos individuales o reglamentos.` },
 
 { id:'cst115', titulo:'CST · Art. 115 — Procedimiento previo (descargos)',

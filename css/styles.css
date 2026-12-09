@@ -2000,6 +2000,124 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
    saliendo el dato, para no escribir algo que el documento no imprime. */
 .pd-pista { font-weight: 400; color: var(--slate-500); font-size: 0.82em; }
 
+/* ---- Varias faltas del Art. 108 y los numerales del RIT --------------
+   La citacion cita varias faltas y numerales sueltos de cinco articulos.
+   Esto es una lista de cosas que hay que poder leer, quitar y reordenar
+   sin perder de vista cual es la principal: de la principal depende la
+   escala de sancion que se le va a aplicar a la persona. */
+.pd-faltas-lista { display: grid; gap: 0.5rem; margin: 0.15rem 0 0.6rem; }
+.pd-falta-fila {
+  display: flex; align-items: flex-start; gap: 0.6rem;
+  border: 1px solid var(--slate-200); border-radius: 10px;
+  padding: 0.55rem 0.7rem; background: #fff;
+}
+.pd-falta-fila.pd-falta-principal { border-color: var(--blue-600); background: var(--blue-50); }
+.pd-falta-num {
+  flex: 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 600;
+  color: var(--blue-700); min-width: 2.2rem;
+}
+.pd-falta-texto { flex: 1 1 auto; font-size: 0.88rem; line-height: 1.4; }
+.pd-falta-rol { display: block; color: var(--slate-500); font-size: 0.8rem; margin-top: 0.15rem; }
+.pd-falta-botones { flex: 0 0 auto; display: flex; gap: 0.3rem; }
+.pd-falta-botones button {
+  padding: 0.2rem 0.45rem; font-size: 0.8rem; line-height: 1.2;
+  min-height: 0; width: auto;
+}
+
+/* ---- Las pruebas del proceso, con su letra -------------------------
+   Cada prueba se cita en el documento como a), b), c), y es por esa letra
+   por la que el resto del expediente se refiere a ella. En pantalla hay
+   que poder ver la foto, decir que es y moverla sin abrir nada. */
+.pd-pruebas-lista { display: grid; gap: 0.5rem; }
+.pd-prueba {
+  display: flex; align-items: flex-start; gap: 0.6rem;
+  border: 1px solid var(--slate-200); border-radius: 10px;
+  padding: 0.5rem 0.65rem; background: #fff;
+}
+.pd-prueba-letra {
+  flex: 0 0 auto; font-weight: 700; color: var(--blue-700);
+  min-width: 1.6rem; padding-top: 0.35rem;
+}
+.pd-prueba-vista {
+  flex: 0 0 auto; width: 64px; height: 48px; border-radius: 7px;
+  background: var(--slate-50); border: 1px solid var(--slate-200);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.pd-prueba-mini { width: 100%; height: 100%; object-fit: cover; }
+.pd-prueba-tipo {
+  font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--slate-500); font-weight: 600;
+}
+.pd-prueba-datos { flex: 1 1 auto; min-width: 0; }
+.pd-prueba-desc { width: 100%; margin: 0; }
+.pd-prueba-archivo {
+  display: block; color: var(--slate-500); font-size: 0.75rem;
+  margin-top: 0.2rem; overflow-wrap: anywhere;
+}
+.pd-prueba-botones { flex: 0 0 auto; display: flex; gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end; }
+.pd-prueba-botones button { padding: 0.25rem 0.5rem; font-size: 0.8rem; min-height: 0; width: auto; }
+
+/* Las conductas que proponen numerales. Son botones de marcar, no una
+   clasificacion que se guarde: lo que queda guardado son los numerales. */
+.pd-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pd-chip {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  border: 1px solid var(--slate-300); border-radius: 999px;
+  padding: 0.3rem 0.65rem; font-size: 0.83rem; cursor: pointer;
+  background: #fff; user-select: none;
+}
+.pd-chip:hover { border-color: var(--blue-600); }
+.pd-chip input { margin: 0; width: auto; }
+.pd-chip.pd-chip-on { background: var(--blue-50); border-color: var(--blue-600); color: var(--blue-700); }
+
+/* Los "ojo" de las conductas con condicion: la falta 36 solo si paso de 24
+   horas, el num. 38 solo si la directriz consta por escrito. Van a la vista
+   y sin resolverlos solos, porque eso lo sabe quien instruye, no el
+   programa. */
+.pd-avisos-numerales { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.35rem; }
+.pd-avisos-numerales li {
+  background: #fef6e7; border: 1px solid #f3d9a4;
+  border-radius: 8px; padding: 0.45rem 0.6rem; font-size: 0.83rem; line-height: 1.4;
+}
+
+.pd-normas-caja {
+  border: 1px solid var(--slate-200); border-radius: 12px;
+  padding: 0.85rem 0.9rem; margin: 0.2rem 0 0;
+}
+.pd-normas-caja legend { font-weight: 600; font-size: 0.92rem; padding: 0 0.3rem; }
+/* Por defecto se ven solo los marcados: son una docena contra los 291
+   del reglamento, y lo que hay que revisar es esa docena. El interruptor
+   devuelve la lista entera para agregar lo que falte. */
+.pd-solo-check {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  margin: 0.7rem 0 0; font-size: 0.85rem; cursor: pointer;
+}
+.pd-solo-check input { margin: 0; width: auto; }
+.pd-solo .pd-numeral:not(.pd-numeral-on) { display: none; }
+.pd-solo .pd-art-grupo:not(.pd-grupo-marcado) { display: none; }
+
+.pd-art-grupo { margin-top: 0.6rem; }
+.pd-art-grupo > summary {
+  cursor: pointer; font-weight: 600; font-size: 0.88rem;
+  padding: 0.4rem 0; display: flex; align-items: center; gap: 0.5rem;
+}
+.pd-art-cuenta {
+  font-weight: 500; font-size: 0.8rem; color: var(--blue-700);
+  background: var(--blue-50); border-radius: 999px; padding: 0.05rem 0.5rem;
+}
+.pd-art-cuenta:empty { display: none; }
+.pd-numeral-lista { display: grid; gap: 0.15rem; padding: 0.2rem 0 0.3rem; }
+.pd-numeral {
+  display: flex; gap: 0.5rem; align-items: flex-start;
+  font-size: 0.85rem; line-height: 1.4; padding: 0.25rem 0.35rem;
+  border-radius: 7px; cursor: pointer;
+}
+.pd-numeral:hover { background: var(--slate-50); }
+.pd-numeral input { margin: 0.2rem 0 0; width: auto; flex: 0 0 auto; }
+.pd-numeral-n { font-variant-numeric: tabular-nums; font-weight: 600; flex: 0 0 auto; }
+.pd-numeral-porque { display: block; color: var(--blue-700); font-size: 0.78rem; margin-top: 0.1rem; }
+.pd-numeral.pd-numeral-sug { background: var(--blue-50); }
+
 /* =====================================================================
    Aviso de contratos vencidos (js/avisos-contratos.js). Va entre la barra
    de arriba y el contenido, no flotando: es una franja que hay que leer,

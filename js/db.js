@@ -2375,6 +2375,18 @@ const DB = {
     return data;
   },
 
+  // Un informe suelto, con sus archivos. Lo pide el proceso disciplinario
+  // para imprimir la prueba a) de la citacion.
+  async getInformeDisciplinario(id) {
+    const { data, error } = await window.supabaseClient
+      .from('kardex_informes_disciplinarios')
+      .select('*, archivos:kardex_informes_disciplinarios_archivos(id, archivo_url, archivo_nombre)')
+      .eq('id', id)
+      .single();
+    if (error) throw error;
+    return data;
+  },
+
   // Marca (o desmarca) un informe como revisado. Va por RPC y no con un
   // update porque la policy de update exige permiso de "editar", y revisar
   // no es editar: quien revisa tiene que poder decir "ya lo vi" sin poder
@@ -2493,7 +2505,7 @@ const DB = {
     'fecha_inicio_sancion', 'fecha_fin_sancion', 'fecha_reintegro',
     'recurso_ante', 'recurso_dias', 'firma_citacion', 'firma_descargos',
     'firma_decision', 'estado', 'responsable', 'asunto', 'creado_por_email',
-    'created_at', 'updated_at',
+    'informe_id', 'created_at', 'updated_at',
   ].join(', '),
 
   // Los campos largos que NO van en el listado. El acta de descargos es un
@@ -2519,7 +2531,12 @@ const DB = {
   async getProcesosDisciplinarios() {
     const { data, error } = await window.supabaseClient
       .from('kardex_procesos_disciplinarios')
-      .select(`${this._colsLista()}, pruebas:kardex_procesos_disc_pruebas(id)`)
+      // `faltas` pesa un entero por falta y hace falta en el LISTADO, no
+      // solo en la ficha: pdVezPorFalta() cuenta los antecedentes "por esta
+      // misma falta" recorriendo esta lista. Sin esto, una falta registrada
+      // como secundaria no cuenta como antecedente y la escala se queda
+      // corta en silencio.
+      .select(`${this._colsLista()}, pruebas:kardex_procesos_disc_pruebas(id), faltas:kardex_procesos_disc_faltas(falta_num)`)
       .order('fecha_citacion', { ascending: false, nullsFirst: false });
     if (error) throw error;
     return data;
@@ -2531,7 +2548,10 @@ const DB = {
   async getProcesoDisciplinario(id) {
     const { data, error } = await window.supabaseClient
       .from('kardex_procesos_disciplinarios')
-      .select(`${this._COLS_PROCESO}, pruebas:kardex_procesos_disc_pruebas(id, archivo_url, archivo_nombre)`)
+      .select(`${this._COLS_PROCESO}`
+        + ', pruebas:kardex_procesos_disc_pruebas(id, archivo_url, archivo_nombre, descripcion, orden, created_at)'
+        + ', faltas:kardex_procesos_disc_faltas(id, falta_num, orden)'
+        + ', normas_sel:kardex_procesos_disc_normas(id, articulo, num, orden)')
       .eq('id', id)
       .single();
     if (error) throw error;
@@ -2599,6 +2619,59 @@ const DB = {
     return data.id;
   },
 
+  // Las faltas del Art. 108 de un proceso. Se borran y se vuelven a
+  // insertar en vez de calcular que cambio: son tres o cuatro filas y el
+  // diff es codigo que puede equivocarse para no ahorrar nada.
+  //
+  // El texto de la falta NO se guarda, solo su numero: vive en
+  // js/catalogo-faltas.js, que es la transcripcion del RIT.
+  async guardarFaltasProceso(procesoId, numeros) {
+    const { data: sessionData } = await window.supabaseClient.auth.getSession();
+    const email = sessionData?.session?.user?.email || null;
+    const { error: errBorrar } = await window.supabaseClient
+      .from('kardex_procesos_disc_faltas')
+      .delete()
+      .eq('proceso_id', procesoId);
+    if (errBorrar) throw errBorrar;
+    const filas = (numeros || [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .map((n, i) => ({
+        proceso_id: procesoId, falta_num: n, orden: i, creado_por_email: email,
+      }));
+    if (!filas.length) return;
+    const { error } = await window.supabaseClient
+      .from('kardex_procesos_disc_faltas')
+      .insert(filas);
+    if (error) throw error;
+  },
+
+  // Los numerales elegidos, de cualquier articulo. `seleccion` es
+  // [{articulo, num}] en el orden en que van impresos.
+  async guardarNormasProceso(procesoId, seleccion) {
+    const { data: sessionData } = await window.supabaseClient.auth.getSession();
+    const email = sessionData?.session?.user?.email || null;
+    const { error: errBorrar } = await window.supabaseClient
+      .from('kardex_procesos_disc_normas')
+      .delete()
+      .eq('proceso_id', procesoId);
+    if (errBorrar) throw errBorrar;
+    const filas = (seleccion || [])
+      .filter((s) => s && s.articulo && (s.num || s.num === 0))
+      .map((s, i) => ({
+        proceso_id: procesoId,
+        articulo: String(s.articulo),
+        num: String(s.num),
+        orden: i,
+        creado_por_email: email,
+      }));
+    if (!filas.length) return;
+    const { error } = await window.supabaseClient
+      .from('kardex_procesos_disc_normas')
+      .insert(filas);
+    if (error) throw error;
+  },
+
   async borrarProcesoDisciplinario(id) {
     const { error } = await window.supabaseClient
       .from('kardex_procesos_disciplinarios')
@@ -2610,7 +2683,7 @@ const DB = {
   // La carpeta del bucket es el id del proceso: acá sí existe antes de subir
   // (a diferencia de los informes, donde el id lo genera la función al
   // guardar), así que agrupar por proceso es lo natural.
-  async subirPruebaProceso(procesoId, file) {
+  async subirPruebaProceso(procesoId, file, orden = 0) {
     const extension = (file.name.split('.').pop() || 'bin').toLowerCase();
     const archivoUrl = await this.uploadToBucket('procesos-disciplinarios', file, extension, procesoId);
     const { data: sessionData } = await window.supabaseClient.auth.getSession();
@@ -2620,8 +2693,20 @@ const DB = {
         proceso_id: procesoId,
         archivo_url: archivoUrl,
         archivo_nombre: file.name,
+        orden,
         creado_por_email: sessionData?.session?.user?.email || null,
       });
+    if (error) throw error;
+  },
+
+  // La descripcion de la prueba y su posicion. La LETRA no se guarda: se
+  // calcula por `orden` al imprimir, asi que mover una prueba no puede
+  // dejar dos "b)" ni un hueco en la lista.
+  async actualizarPruebaProceso(pruebaId, campos) {
+    const { error } = await window.supabaseClient
+      .from('kardex_procesos_disc_pruebas')
+      .update(campos)
+      .eq('id', pruebaId);
     if (error) throw error;
   },
 
