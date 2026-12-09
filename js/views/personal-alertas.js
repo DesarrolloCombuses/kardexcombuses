@@ -63,8 +63,35 @@ Router.register('personal-alertas', {
     // js/contratos-alertas.js): tienen su propio filtro y su propio modal.
     // Si ese archivo falla, las alertas de siempre siguen funcionando.
     // Se le pasan los empleados ya cargados: la alerta de personas nuevas
-    // sale de perfil_sociodemografico.fecha_ingreso, que viene ahi dentro.
-    if (window.ContratosAlertas) await ContratosAlertas.montar(this._empleadosAll);
+    // sale de perfil_sociodemografico.fecha_ingreso, que viene ahí dentro.
+    if (window.ContratosAlertas) {
+      await ContratosAlertas.montar(this._empleadosAll);
+    } else {
+      // Antes era un `if` a secas y nada más. Que las otras alertas sigan
+      // funcionando está bien; lo que no está bien es no decirlo: el bloque
+      // de contratos quedaba con los cinco guiones que trae el HTML y los
+      // cinco paneles EN BLANCO, sin una palabra. Y eso se lee exactamente
+      // como "le doy en ver contratos y no me los muestra" -- que fue el
+      // reporte, repetido, mientras se buscaba el problema en las reglas de
+      // las alertas y en los permisos.
+      this._avisarContratosSinCargar();
+    }
+  },
+
+  // El motivo se pinta acá y no con ctPanelFallo() a propósito: esa función
+  // vive en js/contratos-alertas.js, que es justo el archivo que no cargó.
+  _avisarContratosSinCargar() {
+    const CAJA = '<div class="alerta-vacio fallo">'
+      + '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">'
+      + '<path d="M10 3.2l7 12.3H3l7-12.3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>'
+      + '<path d="M10 8v3.1M10 13.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'
+      + '</svg><span>No se pudo cargar el módulo de contratos en este '
+      + 'navegador. Recarga la página para bajarlo de nuevo.</span></div>';
+    ['ct-nuevos-lista', 'ct-prueba-lista', 'ct-eval-lista', 'ct-preaviso-lista',
+      'ct-todos-lista'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = CAJA;
+    });
   },
 
   // Cargo se llena con los valores que realmente existen en los datos (no
