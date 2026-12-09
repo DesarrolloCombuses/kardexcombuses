@@ -975,11 +975,12 @@ Router.register('procesos-disciplinarios', {
   // que después abre la ventana del documento.
   _pedirAsistencia(p) {
     return new Promise((resolve) => {
+      const backdrop = document.getElementById('modal-backdrop');
       const quien = p.empleado_nombre || p.empleado_cedula || 'este proceso';
       document.getElementById('modal-body').innerHTML = `
         <div class="modal-section">
           <h3 class="modal-section-title">¿Compareció a la diligencia?</h3>
-          <p class="prose-p">De <strong>${pdEsc(quien)}</strong> no hay constancia de si asistió a la diligencia de descargos${p.fecha_citacion ? ` citada para el ${pdEsc(p.fecha_citacion)}` : ''}.</p>
+          <p class="prose-p">De <strong>${pdEsc(quien)}</strong> no hay constancia de si asistió a la diligencia de descargos${p.fecha_citacion ? ` citada para el ${pdEsc(pdFecha(p.fecha_citacion))}` : ''}.</p>
           <p class="muted">El documento afirma que el trabajador compareció, así que no se puede imprimir sin saberlo. La respuesta queda guardada en el proceso.</p>
           <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
             <button type="button" id="pd-asis-si">Sí compareció</button>
@@ -987,10 +988,27 @@ Router.register('procesos-disciplinarios', {
             <button type="button" class="btn-secondary" id="pd-asis-cancelar">Cancelar</button>
           </div>
         </div>`;
-      document.getElementById('modal-backdrop').classList.remove('hidden');
-      document.getElementById('pd-asis-si').addEventListener('click', () => resolve('si'));
-      document.getElementById('pd-asis-no').addEventListener('click', () => resolve('no'));
-      document.getElementById('pd-asis-cancelar').addEventListener('click', () => resolve(null));
+      backdrop.classList.remove('hidden');
+
+      // La × del modal y el clic en el fondo los maneja js/app.js, que solo
+      // le pone la clase `hidden` al backdrop. Si se cerraba por ahí, esta
+      // promesa se quedaba sin resolver PARA SIEMPRE y _generarDocumento
+      // colgado: clic en la ×, desaparece todo, y nunca vuelve a pasar nada.
+      // Se vigila la clase en vez de engancharse a cada forma de cerrar,
+      // que hoy son tres (×, fondo, Cancelar) y mañana pueden ser más.
+      let vigia = null;
+      const cerrar = (valor) => {
+        if (vigia) vigia.disconnect();
+        resolve(valor);
+      };
+      vigia = new MutationObserver(() => {
+        if (backdrop.classList.contains('hidden')) cerrar('cerrado');
+      });
+      vigia.observe(backdrop, { attributes: true, attributeFilter: ['class'] });
+
+      document.getElementById('pd-asis-si').addEventListener('click', () => cerrar('si'));
+      document.getElementById('pd-asis-no').addEventListener('click', () => cerrar('no'));
+      document.getElementById('pd-asis-cancelar').addEventListener('click', () => cerrar('cancelar'));
     });
   },
 
@@ -1003,11 +1021,15 @@ Router.register('procesos-disciplinarios', {
         // Son 60 de los importados; se deja escrito lo que ya estaba dicho.
         asistenciaNueva = 'si';
       } else {
-        asistenciaNueva = await this._pedirAsistencia(p);
-        if (!asistenciaNueva) {
-          this._verDetalle(p);   // canceló: se repone la ficha que tapó el modal
+        const respuesta = await this._pedirAsistencia(p);
+        if (respuesta !== 'si' && respuesta !== 'no') {
+          // "Cancelar" vuelve a la ficha que el modal tapó; cerrar con la ×
+          // o con el fondo se respeta como lo que es, un cerrar, y no se
+          // reabre nada encima.
+          if (respuesta === 'cancelar') this._verDetalle(p);
           return;
         }
+        asistenciaNueva = respuesta;
       }
       p = { ...p, asistencia: asistenciaNueva };
       // Reponer la ficha ANTES de abrir la ventana: _verDetalle es
