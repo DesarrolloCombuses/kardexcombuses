@@ -234,7 +234,7 @@
           <tr><td colspan="2"><strong>Trabajador:</strong> ${esc(p.nombre)}</td></tr>
           <tr><td><strong>C.C.:</strong> ${esc(p.cc)}</td><td><strong>Cargo:</strong> ${esc(p.cargo || p.area)}</td></tr></table>
         <p><strong>Motivo de la diligencia:</strong> Presentación de descargos por la siguiente presunta falta:</p>
-        <p>El (la) trabajador(a) <strong>${esc(p.nombre)}</strong> fue citado(a) con el fin de rendir descargos por los hechos reportados relacionados con que el día ${p.fechaHechos ? `<strong>${esc(p.fechaHechos)}</strong>` : '____________'}, durante su jornada laboral como ${esc(p.cargo || p.area)}${interno}${ruta}, presuntamente: ${esc(p.motivo || '____________')}</p>
+        <p>El (la) trabajador(a) <strong>${esc(p.nombre)}</strong> fue citado(a) con el fin de rendir descargos por los hechos reportados relacionados con que el día ${p.fechaHechos ? `<strong>${fechaLarga(p.fechaHechos)}</strong>` : '____________'}, durante su jornada laboral como ${esc(p.cargo || p.area)}${interno}${ruta}, presuntamente: ${esc(p.motivo || '____________')}</p>
         <p>En la fecha y hora antes anotada y previa convocatoria que se hizo por escrito al trabajador para diligencia de descargos con fecha de citación del <strong>${fechaLarga(p.fechaCitacion)}</strong>, misma en la que también se le dieron a conocer las posibles faltas disciplinarias, comparece a las oficinas de la empresa el trabajador antes mencionado, con el propósito de presentar descargos o las presuntas justificaciones que pueda tener con relación a los cargos que le endilga la empresa; a tal efecto, comparece a esta diligencia en representación de la empresa la ${esc(cf.responsable || 'Coordinación de Procesos Disciplinarios')} y el trabajador antes anotado. Se invita al trabajador a que de manera libre y espontánea manifieste voluntariamente los descargos o justificaciones que pueda tener con relación a las presuntas faltas disciplinarias a que se alude y a que sea veraz en sus explicaciones:</p>
         <p class="dd-cuest"><strong>CUESTIONARIO DE DESCARGOS</strong></p>
         <div class="dd-qa">${(p.acta || p.textoActa) ? esc(p.acta || p.textoActa).replace(/\n/g, '<br>') : '<br><br><br><br><br><br>'}</div>
@@ -253,6 +253,18 @@
       const horaDesc = p.horaActaDescargos || p.horaCitacion || '';
       const cargoTxt = p.cargo || p.area || '';
       const participo = norm(p.asistencia) === 'no' ? 'usted no compareció' : 'usted participó';
+      // Los cuatro textos enlatados de CONSIDERACIONES dicen "los descargos
+      // rendidos por el trabajador". Si no compareció no los hubo, y el
+      // documento los daba por rendidos igual. Cuando no compareció se deja
+      // la raya para llenar a mano -- lo mismo que ya hace la suspensión con
+      // los días que faltan -- en vez de dar por rendidos unos descargos que
+      // nunca se rindieron. Si sí compareció, el enlatado queda tal cual.
+      const consideracionesHTML = (enlatado) => {
+        const propio = String(p.consideraciones ?? '').trim();
+        if (propio) return esc(propio).replace(/\n/g, '<br>');
+        if (norm(p.asistencia) === 'no') return '____________';
+        return esc(enlatado).replace(/\n/g, '<br>');
+      };
       // Los formatos que usa Gestion Humana identifican al conductor tambien
       // por el vehiculo y la ruta: sin eso, dos actas del mismo dia no se
       // distinguen al archivarlas. Solo salen cuando el empleado los tiene.
@@ -278,13 +290,13 @@
       if (norm(p.tipoDecision).includes('invit')) {
         titulo = 'INVITACIÓN AL MEJORAMIENTO';
         cuerpo = `${encabezado}
-        <p>La empresa ${esc(cf.empresa)}, una vez surtida la diligencia de descargos realizada el <strong>${fechaLarga(fechaDesc)}</strong> dentro del proceso disciplinario adelantado en su contra, y garantizando el debido proceso y el derecho de defensa y contradicción, se permite comunicarle la presente <strong>INVITACIÓN AL MEJORAMIENTO</strong>, con fundamento en los hechos ocurridos el ${fechaLarga(p.fechaHechos || fechaDesc)}.</p>
+        <p>La empresa ${esc(cf.empresa)}, una vez surtida la diligencia de descargos realizada el <strong>${fechaLarga(fechaDesc)}</strong>, diligencia en la cual ${participo}, dentro del proceso disciplinario adelantado en su contra, y garantizando el debido proceso y el derecho de defensa y contradicción, se permite comunicarle la presente <strong>INVITACIÓN AL MEJORAMIENTO</strong>, con fundamento en los hechos ocurridos el ${fechaLarga(p.fechaHechos || fechaDesc)}.</p>
         <h3 class="sec">ANTECEDENTES</h3>
         <p>${esc(p.antecedentes || p.motivo || '____________').replace(/\n/g, '<br>')}</p>
         ${bloqueDescargos}
         ${bloqueNormas}
         <h3 class="sec">CONSIDERACIONES</h3>
-        <p>${esc(p.consideraciones || 'Analizados los hechos y los descargos rendidos por el trabajador, la empresa considera procedente, en esta oportunidad, realizar un llamado al mejoramiento en lugar de imponer una sanción disciplinaria, sin perjuicio de las acciones que correspondan ante una eventual reincidencia.').replace(/\n/g, '<br>')}</p>
+        <p>${consideracionesHTML('Analizados los hechos y los descargos rendidos por el trabajador, la empresa considera procedente, en esta oportunidad, realizar un llamado al mejoramiento en lugar de imponer una sanción disciplinaria, sin perjuicio de las acciones que correspondan ante una eventual reincidencia.')}</p>
         <h3 class="sec">INVITACIÓN AL MEJORAMIENTO</h3>
         <p>En consecuencia, la empresa lo (la) invita formalmente a mejorar su comportamiento y a dar estricto cumplimiento al Reglamento Interno de Trabajo, al contrato de trabajo, al manual de funciones y a las directrices de la empresa.</p>
         ${bloqueCompromiso}
@@ -294,13 +306,13 @@
       } else if (norm(p.tipoDecision).includes('llamado') || norm(p.tipoDecision).includes('atencion')) {
         titulo = 'LLAMADO DE ATENCIÓN';
         cuerpo = `${encabezado}
-        <p>La empresa ${esc(cf.empresa)}, una vez surtida la diligencia de descargos realizada el <strong>${fechaLarga(fechaDesc)}</strong> dentro del proceso disciplinario adelantado en su contra, y garantizando el debido proceso y el derecho de defensa y contradicción, se permite realizarle el presente <strong>LLAMADO DE ATENCIÓN ESCRITO</strong>, con fundamento en los hechos ocurridos el ${fechaLarga(p.fechaHechos || fechaDesc)}.</p>
+        <p>La empresa ${esc(cf.empresa)}, una vez surtida la diligencia de descargos realizada el <strong>${fechaLarga(fechaDesc)}</strong>, diligencia en la cual ${participo}, dentro del proceso disciplinario adelantado en su contra, y garantizando el debido proceso y el derecho de defensa y contradicción, se permite realizarle el presente <strong>LLAMADO DE ATENCIÓN ESCRITO</strong>, con fundamento en los hechos ocurridos el ${fechaLarga(p.fechaHechos || fechaDesc)}.</p>
         <h3 class="sec">ANTECEDENTES</h3>
         <p>${esc(p.antecedentes || p.motivo || '____________').replace(/\n/g, '<br>')}</p>
         ${bloqueDescargos}
         ${bloqueNormas}
         <h3 class="sec">CONSIDERACIONES</h3>
-        <p>${esc(p.consideraciones || 'Analizados los hechos y los descargos rendidos por el trabajador, la empresa considera procedente realizar un llamado de atención escrito, dejando constancia de la conducta dentro de su historial laboral.').replace(/\n/g, '<br>')}</p>
+        <p>${consideracionesHTML('Analizados los hechos y los descargos rendidos por el trabajador, la empresa considera procedente realizar un llamado de atención escrito, dejando constancia de la conducta dentro de su historial laboral.')}</p>
         <h3 class="sec">LLAMADO DE ATENCIÓN</h3>
         <p>En consecuencia, la empresa le hace un <strong>LLAMADO DE ATENCIÓN ESCRITO</strong> y le exhorta a dar estricto cumplimiento al Reglamento Interno de Trabajo, al contrato de trabajo, al manual de funciones y a las directrices de la empresa.</p>
         ${bloqueCompromiso}
@@ -317,7 +329,7 @@
         ${bloqueDescargos}
         ${bloqueNormas}
         <h3 class="sec">CONSIDERACIONES</h3>
-        <p>${esc(p.consideraciones || 'Analizados los hechos, las pruebas y los descargos rendidos, la empresa concluye que el trabajador incurrió en una falta grave que constituye justa causa para dar por terminado el contrato de trabajo, conforme al artículo 62 del Código Sustantivo del Trabajo y el Reglamento Interno de Trabajo.').replace(/\n/g, '<br>')}</p>
+        <p>${consideracionesHTML('Analizados los hechos, las pruebas y los descargos rendidos, la empresa concluye que el trabajador incurrió en una falta grave que constituye justa causa para dar por terminado el contrato de trabajo, conforme al artículo 62 del Código Sustantivo del Trabajo y el Reglamento Interno de Trabajo.')}</p>
         <h3 class="sec">DECISIÓN</h3>
         <p>El proceso se adelantó en cumplimiento de las garantías del debido proceso, el derecho de defensa y contradicción; se realizó la debida citación y se pusieron en conocimiento las pruebas con las que contaba la empresa. En consecuencia, la empresa <strong>RESUELVE</strong>:</p>
         <p>Dar por <strong>terminado el contrato de trabajo</strong> del (de la) trabajador(a) <strong>${esc(p.nombre)}</strong>, C.C. ${esc(p.cc)}, <strong>por justa causa</strong>, de conformidad con el artículo 62 del Código Sustantivo del Trabajo y el Reglamento Interno de Trabajo${p.numeralesSancion && p.numeralesSancion.trim() ? `, ${esc(p.numeralesSancion)}` : ''}, a partir de la fecha de recibo de esta comunicación.</p>
@@ -333,7 +345,7 @@
         ${bloqueDescargos}
         ${bloqueNormas}
         <h3 class="sec">CONSIDERACIONES</h3>
-        <p>${esc(p.consideraciones || 'Analizados los hechos, las pruebas y los descargos rendidos, la empresa concluye que el trabajador incurrió en las faltas disciplinarias señaladas, encontrándose acreditada su responsabilidad, así como la afectación a las normas legales e internas de la compañía.').replace(/\n/g, '<br>')}</p>
+        <p>${consideracionesHTML('Analizados los hechos, las pruebas y los descargos rendidos, la empresa concluye que el trabajador incurrió en las faltas disciplinarias señaladas, encontrándose acreditada su responsabilidad, así como la afectación a las normas legales e internas de la compañía.')}</p>
         <h3 class="sec">DECISIÓN</h3>
         <p>El proceso se adelantó en cumplimiento de las garantías del debido proceso, el derecho de defensa y contradicción; se realizó la debida citación y se pusieron en conocimiento las pruebas con las que contaba la empresa. En consecuencia, la empresa <strong>RESUELVE</strong>:</p>
         <p>Suspender al (a la) trabajador(a) <strong>${esc(p.nombre)}</strong>, C.C. ${esc(p.cc)}, por el término de <strong>${esc(dias(p.diasSuspension || '____'))}</strong>${p.numeralesSancion && p.numeralesSancion.trim() ? `, por incurrir en las faltas previstas en el Reglamento Interno de Trabajo, ${esc(p.numeralesSancion)}` : ''}.</p>
