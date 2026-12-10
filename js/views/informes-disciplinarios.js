@@ -961,6 +961,24 @@ Router.register('informes-disciplinarios', {
     if (!fechaHechos) return fallar('La fecha de los hechos es obligatoria.');
     if (!descripcion) return fallar('La descripción de los hechos es obligatoria — es el cuerpo del informe.');
 
+    // El tipo de novedad ES la falta del Art. 108, y de ella sale todo lo
+    // que viene después: la escala de sanciones que ve quien llena el
+    // informe, y la falta que el proceso disciplinario trae puesta cuando
+    // se abre desde acá. Sin ella el informe se guardaba igual, pero el
+    // proceso que sale de él arrancaba sin clasificar y tocaba elegir la
+    // falta otra vez -- que es justo lo que los dos módulos dejaron de
+    // hacer al conectarse.
+    //
+    // Los informes de antes traen su texto libre intacto (ver _ponerTipo),
+    // así que editar uno viejo no obliga a reclasificarlo.
+    const tipoNovedad = this._tipoElegido();
+    if (!tipoNovedad) {
+      return fallar('El tipo de novedad es obligatorio: busca y elige la '
+        + 'falta del Art. 108 que se le imputa. De ella sale la escala de '
+        + 'sanciones, y es la que el proceso disciplinario trae puesta si '
+        + 'este informe llega a proceso.');
+    }
+
     const hoy = new Date().toISOString().slice(0, 10);
     if (fechaHechos > hoy) return fallar('La fecha de los hechos no puede ser futura.');
     // Mismo chequeo que el constraint de la base, pero acá se avisa antes de
@@ -981,7 +999,7 @@ Router.register('informes-disciplinarios', {
       fecha_hechos: fechaHechos,
       fecha_entrega: fechaEntrega || null,
       lugar_hechos: document.getElementById('dis-lugar').value.trim() || null,
-      tipo_novedad: this._tipoElegido(),
+      tipo_novedad: tipoNovedad,
       descripcion_hechos: descripcion,
       evidencia: document.getElementById('dis-evidencia').value.trim() || null,
       observaciones: document.getElementById('dis-observaciones').value.trim() || null,

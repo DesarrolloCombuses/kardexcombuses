@@ -554,13 +554,26 @@ Router.register('procesos-disciplinarios', {
       traidos.push(`la falta ${n} del Art. 108`);
     }
 
+    // Por qué no vino la falta. Decirlo mal es peor que no decirlo: antes
+    // se culpaba siempre al texto libre "de antes del catálogo", y a un
+    // informe recién montado sin clasificar esa explicación le queda falsa.
+    let sinFalta = '';
+    if (!n) {
+      const texto = String(informe.tipo_novedad || '').trim().slice(0, 80);
+      sinFalta = texto
+        ? ' La falta no se pudo traer: el tipo de novedad de ese informe no'
+          + ` es una falta del catálogo del Art. 108, sino el texto`
+          + ` «${texto}». Elige la falta abajo.`
+        : ' La falta no se pudo traer: ese informe se guardó sin tipo de'
+          + ' novedad. Elígela abajo, y clasifícala también en el informe'
+          + ' para que no quede incompleto.';
+    }
+
     msg.className = 'form-msg';
     msg.textContent = `Del informe se trajo ${traidos.join(', ')}. `
       + 'Revisa la escala de sanciones y escribe los hechos (el botón '
       + '«Proponer uno por falta» los arma como pide el formato).'
-      + (n ? '' : ' La falta no se pudo traer: ese informe guardó el tipo de '
-        + 'novedad como texto libre, de antes de que el campo fuera el '
-        + 'catálogo del Reglamento. Elige la falta abajo.');
+      + sinFalta;
   },
 
   async _load() {
