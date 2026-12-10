@@ -77,3 +77,12 @@ sql/import_*.sql
 # publico; ni el zip ni lo que salga de el entran aca.
 kit_citaciones_descargos*.zip
 kit_descomprimido/
+
+# Carpeta donde Gestion Humana deja los informes tecnicos disciplinarios
+# (FO-GH-06) recien diligenciados, para pasarlos al ERP. Traen nombre, cedula
+# y la descripcion del hecho de personas reales, y las evidencias adjuntas:
+# un triage medico, pantallazos del reporte de operacion. Hoy los archivos que
+# hay se salvan por *.docx y *.xlsx, pero eso es por la extension, no por la
+# carpeta: el dia que alguien deje ahi un PDF o la foto del comparendo, se
+# publica. Este repositorio es publico: la carpeta entera se queda local.
+/informes tecnicos discipinarios/
