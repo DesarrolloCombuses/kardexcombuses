@@ -2798,7 +2798,7 @@
 
                 <li><strong>Hechos de la citación.</strong> El botón «Proponer uno por falta» crea un hecho por cada falta, titulado por la conducta. <strong>El relato queda en blanco a propósito:</strong> repartir tu texto entre varios hechos sería adivinar qué frase va con cuál. Complétalo tú.</li>
 
-                <li><strong>Normas presuntamente vulneradas.</strong> Marca en los recuadros qué hay en los hechos y el sistema propone numerales, diciendo de dónde sale cada uno. <strong>Cuáles citar lo decides tú:</strong> puedes marcar y desmarcar lo que quieras. Si editas el texto a mano, «Devolver el texto que tenía» lo deja como estaba.</li>
+                <li><strong>Normas presuntamente vulneradas.</strong> Marca en los recuadros qué hay en los hechos y el sistema propone numerales, diciendo de dónde sale cada uno. <strong>Cuáles citar lo decides tú:</strong> puedes marcar y desmarcar lo que quieras. Si editas el texto a mano, «Devolver el texto que tenía» lo deja como estaba. Acá está el <strong>reglamento completo</strong>: los siete artículos con todos sus numerales. El buscador los recorre de una vez — escribe una palabra de los hechos, o el número del numeral.</li>
 
                 <li><strong>Pruebas.</strong> Las que no son archivo (testimonios, el GPS, la planilla) van escritas en el campo de texto, una por línea. Las de archivo se suben con «Adjuntar prueba». Las <strong>fotos</strong> se incrustan en el anexo del documento con su letra; los <strong>PDF y los videos</strong> quedan nombrados en la citación pero no se incrustan — hay que llevarlos aparte a la diligencia.</li>
 
@@ -2868,6 +2868,12 @@
               <label>Faltas del Reglamento Interno (Art. 108) <span class="pd-pista">(puedes poner varias; la primera es la principal)</span>
                 <select id="pd-falta-agregar"></select>
               </label>
+              <!-- Donde esta el resto del reglamento. Este select es solo del
+                   art. 108 porque es el unico que trae escala de sancion; los
+                   demas articulos se citan como normas vulneradas y eso vive
+                   mas abajo. Quien llega aca buscando el reglamento no tiene
+                   por que adivinarlo. -->
+              <p class="muted" style="margin:0.35rem 0 0">Este campo es solo del Art. 108, que es el único con escala de sanción. El reglamento completo —los artículos 96, 98, 100 y 112, y el Código Sustantivo del Trabajo— está más abajo, en «Normas presuntamente vulneradas».</p>
               <div id="pd-faltas-lista"></div>
               <div id="pd-escala" class="hidden"></div>
 
@@ -2899,6 +2905,20 @@
                 <p class="muted" style="margin:0 0 0.55rem">Marca qué hay en los hechos y te propongo numerales, diciendo de dónde sale cada uno. Cuáles citar lo decides tú.</p>
                 <div id="pd-conductas" class="pd-chips"></div>
                 <ul id="pd-conductas-avisos" class="pd-avisos-numerales"></ul>
+
+                <!-- El reglamento entero estaba aca desde la v1.207.0, pero
+                     plegado: siete renglones de titulo que no anuncian los
+                     293 numerales que hay detras. El buscador es lo que lo
+                     vuelve usable -- abrir los siete articulos y leerlos para
+                     encontrar uno no lo hace nadie. -->
+                <div class="pd-normas-barra">
+                  <label class="pd-normas-buscar">
+                    <svg viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M17 17l-3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                    <input type="search" id="pd-numeral-buscar" placeholder="Buscar en el reglamento: una palabra, o el número del numeral" />
+                  </label>
+                  <button type="button" id="pd-numerales-abrir" class="btn-secondary">Abrir todos</button>
+                </div>
+                <p id="pd-numerales-cuenta" class="muted" style="margin:0.45rem 0 0"></p>
                 <label class="pd-solo-check hidden" id="pd-solo-campo">
                   <input type="checkbox" id="pd-solo-marcados" checked />
                   <span>Ver solo los numerales marcados</span>

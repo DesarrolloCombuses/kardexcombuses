@@ -2151,8 +2151,11 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 /* Las conductas que proponen numerales. Son botones de marcar, no una
    clasificacion que se guarde: lo que queda guardado son los numerales. */
 .pd-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.pd-chip {
-  display: inline-flex; align-items: center; gap: 0.35rem;
+/* Dos clases a proposito: estos labels viven dentro de `#pd-form.form`,
+   y `.form label` es flex-direction column -- le gana a una sola clase y
+   deja la casilla encima del texto en vez de al lado. */
+.pd-chips .pd-chip {
+  display: inline-flex; flex-direction: row; align-items: center; gap: 0.35rem;
   border: 1px solid var(--slate-300); border-radius: 999px;
   padding: 0.3rem 0.65rem; font-size: 0.83rem; cursor: pointer;
   background: #fff; user-select: none;
@@ -2192,14 +2195,29 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
   cursor: pointer; font-weight: 600; font-size: 0.88rem;
   padding: 0.4rem 0; display: flex; align-items: center; gap: 0.5rem;
 }
+/* Una marca que diga que el articulo se abre. `display:flex` en el
+   <summary> se come el triangulo del navegador, y asi los siete articulos
+   se leian como siete titulos sin nada detras -- que es justo lo que habia
+   que arreglar. */
+.pd-art-grupo > summary::-webkit-details-marker { display: none; }
+.pd-art-grupo > summary::before {
+  content: ''; flex: 0 0 auto; width: 7px; height: 7px;
+  border-right: 2px solid var(--slate-500);
+  border-bottom: 2px solid var(--slate-500);
+  transform: rotate(-45deg); transition: transform 0.15s ease;
+}
+.pd-art-grupo[open] > summary::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) {
+  .pd-art-grupo > summary::before { transition: none; }
+}
 .pd-art-cuenta {
   font-weight: 500; font-size: 0.8rem; color: var(--blue-700);
   background: var(--blue-50); border-radius: 999px; padding: 0.05rem 0.5rem;
 }
 .pd-art-cuenta:empty { display: none; }
 .pd-numeral-lista { display: grid; gap: 0.15rem; padding: 0.2rem 0 0.3rem; }
-.pd-numeral {
-  display: flex; gap: 0.5rem; align-items: flex-start;
+.pd-numeral-lista .pd-numeral {
+  display: flex; flex-direction: row; gap: 0.5rem; align-items: flex-start;
   font-size: 0.85rem; line-height: 1.4; padding: 0.25rem 0.35rem;
   border-radius: 7px; cursor: pointer;
 }
@@ -2208,6 +2226,38 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 .pd-numeral-n { font-variant-numeric: tabular-nums; font-weight: 600; flex: 0 0 auto; }
 .pd-numeral-porque { display: block; color: var(--blue-700); font-size: 0.78rem; margin-top: 0.1rem; }
 .pd-numeral.pd-numeral-sug { background: var(--blue-50); }
+
+/* El reglamento completo: la barra para buscarlo y abrirlo. Los siete
+   articulos estaban plegados y sin decir que traian, asi que en pantalla
+   eran siete renglones de titulo y nada mas. */
+.pd-normas-barra {
+  display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;
+  margin: 0.75rem 0 0;
+}
+/* El selector lleva dos clases a proposito: `.form label` del formulario
+   es flex-direction column, le gana a una sola clase, y apila la lupa
+   encima del campo. */
+.pd-normas-barra .pd-normas-buscar {
+  display: flex; flex-direction: row; align-items: center; gap: 0.45rem;
+  flex: 1 1 16rem; margin: 0; min-width: 0;
+  border: 1px solid var(--slate-200); border-radius: 999px;
+  padding: 0.32rem 0.8rem; background: var(--white);
+}
+.pd-normas-buscar svg { width: 15px; height: 15px; color: var(--slate-500); flex: 0 0 auto; }
+.pd-normas-buscar input {
+  border: 0; margin: 0; padding: 0; width: 100%; min-width: 0;
+  font-size: 0.85rem; font-weight: 400; background: transparent;
+  color: var(--slate-900);
+}
+.pd-normas-buscar input:focus { outline: none; box-shadow: none; }
+.pd-normas-barra .btn-secondary { flex: 0 0 auto; padding: 0.4rem 0.9rem; font-size: 0.82rem; }
+/* Cuantos numerales trae el articulo. Va en el resumen plegado: es lo que
+   dice que ahi dentro hay algo, y cuanto. */
+.pd-art-total { font-weight: 500; font-size: 0.78rem; color: var(--slate-600); }
+.pd-art-cuenta { margin-left: auto; }
+/* Buscando manda la busqueda: solo se ven los que coinciden. */
+.pd-buscando .pd-numeral:not(.pd-numeral-hit) { display: none; }
+.pd-buscando .pd-art-grupo:not(.pd-grupo-hit) { display: none; }
 
 /* =====================================================================
    Aviso de contratos vencidos (js/avisos-contratos.js). Va entre la barra

@@ -707,10 +707,11 @@ Router.register('procesos-disciplinarios', {
     // Los numerales, artículo por artículo y en el orden del reglamento.
     // Van dentro de <details> cerrados: son 291 numerales y abrirlos todos
     // es la pantalla que había antes, donde no se encontraba nada.
-    document.getElementById('pd-numerales').innerHTML = RIT.articulos()
+    const arts = RIT.articulos();
+    document.getElementById('pd-numerales').innerHTML = arts
       .map((a) => `
         <details class="pd-art-grupo" data-art="${pdEsc(a.art)}">
-          <summary>${pdEsc(a.etiqueta)}<span class="pd-art-cuenta" data-cuenta="${pdEsc(a.art)}"></span></summary>
+          <summary>${pdEsc(a.etiqueta)}<span class="pd-art-total">${a.items.length} ${a.items.length === 1 ? 'numeral' : 'numerales'}</span><span class="pd-art-cuenta" data-cuenta="${pdEsc(a.art)}"></span></summary>
           <div class="pd-numeral-lista">${a.items.map((i) => `
             <label class="pd-numeral" data-art="${pdEsc(a.art)}" data-num="${pdEsc(i.num)}">
               <input type="checkbox" />
@@ -724,6 +725,30 @@ Router.register('procesos-disciplinarios', {
       if (e.target.type === 'checkbox') this._cambiarNumerales();
     });
     document.getElementById('pd-solo-marcados').addEventListener('change', () => this._filtrarNumerales());
+
+    // El texto de cada numeral, ya sin tildes y en minúscula: la búsqueda
+    // corre sobre los 293 en cada tecla y no es momento de normalizar.
+    // No se lee del DOM a propósito: ahí el numeral lleva pegado el
+    // «porqué» de la sugerencia, y buscar encontraría numerales por un
+    // texto que no es el suyo.
+    this._textoNumeral = {};
+    arts.forEach((a) => a.items.forEach((i) => {
+      this._textoNumeral[`${a.art}.${i.num}`] = pdNorm(i.texto);
+    }));
+
+    const buscar = document.getElementById('pd-numeral-buscar');
+    buscar.addEventListener('input', () => this._buscarNumerales());
+    // Enter en un campo dentro del formulario lo envía: buscar un numeral
+    // no puede guardar el proceso y descargar la citación.
+    buscar.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    document.getElementById('pd-numerales-abrir')
+      .addEventListener('click', () => this._abrirCerrarArticulos());
+    // `toggle` no burbujea; con captura sí llega. Hace falta porque el
+    // botón dice «Abrir todos» o «Cerrar todos» según cómo estén, y se
+    // abren también a mano y desde la búsqueda.
+    document.getElementById('pd-numerales')
+      .addEventListener('toggle', () => this._pintarBotonArticulos(), true);
+    this._pintarCuentaNumerales();
 
     // OJO: el select de tipo de decisión NO se llena acá. Vive dentro del
     // modal de detalle (_bloquePasos), que no existe hasta que se abre una
@@ -932,6 +957,10 @@ Router.register('procesos-disciplinarios', {
   // Enseña solo los marcados, o la lista entera.
   _filtrarNumerales() {
     const caja = document.getElementById('pd-numerales');
+    // Mientras se busca manda la búsqueda: el filtro de marcados escondería
+    // justo el numeral que se está buscando, que por definición todavía no
+    // está marcado.
+    if (caja.classList.contains('pd-buscando')) return;
     const campo = document.getElementById('pd-solo-campo');
     const solo = document.getElementById('pd-solo-marcados').checked;
     // Sin nada marcado no hay nada que filtrar, y un interruptor que no
@@ -948,6 +977,93 @@ Router.register('procesos-disciplinarios', {
   // Vuelca lo marcado al campo de texto, que es lo que de verdad imprime el
   // documento. Mientras no haya nada marcado el campo no se toca: es el modo
   // en que están los 463 procesos importados, con las normas escritas a mano.
+  // ---- Ver el reglamento completo ---------------------------------------
+  //
+  // Los siete artículos con sus numerales estaban acá desde la v1.207.0,
+  // pero plegados y sin anunciar nada: en pantalla eran siete renglones de
+  // título y había que hacer clic a ciegas para descubrir que detrás hay
+  // 293 numerales. Plegarlos fue lo correcto -- abiertos no se encuentra
+  // nada --, pero faltaba lo otro: decir cuántos hay y poder buscarlos.
+
+  _pintarCuentaNumerales() {
+    const arts = RIT.articulos();
+    const total = arts.reduce((s, a) => s + a.items.length, 0);
+    document.getElementById('pd-numerales-cuenta').textContent =
+      `El reglamento completo: ${total} numerales en ${arts.length} artículos. `
+      + 'Ábrelos, o búscalos por una palabra de los hechos o por su número.';
+  },
+
+  _pintarBotonArticulos() {
+    const grupos = Array.from(document.querySelectorAll('#pd-numerales .pd-art-grupo'));
+    const abiertos = grupos.length > 0 && grupos.every((d) => d.open);
+    document.getElementById('pd-numerales-abrir').textContent =
+      abiertos ? 'Cerrar todos' : 'Abrir todos';
+  },
+
+  _abrirCerrarArticulos() {
+    const grupos = Array.from(document.querySelectorAll('#pd-numerales .pd-art-grupo'));
+    const abrir = !grupos.every((d) => d.open);
+    grupos.forEach((d) => { d.open = abrir; });
+    // Abrir los siete para que no se vea nada porque está puesto el filtro
+    // de marcados es abrir para nada.
+    if (abrir) {
+      document.getElementById('pd-solo-marcados').checked = false;
+      this._filtrarNumerales();
+    }
+    this._pintarBotonArticulos();
+  },
+
+  _buscarNumerales() {
+    const campo = document.getElementById('pd-numeral-buscar');
+    const caja = document.getElementById('pd-numerales');
+    const q = pdNorm(campo.value).trim();
+
+    if (!q) {
+      caja.classList.remove('pd-buscando');
+      caja.querySelectorAll('.pd-numeral').forEach((l) => l.classList.remove('pd-numeral-hit'));
+      caja.querySelectorAll('.pd-art-grupo').forEach((d) => d.classList.remove('pd-grupo-hit'));
+      // Los artículos que abrió la búsqueda se quedan abiertos: cerrarlos
+      // al borrar la palabra deshace el camino que la persona venía
+      // haciendo. El botón «Cerrar todos» está ahí para eso.
+      this._pintarCuentaNumerales();
+      this._pintarBotonArticulos();
+      this._filtrarNumerales();
+      return;
+    }
+
+    // Buscar «42» tiene que traer el numeral 42 de cada artículo, no solo
+    // los textos donde aparezca un 42. Las dos cosas sirven, así que se
+    // buscan las dos.
+    const porNumero = /^\d+$/.test(q);
+    const arts = new Set();
+    let hits = 0;
+    caja.querySelectorAll('.pd-numeral').forEach((l) => {
+      const texto = this._textoNumeral[`${l.dataset.art}.${l.dataset.num}`] || '';
+      const hit = (porNumero && l.dataset.num === q) || texto.indexOf(q) !== -1;
+      l.classList.toggle('pd-numeral-hit', hit);
+      if (hit) { hits += 1; arts.add(l.dataset.art); }
+    });
+    caja.querySelectorAll('.pd-art-grupo').forEach((d) => {
+      const hit = arts.has(d.dataset.art);
+      d.classList.toggle('pd-grupo-hit', hit);
+      if (hit) d.open = true;
+    });
+
+    // Buscando no se puede estar además viendo «solo los marcados»: lo que
+    // se busca es justamente lo que falta por marcar.
+    caja.classList.add('pd-buscando');
+    caja.classList.remove('pd-solo');
+    document.getElementById('pd-solo-campo').classList.add('hidden');
+    this._pintarBotonArticulos();
+
+    const escrito = campo.value.trim();
+    document.getElementById('pd-numerales-cuenta').textContent = hits
+      ? `${hits} ${hits === 1 ? 'numeral' : 'numerales'} en ${arts.size} `
+        + `${arts.size === 1 ? 'artículo' : 'artículos'}, con «${escrito}».`
+      : `Ningún numeral dice «${escrito}». Prueba con una sola palabra, o con `
+        + 'el número del numeral.';
+  },
+
   _recomponerNormas() {
     const campo = document.getElementById('pd-normas');
     const resumen = document.getElementById('pd-normas-resumen');
@@ -996,6 +1112,11 @@ Router.register('procesos-disciplinarios', {
       d.open = false;
     });
     document.getElementById('pd-solo-marcados').checked = true;
+    // La búsqueda también se suelta: si no, se vuelve al texto libre y la
+    // lista sigue enseñando lo que quedó de una palabra que ya no viene
+    // a cuento.
+    const buscar = document.getElementById('pd-numeral-buscar');
+    if (buscar) { buscar.value = ''; this._buscarNumerales(); }
     this._filtrarNumerales();
     const campo = document.getElementById('pd-normas');
     campo.value = this._normasLibres;
