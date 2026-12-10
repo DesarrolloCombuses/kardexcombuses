@@ -80,8 +80,29 @@ Deno.serve(async (req) => {
   const caller = createClient(SUPABASE_URL, ANON_KEY, {
     global: { headers: { Authorization: authHeader } },
   });
-  const { data: autorizado, error: authErr } = await caller.rpc("kardex_is_authorized");
-  if (authErr || !autorizado) return json({ ok: false, message: "No autorizado." }, 403);
+  // Quien puede ver el proceso puede sacar su citación. Se preguntan las dos
+  // cosas y basta una, que es lo mismo que hace sync-siniestros.
+  //
+  // Con solo la primera, esto rechazaba justo a quien cita a descargos:
+  // `kardex_is_authorized()` es la lista corta de cuentas del ERP, y las
+  // cuentas de Gestión Humana no están ahí -- entran por el permiso del
+  // módulo. Veían el proceso en pantalla, le daban a descargar, y el
+  // documento se moría acá con un 403 «No autorizado».
+  //
+  // El par de preguntas no deja un segundo muro mas adelante, en la policy
+  // del bucket del membrete: quien pasa por `ver` la pasa por su mismo
+  // término, y quien pasa por la lista corta la pasa por
+  // `kardex_es_gestion_humana()`, que incluye a `kardex_is_authorized()`.
+  const [autorizado, puedeVerProcesos] = await Promise.all([
+    caller.rpc("kardex_is_authorized"),
+    caller.rpc("kardex_tiene_permiso", {
+      p_modulo: "procesos-disciplinarios",
+      p_accion: "ver",
+    }),
+  ]);
+  if (!autorizado.data && !puedeVerProcesos.data) {
+    return json({ ok: false, message: "No autorizado." }, 403);
+  }
 
   // deno-lint-ignore no-explicit-any
   let body: any;
