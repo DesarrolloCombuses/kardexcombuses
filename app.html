@@ -2754,6 +2754,22 @@
             </div>
           </div>
 
+          <!-- Informes disciplinarios que todavía no abrieron proceso. Acá es
+               donde se viene a buscar el trabajo disciplinario pendiente, y
+               hasta ahora este módulo no decía una palabra de los informes que
+               esperan: marcar un informe como revisado es el visto bueno del
+               papel y no abre nada, pero quien lo marca viene a esta pantalla
+               a ver qué sigue. La franja se esconde sola cuando no hay ninguno
+               y cuando la cuenta no puede leer informes. -->
+          <div id="pd-pendientes" class="callout warn hidden">
+            <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.2l7 12.3H3L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8v3.2M10 13.2v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <div style="flex:1">
+              <strong id="pd-pendientes-titulo">Informes sin proceso</strong>
+              Marcar un informe como revisado no abre el proceso: ábrelo aquí y el informe entra como prueba a) de la citación.
+              <div id="pd-pendientes-lista" class="pd-pend-lista"></div>
+            </div>
+          </div>
+
           <!-- Paso a paso de la citación. Va ANTES del formulario y cerrado por
                defecto: quien ya sabe hacerlo no tropieza con él, y quien no,
                lo tiene donde se hace el trabajo y no en un manual aparte. -->
@@ -2765,7 +2781,7 @@
             </summary>
 
             <div class="panel-card pd-guia" style="margin-top:0.75rem">
-              <p class="pd-guia-nota"><strong>Antes de empezar:</strong> la persona tiene que estar en <em>Empleados</em> con su cédula y su cargo — el nombre, el documento y el cargo de la citación salen de su ficha, no se escriben a mano. Si el caso nace de un informe FO-GH-06, regístralo primero en <em>Informes disciplinarios</em> para poder enlazarlo en el paso 2.</p>
+              <p class="pd-guia-nota"><strong>Antes de empezar:</strong> la persona tiene que estar en <em>Empleados</em> con su cédula y su cargo — el nombre, el documento y el cargo de la citación salen de su ficha, no se escriben a mano. Si el caso nace de un informe FO-GH-06, regístralo primero en <em>Informes disciplinarios</em> para poder enlazarlo en el paso 2 — y si ya está registrado, sale en la franja de arriba con el botón para abrirle el proceso.</p>
 
               <ol class="pd-guia-pasos">
                 <li><strong>Abre «Nuevo proceso (citación a descargos)»</strong>, el panel que está justo debajo de este.</li>

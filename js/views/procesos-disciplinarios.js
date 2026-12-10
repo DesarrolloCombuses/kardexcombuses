@@ -593,7 +593,80 @@ Router.register('procesos-disciplinarios', {
     }
     this._setupCombobox();
     this._pintarStats();
+    this._pintarPendientes();
     this._render();
+  },
+
+  // ---- Informes que todavía esperan proceso -----------------------------
+  //
+  // Marcar un informe como revisado NO abre el proceso: revisar es el visto
+  // bueno del papel y nada más. Pero quien lo marca viene a esta pantalla a
+  // ver qué sigue, y hasta ahora acá no había una sola palabra sobre los
+  // informes que esperan -- tocaba acordarse de volver al informe o a la
+  // ficha de la persona y entrar por allá.
+  _pintarPendientes() {
+    const franja = document.getElementById('pd-pendientes');
+    if (!franja) return;
+    // null = esta cuenta no puede leer informes (ver _load). Callar es lo
+    // correcto: no se puede decir que no hay pendientes sin haber mirado.
+    if (!this._informes) {
+      franja.classList.add('hidden');
+      return;
+    }
+
+    const conProceso = new Set(
+      (this._procesos || []).map((p) => p.informe_id).filter(Boolean));
+    const pendientes = this._informes
+      .filter((i) => !conProceso.has(i.id))
+      .sort((a, b) => String(b.fecha_hechos || '').localeCompare(String(a.fecha_hechos || '')));
+
+    if (!pendientes.length) {
+      franja.classList.add('hidden');
+      return;
+    }
+    franja.classList.remove('hidden');
+
+    document.getElementById('pd-pendientes-titulo').textContent = pendientes.length === 1
+      ? 'Hay 1 informe disciplinario sin proceso'
+      : `Hay ${pendientes.length} informes disciplinarios sin proceso`;
+
+    // A un retirado no se le abre proceso nuevo (ver _ponerPersona), así que
+    // ahí el botón sería un botón que no lleva a ninguna parte.
+    const activos = new Set((this._empleados || []).map((e) => e.cedula));
+    const VISIBLES = 6;
+    const filas = pendientes.slice(0, VISIBLES).map((i) => {
+      const falta = String(i.tipo_novedad || '').trim();
+      // Cortar a lo bruto parte la última palabra por la mitad; se corta en
+      // el espacio anterior y los puntos suspensivos dicen que sigue.
+      const corto = falta.length > 60
+        ? `${falta.slice(0, 60).replace(/\s+\S*$/, '')}…`
+        : falta;
+      const sub = [
+        `Hechos: ${pdFecha(i.fecha_hechos)}`,
+        corto ? pdEsc(corto) : 'Sin clasificar',
+        i.revisado_en ? 'Revisado' : 'Sin revisar',
+      ].join(' · ');
+      return `
+        <div class="pd-pend-item">
+          <span>
+            <span class="pd-pend-nombre">${pdEsc(i.empleado_nombre || 'Sin nombre')}</span>
+            <span class="pd-pend-sub">${sub}</span>
+          </span>
+          ${activos.has(i.empleado_cedula)
+            ? `<button type="button" class="btn-secondary" data-pend="${pdEsc(i.id)}">Abrir proceso</button>`
+            : '<span class="pd-pend-sub">Ya no está activo</span>'}
+        </div>`;
+    }).join('');
+
+    const resto = pendientes.length - VISIBLES;
+    const lista = document.getElementById('pd-pendientes-lista');
+    lista.innerHTML = filas + (resto > 0
+      ? `<p class="pd-pend-sub" style="margin:0.5rem 0 0">y ${resto} más — están todos en <a href="#/informes-disciplinarios">Informes disciplinarios</a>.</p>`
+      : '');
+
+    lista.querySelectorAll('[data-pend]').forEach((btn) => {
+      btn.addEventListener('click', () => this._precargarDesdeInforme(btn.dataset.pend));
+    });
   },
 
   // ---- Catálogos del Reglamento Interno ---------------------------------

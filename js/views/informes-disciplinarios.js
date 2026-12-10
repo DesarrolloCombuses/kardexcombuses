@@ -655,6 +655,7 @@ Router.register('informes-disciplinarios', {
         <button type="button" class="btn-secondary" id="dis-revisar">
           ${informe.revisado_en ? 'Devolver a sin revisar' : 'Marcar como revisado'}
         </button>
+        <p class="muted">Revisar es el visto bueno del papel: apaga el contador de pendientes, pero no abre el proceso disciplinario ni manda el informe a ninguna parte. El proceso se abre aquí abajo.</p>
         <p id="dis-revisar-msg" class="form-msg"></p>
       </div>
 
