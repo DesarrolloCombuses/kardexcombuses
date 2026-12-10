@@ -543,6 +543,18 @@ Router.register('procesos-disciplinarios', {
     const traidos = ['la persona', 'el informe como prueba a)'];
     if (informe.fecha_hechos) traidos.push('la fecha de los hechos');
 
+    // Los hechos ya están escritos en el informe. Antes no se traían a
+    // propósito -- el texto que se imprime en la citación es jurídico y se
+    // pule-- pero eso salía caro de los dos lados: era pedir dos veces el
+    // mismo trabajo, y abría la puerta a que la citación contara algo
+    // distinto del papel que la origina. Se traen tal cual y quedan
+    // editables, que es lo que de verdad hacía falta.
+    const traeHechos = !!String(informe.descripcion_hechos || '').trim();
+    if (traeHechos) {
+      document.getElementById('pd-motivo').value = informe.descripcion_hechos;
+      traidos.push('los hechos reportados');
+    }
+
     const n = pdFaltaDeTipoNovedad(informe.tipo_novedad);
     if (n && this._faltasSel.indexOf(n) === -1) {
       this._faltasSel.push(n);
@@ -571,8 +583,12 @@ Router.register('procesos-disciplinarios', {
 
     msg.className = 'form-msg';
     msg.textContent = `Del informe se trajo ${traidos.join(', ')}. `
-      + 'Revisa la escala de sanciones y escribe los hechos (el botón '
-      + '«Proponer uno por falta» los arma como pide el formato).'
+      + (traeHechos
+        ? 'Los hechos quedaron como los escribiste en el informe: ajústalos '
+          + 'si la citación los necesita de otro modo, porque lo que se '
+          + 'imprime es lo que quede aquí.'
+        : 'Escribe los hechos: son el cuerpo de la citación.')
+      + ' Revisa la escala de sanciones.'
       + sinFalta;
   },
 
