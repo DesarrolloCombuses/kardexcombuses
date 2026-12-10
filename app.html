@@ -2575,6 +2575,51 @@
             </div>
           </div>
 
+          <!-- Paso a paso del informe, igual que el de la citacion: encima
+               del formulario y cerrado por defecto. -->
+          <details class="filtros-avanzados" id="dis-guia-detalle">
+            <summary>
+              <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5"/><path d="M8.1 7.9a1.9 1.9 0 113 1.6v1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M11.1 13.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span>Cómo se registra un informe disciplinario — paso a paso</span>
+              <svg class="nav-group-chevron" viewBox="0 0 20 20" fill="none"><path d="M7.5 4.5l6 5.5-6 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </summary>
+
+            <div class="panel-card pd-guia" style="margin-top:0.75rem">
+              <p class="pd-guia-nota"><strong>Qué es esto:</strong> el informe (formato <em>FO-GH-06</em>) es el documento con el que alguien <strong>reporta</strong> un hecho. No sanciona ni cita a nadie: es el punto de partida. Si después hay que llamar a descargos, el proceso disciplinario se abre enlazando este informe, y entonces entra como prueba.</p>
+
+              <p class="pd-guia-nota"><strong>Antes de empezar:</strong> la persona tiene que estar en <em>Empleados</em> con su cédula, su área y su cargo — el punto 1 del formato sale de su ficha, no se escribe a mano.</p>
+
+              <ol class="pd-guia-pasos">
+                <li><strong>Abre «Registrar informe»</strong>, el panel que está justo debajo de este.</li>
+
+                <li><strong>Empleado.</strong> Búscalo por nombre o cédula. Al elegirlo se muestran los datos con los que va a quedar el documento, para que los veas <em>antes</em> de guardarlo. Si le falta el área o el cargo, se avisa ahí: se arregla en Empleados, no aquí.</li>
+
+                <li><strong>Fecha de los hechos.</strong> Cuándo pasó. Es obligatoria, y de ella salen los plazos si el caso llega a proceso disciplinario.</li>
+
+                <li><strong>Fecha de entrega.</strong> Cuándo se le entrega el informe a la persona. Puede quedar vacía si todavía no se ha entregado.</li>
+
+                <li><strong>Lugar de los hechos.</strong> Dónde: patio, taller, una ruta concreta.</li>
+
+                <li><strong>Tipo de novedad.</strong> Aquí va la <strong>falta del Reglamento Interno (Art. 108)</strong>. Búscala por número o por palabras —«velocidad», «uniforme», «recaudo»— y elígela de la lista. Verás la falta completa y <strong>a qué escala de sanción queda expuesta la persona</strong> en primera, segunda y tercera vez. Elegir bien aquí ahorra volver a decidirlo al abrir el proceso.</li>
+
+                <li><strong>Descripción de los hechos.</strong> Qué pasó, cuándo y quién estuvo presente. Es el punto 2 del formato y es obligatoria. Escribe hechos, no conclusiones: esto lo va a leer la persona reportada.</li>
+
+                <li><strong>Evidencia.</strong> Descríbela en el texto, y adjunta los archivos abajo. Las <strong>fotos se incrustan en el formato impreso</strong>; los demás archivos quedan listados.</li>
+
+                <li><strong>Observaciones y/o compromisos</strong> y <strong>quién recibe el informe</strong> (nombre y cargo, normalmente el jefe directo — no quien lo digita).</li>
+
+                <li><strong>«Guardar y generar formato».</strong> Guarda el informe y abre el <strong>FO-GH-06</strong> listo para imprimir o descargar en PDF. Imprímelo, fírmalo y entrégalo.</li>
+              </ol>
+
+              <div class="callout tip">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5"/><path d="M10 9v4.5M10 6.5v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <div><strong>Un informe no es una citación</strong>Registrar el informe no cita a nadie a descargos ni interrumpe ningún plazo. Si el caso lo amerita, el paso siguiente es <em>Procesos disciplinarios</em>, donde se enlaza este informe en «Informe disciplinario que da origen». Ojo con el reloj: el Reglamento da 4 días hábiles desde que la empresa se entera.</div>
+              </div>
+
+              <p class="pd-guia-nota"><strong>Después:</strong> los informes quedan en la lista de abajo y pueden marcarse como revisados. Se pueden editar y volver a imprimir; lo que no se debe es rehacer un informe ya entregado y firmado.</p>
+            </div>
+          </details>
+
           <details class="filtros-avanzados" id="dis-registrar-detalle">
             <summary>
               <svg viewBox="0 0 20 20" fill="none"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -2602,7 +2647,15 @@
                      categorias inventadas: lo que se reporta aqui es lo mismo
                      que despues se cita en el proceso disciplinario. -->
                 <label>Tipo de novedad <span class="pd-pista">(falta del Reglamento Interno de Trabajo)</span>
-                  <select id="dis-tipo"></select>
+                  <div class="combobox" id="dis-tipo-combobox">
+                    <input type="text" id="dis-tipo-input" autocomplete="off" placeholder="Buscar por número o por palabras: velocidad, uniforme, horario…" />
+                    <input type="hidden" id="dis-tipo" />
+                    <ul class="combobox-list hidden" id="dis-tipo-list"></ul>
+                  </div>
+                  <!-- La falta elegida, entera. Un select nativo la corta a
+                       mitad de frase y quien llena el informe no ve a que
+                       se esta comprometiendo. -->
+                  <div id="dis-tipo-elegida" class="dis-falta-elegida hidden"></div>
                 </label>
               </div>
 

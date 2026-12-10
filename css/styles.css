@@ -2083,6 +2083,41 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 
 /* Paso a paso de la citación. Los <strong> de cada paso son el nombre literal
    del campo en pantalla, para que se pueda seguir mirando el formulario. */
+/* La falta del Art. 108 en el informe disciplinario: en la lista del buscador
+   y, una vez elegida, entera y con su escala de sanciones. */
+.dis-falta-n {
+  display: inline-block; min-width: 2.1rem; margin-right: 0.45rem;
+  padding: 0.05rem 0.35rem; border-radius: 5px; text-align: center;
+  background: var(--blue-50); color: var(--blue-700);
+  font-weight: 700; font-size: 0.78rem; font-variant-numeric: tabular-nums;
+}
+.combobox-list li[data-falta] { line-height: 1.45; }
+.dis-falta-sancion {
+  display: block; margin-top: 0.2rem; margin-left: 2.55rem;
+  color: var(--slate-500); font-size: 0.78rem;
+}
+.dis-falta-elegida {
+  display: flex; align-items: flex-start; gap: 0.75rem;
+  border: 1px solid var(--blue-600); border-radius: 12px;
+  background: var(--blue-50); padding: 0.75rem 0.85rem; margin-top: 0.1rem;
+}
+.dis-falta-cuerpo { flex: 1 1 auto; min-width: 0; }
+.dis-falta-texto {
+  margin: 0; font-size: 0.89rem; line-height: 1.5; color: var(--slate-900);
+}
+.dis-falta-escala {
+  display: grid; gap: 0.2rem; margin: 0.55rem 0 0; padding: 0;
+  list-style: none; font-size: 0.8rem; color: var(--slate-600);
+}
+.dis-falta-escala li { display: flex; gap: 0.5rem; }
+.dis-falta-escala li span {
+  flex: 0 0 3.4rem; color: var(--slate-500); font-weight: 600;
+}
+.dis-falta-aviso {
+  margin: 0.4rem 0 0; font-size: 0.8rem; line-height: 1.45; color: #8a5a04;
+}
+.dis-falta-elegida > button { flex: 0 0 auto; }
+
 .pd-guia { font-size: 0.89rem; line-height: 1.6; color: var(--slate-700); }
 .pd-guia-nota { margin: 0 0 0.9rem; color: var(--slate-600); }
 .pd-guia-nota:last-child { margin: 0.9rem 0 0; }

@@ -20,6 +20,13 @@
 // Se guarda con el mismo formato que usa el proceso disciplinario para su
 // columna `falta`: «N. descripción». Así los dos módulos hablan igual y el
 // número se puede leer de vuelta.
+// Para buscar faltas: minúsculas y sin tildes, que nadie escribe «protección»
+// con tilde en un buscador.
+function disNormalizar(s) {
+  return String(s || '').toLowerCase().normalize('NFD')
+    .replace(/[̀-ͯ]/g, '').trim();
+}
+
 function disFaltaTexto(n) {
   const f = (window.CATALOGO_FALTAS || []).find((x) => x.n === Number(n));
   return f ? `${f.n}. ${f.d}` : '';
@@ -84,10 +91,7 @@ Router.register('informes-disciplinarios', {
         document.getElementById(id).addEventListener('change', () => this._render());
       });
       document.getElementById('dis-filtros-limpiar').addEventListener('click', () => this._limpiarFiltros());
-      document.getElementById('dis-tipo').innerHTML =
-        '<option value="">Elegir la falta del Art. 108…</option>'
-        + (window.CATALOGO_FALTAS || [])
-          .map((f) => `<option value="${f.n}">${f.n}. ${escapeHtml(f.d)}</option>`).join('');
+      this._setupComboboxFalta();
       this._bound = true;
     }
     await this._load();
@@ -225,31 +229,171 @@ Router.register('informes-disciplinarios', {
       informes.filter((i) => !i.revisado_en).length;
   },
 
-  // Deja el select en la falta que tenga el informe.
+  // ---- Buscador de falta del Art. 108 -----------------------------------
+
+  // Son 122 faltas y muchas pasan de 200 caracteres. En un select nativo eso
+  // se corta a mitad de frase y no hay forma de buscar: hay que bajar por la
+  // lista entera leyendo trozos. Aquí se busca por número o por palabras
+  // («velocidad», «uniforme», «recaudo»), sin que estorben las tildes, y la
+  // falta elegida se enseña ENTERA debajo.
+  _setupComboboxFalta() {
+    const search = document.getElementById('dis-tipo-input');
+    const hidden = document.getElementById('dis-tipo');
+    const list = document.getElementById('dis-tipo-list');
+    const MAX_RESULTADOS = 30;
+
+    const renderLista = (query) => {
+      const q = disNormalizar(query);
+      const faltas = window.CATALOGO_FALTAS || [];
+      // Las palabras sueltas se exigen TODAS, en cualquier orden: «exceso
+      // velocidad» tiene que encontrar la falta aunque diga «superando los
+      // límites de velocidad».
+      const palabras = q.split(/\s+/).filter(Boolean);
+      const heno = (f) => disNormalizar(`${f.n}. ${f.d}`);
+      let matches = palabras.length
+        ? faltas.filter((f) => palabras.every((p) => heno(f).includes(p)))
+        : faltas;
+
+      // Si exigiendo TODAS las palabras no sale nada, se buscan las que
+      // tengan alguna, las que más primero. Quien busca escribe la frase que
+      // usa a diario («exceso de velocidad») y el Reglamento dice otra
+      // («superando los límites de velocidad»): exigirlas todas deja la
+      // lista en blanco y parece que la falta no existe.
+      let aproximado = false;
+      if (!matches.length && palabras.length > 1) {
+        matches = faltas
+          .map((f) => ({ f, puntos: palabras.filter((p) => heno(f).includes(p)).length }))
+          .filter((x) => x.puntos > 0)
+          .sort((a, b) => b.puntos - a.puntos || a.f.n - b.f.n)
+          .map((x) => x.f);
+        aproximado = matches.length > 0;
+      }
+
+      if (!matches.length) {
+        list.innerHTML = '<li class="combobox-empty">Ninguna falta del Art. 108 dice eso. Prueba con otra palabra.</li>';
+      } else {
+        if (aproximado) {
+          list.innerHTML = '<li class="combobox-empty">Ninguna falta las dice todas. Estas dicen alguna:</li>';
+        } else {
+          list.innerHTML = '';
+        }
+        const visibles = matches.slice(0, MAX_RESULTADOS);
+        list.innerHTML += visibles
+          .map((f) => `<li data-falta="${f.n}"><span class="dis-falta-n">${f.n}</span>${escapeHtml(f.d)}`
+            + `<span class="dis-falta-sancion">1.ª vez: ${escapeHtml(f.s[0] || '—')}</span></li>`)
+          .join('');
+        if (matches.length > visibles.length) {
+          list.innerHTML += `<li class="combobox-empty">Y ${matches.length - visibles.length} más… sigue escribiendo para acotar.</li>`;
+        }
+      }
+      list.classList.remove('hidden');
+    };
+
+    if (search.dataset.comboboxBound) return;
+    search.dataset.comboboxBound = '1';
+
+    search.addEventListener('focus', () => { search.select(); renderLista(search.value); });
+    search.addEventListener('input', () => {
+      // Mientras se escribe no hay falta elegida: si no se vuelve a escoger,
+      // el informe se guarda sin tipo antes que con uno que nadie confirmó.
+      hidden.value = '';
+      this._tipoLibre = null;
+      this._pintarFaltaElegida(null);
+      renderLista(search.value);
+    });
+    search.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const primero = list.querySelector('li[data-falta]');
+      if (primero) primero.click();
+    });
+    search.addEventListener('blur', () => setTimeout(() => list.classList.add('hidden'), 150));
+    list.addEventListener('click', (e) => {
+      const li = e.target.closest('li[data-falta]');
+      if (!li) return;
+      hidden.value = li.dataset.falta;
+      this._tipoLibre = null;
+      search.value = '';
+      list.classList.add('hidden');
+      this._pintarFaltaElegida(Number(li.dataset.falta));
+    });
+  },
+
+  // La falta elegida, con su número, su texto completo y la escala de
+  // sanciones. Lo segundo importa: quien llena el informe está decidiendo de
+  // hecho a qué escala queda expuesta la persona, y hasta ahora eso solo se
+  // veía al abrir el proceso disciplinario.
+  _pintarFaltaElegida(n) {
+    const caja = document.getElementById('dis-tipo-elegida');
+    const buscador = document.getElementById('dis-tipo-input');
+    if (!n && !this._tipoLibre) {
+      caja.classList.add('hidden');
+      caja.innerHTML = '';
+      buscador.classList.remove('hidden');
+      return;
+    }
+
+    if (this._tipoLibre) {
+      caja.innerHTML = `<div class="dis-falta-cuerpo">
+          <p class="dis-falta-texto">${escapeHtml(this._tipoLibre)}</p>
+          <p class="dis-falta-aviso">Registrado antes de que el campo fuera el catálogo del Reglamento.
+            Se conserva tal cual; si eliges una falta, la reemplaza.</p>
+        </div>
+        <button type="button" class="btn-secondary" id="dis-falta-cambiar">Cambiar</button>`;
+      caja.classList.remove('hidden');
+      buscador.classList.add('hidden');
+      document.getElementById('dis-falta-cambiar').addEventListener('click', () => this._limpiarFalta());
+      return;
+    }
+
+    const f = (window.CATALOGO_FALTAS || []).find((x) => x.n === Number(n));
+    if (!f) { caja.classList.add('hidden'); caja.innerHTML = ''; return; }
+    const escala = ['1.ª vez', '2.ª vez', '3.ª vez', '4.ª vez']
+      .map((et, i) => (f.s[i] ? `<li><span>${et}</span>${escapeHtml(f.s[i])}</li>` : ''))
+      .join('');
+    caja.innerHTML = `<div class="dis-falta-cuerpo">
+        <p class="dis-falta-texto"><span class="dis-falta-n">${f.n}</span>${escapeHtml(f.d)}</p>
+        <ul class="dis-falta-escala">${escala}</ul>
+      </div>
+      <button type="button" class="btn-secondary" id="dis-falta-cambiar">Cambiar</button>`;
+    caja.classList.remove('hidden');
+    buscador.classList.add('hidden');
+    document.getElementById('dis-falta-cambiar').addEventListener('click', () => this._limpiarFalta());
+  },
+
+  _limpiarFalta() {
+    document.getElementById('dis-tipo').value = '';
+    this._tipoLibre = null;
+    this._pintarFaltaElegida(null);
+    const buscador = document.getElementById('dis-tipo-input');
+    buscador.value = '';
+    buscador.focus();
+  },
+
+  // Deja el buscador en la falta que tenga el informe.
   //
   // Los informes anteriores al cambio traen texto libre ('INCUMPLIMIENTO DE
-  // HORARIO'), que no es ninguna opción del catálogo. Si simplemente se
-  // asignara .value, el select quedaría en blanco y al guardar se borraría un
-  // dato que alguien escribió. Por eso al texto viejo se le hace sitio como
-  // una opción más, marcada, y el guardado lo respeta tal cual.
+  // HORARIO'), que no es ninguna falta del catálogo. Si se ignorara, al
+  // guardar se borraría un dato que alguien escribió. Por eso se conserva
+  // aparte y se enseña marcado, hasta que alguien elija una falta de verdad.
   _ponerTipo(texto) {
-    const sel = document.getElementById('dis-tipo');
-    sel.querySelectorAll('option[value="texto-libre"]').forEach((o) => o.remove());
+    document.getElementById('dis-tipo').value = '';
+    document.getElementById('dis-tipo-input').value = '';
     this._tipoLibre = null;
 
     const n = disFaltaNumero(texto);
-    if (n) { sel.value = String(n); return; }
-
-    if (texto && String(texto).trim()) {
-      this._tipoLibre = String(texto).trim();
-      const o = document.createElement('option');
-      o.value = 'texto-libre';
-      o.textContent = `${this._tipoLibre} (registrado antes del catálogo)`;
-      sel.insertBefore(o, sel.firstChild.nextSibling);
-      sel.value = 'texto-libre';
+    if (n) {
+      document.getElementById('dis-tipo').value = String(n);
+      this._pintarFaltaElegida(n);
       return;
     }
-    sel.value = '';
+    if (texto && String(texto).trim()) {
+      this._tipoLibre = String(texto).trim();
+      document.getElementById('dis-tipo').value = 'texto-libre';
+      this._pintarFaltaElegida(null);
+      return;
+    }
+    this._pintarFaltaElegida(null);
   },
 
   // Lo que se va a guardar en tipo_novedad: la falta elegida con su número, o
