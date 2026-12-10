@@ -17,6 +17,18 @@ const PD_ESTADOS = {
   cancelado: { label: 'Cancelado', tag: 'descartado' },
 };
 
+// El tipo de novedad del informe se guarda como «N. texto de la falta» (ver
+// disFaltaTexto en js/views/informes-disciplinarios.js). Para traer la falta
+// al proceso hace falta el número, no la frase: se saca de ahí y se
+// comprueba contra el catálogo -- un número que el catálogo no tiene vendría
+// de un informe viejo, de cuando el campo era texto libre.
+function pdFaltaDeTipoNovedad(texto) {
+  const m = /^\s*(\d{1,3})\s*\./.exec(String(texto || ''));
+  if (!m) return null;
+  const n = Number(m[1]);
+  return (window.CATALOGO_FALTAS || []).some((f) => f.n === n) ? n : null;
+}
+
 const PD_DECISIONES = [
   { valor: 'invitacion', label: 'Invitación al mejoramiento' },
   { valor: 'llamado', label: 'Llamado de atención escrito' },
@@ -404,6 +416,151 @@ Router.register('procesos-disciplinarios', {
       this._bound = true;
     }
     await this._load();
+    await this._atenderEnlaceProfundo();
+  },
+
+  // ---- Entrar desde el informe o desde la ficha de la persona -----------
+  //
+  // Tres puertas, todas desde donde el usuario ya está parado:
+  //
+  //   ?ver=<id>      abrir la ficha de un proceso (desde Empleados)
+  //   ?informe=<id>  abrir un proceso NUEVO que sale de ese informe
+  //   ?cedula=<cc>   abrir un proceso nuevo para esa persona
+  //
+  // El router parte el hash en el "?" (ver js/router.js), así que la vista
+  // se monta normal y esto corre después de _load().
+  async _atenderEnlaceProfundo() {
+    const hash = location.hash;
+    const ver = /[?&]ver=([^&]+)/.exec(hash);
+    const informe = /[?&]informe=([^&]+)/.exec(hash);
+    const cedula = /[?&]cedula=([^&]+)/.exec(hash);
+    if (!ver && !informe && !cedula) return;
+    // Se limpia ANTES de actuar para que volver a esta pantalla no repita
+    // solo el prellenado. Cambiar el hash a la misma vista no la vuelve a
+    // montar: el router corta cuando current ya es esta.
+    location.hash = '#/procesos-disciplinarios';
+
+    if (ver) {
+      await this._abrirDetalle(decodeURIComponent(ver[1]));
+      return;
+    }
+    if (informe) {
+      this._precargarDesdeInforme(decodeURIComponent(informe[1]));
+      return;
+    }
+    this._precargarPersona(decodeURIComponent(cedula[1]));
+  },
+
+  // Abre el formulario con la persona puesta. El formulario vive dentro de
+  // un <details> cerrado: dejar datos puestos en un formulario invisible es
+  // lo mismo que no haberlos puesto.
+  // Vacía el formulario antes de llenarlo. Es el mismo DOM que quedó de la
+  // última vez, y lo que arrastra NO es inocente: _faltasSel es una lista, y
+  // sin limpiarla la falta del informe anterior se SUMA a la del nuevo. Las
+  // faltas deciden los numerales que se imprimen y la escala de sanciones,
+  // así que la citación saldría imputando una falta que este informe no dice.
+  // Llegar por un enlace de estos es siempre un proceso NUEVO.
+  _abrirFormulario() {
+    this._salirDeEdicion();
+    const detalle = document.getElementById('pd-registrar-detalle');
+    if (detalle) {
+      detalle.open = true;
+      detalle.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return detalle;
+  },
+
+  // Devuelve el empleado o deja dicho por qué no se pudo. El buscador solo
+  // lista ACTIVOS (ver _load): a un retirado no se le abre un proceso nuevo.
+  _ponerPersona(cedula) {
+    const empleado = (this._empleados || []).find((e) => e.cedula === cedula);
+    const msg = document.getElementById('pd-msg');
+    if (!empleado) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'Esa persona no aparece entre los empleados activos, '
+        + 'así que no se le puede abrir un proceso nuevo.';
+      return null;
+    }
+    document.getElementById('pd-empleado-id').value = empleado.id;
+    document.getElementById('pd-empleado-input').value =
+      `${empleado.nombre} — CC ${empleado.cedula}`;
+    // Esto es lo que dispara el resto de la ficha: los datos del empleado, la
+    // escala del art. 108 y la lista de SUS informes (_llenarInformes).
+    this._pintarDatosEmpleado(empleado);
+    return empleado;
+  },
+
+  _precargarPersona(cedula) {
+    this._abrirFormulario();
+    const empleado = this._ponerPersona(cedula);
+    if (!empleado) return;
+    const msg = document.getElementById('pd-msg');
+    msg.className = 'form-msg';
+    msg.textContent = 'Persona puesta. Si el proceso sale de un informe '
+      + 'disciplinario, elígelo abajo: así el informe entra como prueba a) '
+      + 'de la citación.';
+  },
+
+  // Lo que el informe ya decidió NO se vuelve a decidir acá. Quien llenó el
+  // FO-GH-06 eligió la falta viendo su escala de sanciones; que al abrir el
+  // proceso ese trabajo se tirara y hubiera que elegirla otra vez es
+  // justamente lo que hacía que los dos módulos no estuvieran conectados.
+  //
+  // Se trae: la persona, el informe (que es la prueba a) de la citación), la
+  // fecha de los hechos y la falta. NO se trae la narración de los hechos:
+  // el texto que se imprime en la citación es jurídico y tiene su propio
+  // botón ("Proponer uno por falta"), que lo arma como el formato lo pide.
+  _precargarDesdeInforme(informeId) {
+    this._abrirFormulario();
+    const msg = document.getElementById('pd-msg');
+    // Los informes son otro módulo con otro permiso: this._informes es null
+    // cuando esta cuenta no los puede leer (ver _load).
+    if (!this._informes) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'Tu cuenta no tiene el módulo de informes '
+        + 'disciplinarios, así que no se puede traer el informe de origen. '
+        + 'El proceso se puede abrir igual, a mano.';
+      return;
+    }
+    const informe = this._informes.find((i) => i.id === informeId);
+    if (!informe) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'Ese informe disciplinario ya no está. Abre el '
+        + 'proceso a mano o vuelve a Informes disciplinarios.';
+      return;
+    }
+
+    const empleado = this._ponerPersona(informe.empleado_cedula);
+    if (!empleado) return;
+
+    // _ponerPersona ya llamó a _llenarInformes con esta persona, así que la
+    // opción existe en el select.
+    document.getElementById('pd-informe').value = informe.id;
+    if (informe.fecha_hechos) {
+      document.getElementById('pd-fecha-hechos').value = informe.fecha_hechos;
+    }
+
+    const traidos = ['la persona', 'el informe como prueba a)'];
+    if (informe.fecha_hechos) traidos.push('la fecha de los hechos');
+
+    const n = pdFaltaDeTipoNovedad(informe.tipo_novedad);
+    if (n && this._faltasSel.indexOf(n) === -1) {
+      this._faltasSel.push(n);
+      this._pintarFaltas();
+      this._pintarEscala();
+      // Marca el numeral del art. 108 en el texto que se imprime -- lo mismo
+      // que hace _agregarFalta cuando la falta se elige a mano.
+      this._cambiarNumerales();
+      traidos.push(`la falta ${n} del Art. 108`);
+    }
+
+    msg.className = 'form-msg';
+    msg.textContent = `Del informe se trajo ${traidos.join(', ')}. `
+      + 'Revisa la escala de sanciones y escribe los hechos (el botón '
+      + '«Proponer uno por falta» los arma como pide el formato).'
+      + (n ? '' : ' La falta no se pudo traer: ese informe guardó el tipo de '
+        + 'novedad como texto libre, de antes de que el campo fuera el '
+        + 'catálogo del Reglamento. Elige la falta abajo.');
   },
 
   async _load() {
@@ -1050,6 +1207,9 @@ Router.register('procesos-disciplinarios', {
         <h3 class="modal-section-title">Hechos</h3>
         <p class="prose-p" style="white-space:pre-wrap">${pdEsc(p.motivo || 'Sin describir.')}</p>
         ${p.falta ? `<p class="muted">Falta: ${pdEsc(p.falta)}</p>` : ''}
+        ${p.informe_id
+          ? '<button type="button" class="btn-secondary" id="pd-ver-informe" style="margin-top:0.5rem">Ver el informe que lo originó</button>'
+          : ''}
       </div>
 
       <div class="modal-section">
@@ -1153,6 +1313,17 @@ Router.register('procesos-disciplinarios', {
     this._pintarMiniaturas(p);
     document.getElementById('pd-prueba-input').addEventListener('change', (e) => this._subirPruebas(p, e.target.files));
     document.getElementById('pd-citacion-word').addEventListener('click', () => this._citacionWord(p));
+    const verInforme = document.getElementById('pd-ver-informe');
+    if (verInforme) {
+      verInforme.addEventListener('click', () => {
+        // La ficha se cierra antes de cambiar el hash: la otra vista se
+        // montaría debajo de este modal abierto.
+        document.getElementById('modal-backdrop').classList.add('hidden');
+        document.getElementById('modal-box').classList.remove('modal-wide');
+        location.hash = `#/informes-disciplinarios?ver=${encodeURIComponent(p.informe_id)}`;
+      });
+    }
+
     document.getElementById('pd-editar').addEventListener('click', () => this._editar(p));
     document.getElementById('pd-borrar').addEventListener('click', () => this._borrar(p));
     document.getElementById('pd-paso-descargos').addEventListener('submit', (e) => this._guardarDescargos(e, p));

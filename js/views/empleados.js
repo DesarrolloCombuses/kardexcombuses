@@ -1,3 +1,17 @@
+// Las etiquetas de estado de un proceso disciplinario, para la sección
+// Disciplinario de la ficha. NO se reusa el PD_ESTADOS de
+// js/views/procesos-disciplinarios.js: ese archivo lo declara con `const`, que
+// no cuelga nada de window, y además puede no haberse cargado (hay cuentas
+// que ven Empleados y no Procesos). Si se agrega un estado en la base, va en
+// los dos lados.
+const EMP_PD_ESTADOS = {
+  citacion: 'Citación a descargos',
+  descargos: 'Descargos rendidos',
+  decision: 'Con decisión',
+  finalizado: 'Finalizado',
+  cancelado: 'Cancelado',
+};
+
 // Campos del perfil sociodemográfico (diagnóstico SG-SST). Centralizados
 // acá para poder generar el formulario del modal y leer/guardar sus
 // valores desde la misma lista, en vez de repetir cada campo tres veces.
@@ -835,6 +849,13 @@ Router.register('empleados', {
         <div id="empleado-contratos-lista" class="detalle-list"><p class="empty-note">Cargando…</p></div>
       </div>
 
+      <div class="modal-section" id="empleado-disciplinario-section" hidden>
+        <h3 class="modal-section-title">Disciplinario</h3>
+        <p class="view-intro" style="margin:0 0 0.6rem">Los informes FO-GH-06 de esta persona y los procesos que salieron de ellos. Se abren en su módulo, con la persona ya puesta.</p>
+        <div id="empleado-disciplinario-lista" class="detalle-list"><p class="empty-note">Cargando…</p></div>
+        <div id="empleado-disciplinario-acciones" style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.7rem"></div>
+      </div>
+
       ${vehiculoHtml}
       ${sonarHtml}
 
@@ -928,6 +949,7 @@ Router.register('empleados', {
     this._cargarDotacion(empleado.id);
     this._cargarHistorialVinculacion(empleado);
     this._cargarContratos(empleado);
+    this._cargarDisciplinario(empleado);
 
     if (empleado.foto_url) {
       this._resolverFoto(empleado.foto_url).then((url) => {
@@ -2872,6 +2894,170 @@ Router.register('empleados', {
       submitBtn.disabled = false;
       Loading.hide();
     }
+  },
+
+  // ---- Expediente disciplinario de la persona ---------------------------
+  //
+  // Los informes y los procesos viven en dos módulos aparte, y hasta ahora
+  // no había forma de llegar a ellos desde la persona: para registrarle un
+  // informe a alguien había que salir de su ficha, entrar al otro módulo y
+  // volver a buscarlo por nombre. Lo mismo para abrirle el proceso. Por eso
+  // de los 471 procesos migrados no había UNO enlazado a su informe: el
+  // camino existe en la base, pero no en la pantalla.
+  //
+  // Esta sección es ese camino. No duplica ninguno de los dos módulos: no
+  // deja editar ni crear nada aquí, solo lista lo que hay y lleva al
+  // formulario correcto con la persona (y el informe) ya puestos.
+  _puedeVerVista(vista) {
+    // El rol admin pasa siempre; para los demás decide el mismo juez que el
+    // menú y el router, sin una segunda lista que se desincronice.
+    if (!window.Permissions) return false;
+    return window.Permissions.canAccessView(
+      window.APP_ROLE, vista, window.APP_GRUPO, window.APP_PERMISOS_MODULOS);
+  },
+
+  async _cargarDisciplinario(empleado) {
+    const section = document.getElementById('empleado-disciplinario-section');
+    const lista = document.getElementById('empleado-disciplinario-lista');
+    const acciones = document.getElementById('empleado-disciplinario-acciones');
+    if (!section || !lista || !acciones) return;
+
+    const verInformes = this._puedeVerVista('informes-disciplinarios');
+    const verProcesos = this._puedeVerVista('procesos-disciplinarios');
+    // Sin acceso a ninguno de los dos no se pinta el bloque. Dejarlo con un
+    // "no tiene nada" sería mentir: lo que pasa es que esta cuenta no lo
+    // puede ver.
+    if (!verInformes && !verProcesos) return;
+    section.hidden = false;
+
+    // La unión entre Empleados y los dos módulos es la cédula (ver
+    // DB.getInformesDeEmpleado). A las 93 personas que todavía no la tienen
+    // registrada no se les puede armar el expediente, y hay que decirlo:
+    // una lista vacía se leería como "nunca tuvo nada".
+    if (!empleado.cedula) {
+      lista.innerHTML = '<p class="empty-note">Esta persona no tiene cédula registrada, y la cédula es lo que une su ficha con los informes y los procesos. Compétala arriba y vuelve a abrir.</p>';
+      acciones.innerHTML = '';
+      return;
+    }
+
+    let informes = [];
+    let procesos = [];
+    const sinPermiso = [];
+    // Cada módulo falla por su cuenta: una cuenta puede ver los informes y
+    // no los procesos. Si se pidieran juntos, el error de uno borraría la
+    // lista del otro.
+    await Promise.all([
+      (async () => {
+        if (!verInformes) { sinPermiso.push('informes'); return; }
+        try {
+          informes = await DB.getInformesDeEmpleado(empleado.cedula);
+        } catch (err) {
+          sinPermiso.push('informes');
+        }
+      })(),
+      (async () => {
+        if (!verProcesos) { sinPermiso.push('procesos'); return; }
+        try {
+          procesos = await DB.getProcesosDeEmpleado(empleado.cedula);
+        } catch (err) {
+          sinPermiso.push('procesos');
+        }
+      })(),
+    ]);
+
+    // El expediente se LEE siempre, tambien de un retirado: es su historia.
+    // Pero los dos formularios solo listan empleados activos en su buscador,
+    // asi que a un retirado no se le puede abrir nada nuevo -- un boton que
+    // lleva a un formulario donde la persona no aparece es peor que no
+    // tenerlo.
+    lista.innerHTML = this._disciplinarioHtml(informes, procesos, sinPermiso, empleado);
+    acciones.innerHTML = (verInformes && empleado.activo)
+      ? `<button type="button" class="btn-secondary" id="empleado-disc-nuevo-informe">Registrar un informe disciplinario</button>`
+      : '';
+    this._engancharDisciplinario(empleado);
+  },
+
+  // Qué informe ya abrió proceso y cuál no es la pregunta que se hace con
+  // la ficha abierta: un informe sin proceso es trabajo pendiente.
+  _disciplinarioHtml(informes, procesos, sinPermiso, empleado) {
+    const partes = [];
+
+    if (!informes.length && !procesos.length && !sinPermiso.length) {
+      return '<p class="empty-note">Sin informes ni procesos disciplinarios.</p>';
+    }
+
+    const conProceso = new Set(procesos.map((p) => p.informe_id).filter(Boolean));
+
+    if (informes.length) {
+      partes.push(`<p class="muted" style="margin:0 0 0.4rem">Informes (${informes.length})</p>`);
+      partes.push(informes.map((i) => {
+        const yaTiene = conProceso.has(i.id);
+        const texto = (i.tipo_novedad || i.descripcion_hechos || 'Sin tipo').slice(0, 120);
+        return `
+          <div class="detalle-list-item">
+            <span class="lc-item-texto">
+              <span class="detalle-list-item-main">${formatFecha(i.fecha_hechos)} — ${escapeHtml(texto)}</span>
+              <span class="detalle-list-item-sub">${i.revisado_en ? 'Revisado' : 'Sin revisar'}${yaTiene ? ' · ya abrió proceso' : ''}</span>
+            </span>
+            <button type="button" class="btn-secondary" data-disc-informe="${i.id}">Abrir</button>
+            ${!yaTiene && empleado.activo && this._puedeVerVista('procesos-disciplinarios')
+              ? `<button type="button" class="btn-secondary" data-disc-abrir-proceso="${i.id}">Abrir proceso</button>`
+              : ''}
+          </div>`;
+      }).join(''));
+    }
+
+    if (procesos.length) {
+      partes.push(`<p class="muted" style="margin:0.8rem 0 0.4rem">Procesos (${procesos.length})</p>`);
+      partes.push(procesos.map((p) => {
+        const estado = EMP_PD_ESTADOS[p.estado] || p.estado || 'Sin estado';
+        const texto = (p.falta || p.motivo || 'Sin describir').slice(0, 120);
+        return `
+          <div class="detalle-list-item">
+            <span class="lc-item-texto">
+              <span class="detalle-list-item-main">${formatFecha(p.fecha_citacion)} — ${escapeHtml(texto)}</span>
+              <span class="detalle-list-item-sub">${escapeHtml(estado)}${p.informe_id ? ' · sale de un informe' : ' · sin informe de origen'}</span>
+            </span>
+            <button type="button" class="btn-secondary" data-disc-proceso="${p.id}">Abrir</button>
+          </div>`;
+      }).join(''));
+    }
+
+    // Se nombra lo que NO se pudo leer. Un expediente al que le falta la
+    // mitad y no lo dice es peor que no tenerlo.
+    sinPermiso.forEach((cual) => {
+      partes.push(`<p class="empty-note" style="margin-top:0.6rem">Los ${cual} disciplinarios de esta persona no se muestran: tu cuenta no tiene ese módulo.</p>`);
+    });
+
+    return partes.join('');
+  },
+
+  _engancharDisciplinario(empleado) {
+    const irA = (hash) => {
+      // El modal se cierra ANTES de cambiar el hash: si no, la otra vista se
+      // monta debajo de una ficha abierta que tapa justo el formulario al
+      // que se acaba de llevar al usuario.
+      this._closeModal();
+      location.hash = hash;
+    };
+
+    const nuevo = document.getElementById('empleado-disc-nuevo-informe');
+    if (nuevo) {
+      nuevo.addEventListener('click', () =>
+        irA(`#/informes-disciplinarios?cedula=${encodeURIComponent(empleado.cedula)}`));
+    }
+    document.querySelectorAll('[data-disc-informe]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        irA(`#/informes-disciplinarios?ver=${encodeURIComponent(btn.dataset.discInforme)}`));
+    });
+    document.querySelectorAll('[data-disc-proceso]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        irA(`#/procesos-disciplinarios?ver=${encodeURIComponent(btn.dataset.discProceso)}`));
+    });
+    document.querySelectorAll('[data-disc-abrir-proceso]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        irA(`#/procesos-disciplinarios?informe=${encodeURIComponent(btn.dataset.discAbrirProceso)}`));
+    });
   },
 
   _closeModal() {

@@ -95,6 +95,68 @@ Router.register('informes-disciplinarios', {
       this._bound = true;
     }
     await this._load();
+    await this._atenderEnlaceProfundo();
+  },
+
+  // ---- Entrar desde la ficha de la persona ------------------------------
+  //
+  // Quien va a registrarle un informe a alguien llega buscando a la PERSONA,
+  // no el módulo. Desde la ficha de Empleados (sección Disciplinario) se
+  // llega acá con la persona ya puesta (?cedula=…) o con un informe suyo
+  // abierto (?ver=…). El router parte el hash en el "?" (ver js/router.js),
+  // así que la vista se monta normal.
+  async _atenderEnlaceProfundo() {
+    const hash = location.hash;
+    const ver = /[?&]ver=([^&]+)/.exec(hash);
+    const cedula = /[?&]cedula=([^&]+)/.exec(hash);
+    if (!ver && !cedula) return;
+    // Se limpia el hash ANTES de actuar, para que volver a esta pantalla
+    // después no reabra sola la misma ficha. Cambiar el hash a la misma
+    // vista no la vuelve a montar: el router corta cuando current ya es esta.
+    location.hash = '#/informes-disciplinarios';
+
+    if (ver) {
+      const id = decodeURIComponent(ver[1]);
+      const informe = (this._informes || []).find((x) => x.id === id);
+      if (informe) this._verDetalle(informe);
+      return;
+    }
+    this._preseleccionarEmpleado(decodeURIComponent(cedula[1]));
+  },
+
+  // Pone a la persona en el buscador del formulario y lo abre. El formulario
+  // vive dentro de un <details> cerrado: dejar la persona puesta en un
+  // formulario invisible es lo mismo que no haberla puesto.
+  _preseleccionarEmpleado(cedula) {
+    const detalle = document.getElementById('dis-registrar-detalle');
+    if (detalle) detalle.open = true;
+    // El formulario se vacía ANTES de llenarlo. Es el mismo DOM que quedó de
+    // la última vez: si no se limpia y la cédula nueva no se puede resolver,
+    // el campo se queda con la persona ANTERIOR mientras el mensaje habla de
+    // otra -- y así se le registra un informe a quien no era. Llegar por este
+    // enlace es siempre un informe NUEVO, así que vaciar es lo correcto.
+    this._salirDeEdicion();
+    const search = document.getElementById('dis-empleado-input');
+    const hidden = document.getElementById('dis-empleado-id');
+    const msg = document.getElementById('dis-msg');
+    // El buscador solo lista empleados ACTIVOS (ver _load). A un retirado no
+    // se le puede armar el informe acá, y hay que decirlo: dejar el campo
+    // vacío sin explicación se lee como que el enlace no sirvió.
+    const empleado = (this._empleados || []).find((e) => e.cedula === cedula);
+    if (!empleado) {
+      if (msg) {
+        msg.className = 'form-msg error';
+        msg.textContent = 'Esa persona no aparece entre los empleados activos, '
+          + 'así que no se le puede registrar un informe nuevo. Si ya está '
+          + 'retirada, el informe de los hechos debió quedar registrado antes '
+          + 'de la salida.';
+      }
+      return;
+    }
+    hidden.value = empleado.id;
+    search.value = `${empleado.nombre} — CC ${empleado.cedula}`;
+    this._pintarDatosEmpleado(empleado);
+    if (detalle) detalle.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
 
   async _load() {
@@ -104,6 +166,18 @@ Router.register('informes-disciplinarios', {
     ]);
     this._informes = informes;
     this._empleados = empleados;
+    // Los procesos son otro módulo con otro permiso, igual que los informes
+    // lo son para aquel (ver _load de js/views/procesos-disciplinarios.js).
+    // Se traen solo para saber CUÁL informe ya abrió proceso: un informe sin
+    // proceso es trabajo pendiente, y hasta ahora esta pantalla no lo sabía
+    // -- de los 471 procesos migrados no había uno enlazado a su informe.
+    // Si esta cuenta no los puede leer, la pantalla funciona igual y no
+    // afirma nada sobre procesos.
+    try {
+      this._procesos = await DB.getProcesosDisciplinarios();
+    } catch {
+      this._procesos = null;
+    }
     this._setupCombobox();
     this._llenarFiltroTipo();
     this._pintarStats();
@@ -495,6 +569,7 @@ Router.register('informes-disciplinarios', {
             <div class="person-meta"><span>${meta}</span></div>
           </div>
           ${n >= 2 ? `<span class="tag pendiente">${n} informes</span>` : ''}
+          ${this._procesoDelInforme(i) ? '<span class="tag completo">Con proceso</span>' : ''}
           <span class="tag ${i.revisado_en ? 'completo' : 'descartado'}">${i.revisado_en ? 'Revisado' : 'Sin revisar'}</span>
           <button type="button" class="btn-secondary" data-detalle="${i.id}">Ver detalle</button>
         </div>
@@ -507,6 +582,15 @@ Router.register('informes-disciplinarios', {
         if (informe) this._verDetalle(informe);
       });
     });
+  },
+
+  // El proceso que nació de este informe, si lo hay. Devuelve undefined
+  // cuando no hay ninguno y null cuando no se sabe (esta cuenta no puede
+  // leer los procesos): son dos cosas distintas y la pantalla dice cada una
+  // con sus palabras.
+  _procesoDelInforme(informe) {
+    if (!this._procesos) return null;
+    return this._procesos.find((p) => p.informe_id === informe.id);
   },
 
   // ---- Detalle ----------------------------------------------------------
@@ -575,6 +659,11 @@ Router.register('informes-disciplinarios', {
       </div>
 
       <div class="modal-section">
+        <h3 class="modal-section-title">Proceso disciplinario</h3>
+        ${this._bloqueProcesoHtml(informe)}
+      </div>
+
+      <div class="modal-section">
         <h3 class="modal-section-title">Acciones</h3>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center">
           <button type="button" id="dis-generar">Generar formato FO-GH-06</button>
@@ -587,6 +676,17 @@ Router.register('informes-disciplinarios', {
     document.getElementById('modal-box').classList.add('modal-wide');
     document.getElementById('modal-backdrop').classList.remove('hidden');
 
+    const irAlProceso = document.getElementById('dis-ir-proceso');
+    if (irAlProceso) {
+      irAlProceso.addEventListener('click', () => {
+        // El modal se cierra antes de cambiar el hash: la otra vista se
+        // montaría debajo de esta ficha abierta.
+        document.getElementById('modal-backdrop').classList.add('hidden');
+        document.getElementById('modal-box').classList.remove('modal-wide');
+        location.hash = `#/procesos-disciplinarios?${irAlProceso.dataset.query}`;
+      });
+    }
+
     document.getElementById('dis-revisar').addEventListener('click', () => this._marcarRevisado(informe));
     document.getElementById('dis-generar').addEventListener('click', () => this._generarDocumento(informe));
     document.getElementById('dis-editar').addEventListener('click', () => this._editar(informe));
@@ -596,6 +696,27 @@ Router.register('informes-disciplinarios', {
     });
     document.getElementById('dis-sumar-input')
       .addEventListener('change', (e) => this._sumarEvidencia(informe, e));
+  },
+
+  // Hacia adelante: el informe es el papel con el que se abre el proceso, y
+  // el formato aprobado lo cita como prueba a) de la citación. Hasta ahora
+  // de este lado no había un solo enlace: tocaba salir, entrar al otro
+  // módulo, buscar otra vez a la persona y volver a elegir la misma falta.
+  _bloqueProcesoHtml(informe) {
+    const proceso = this._procesoDelInforme(informe);
+    if (proceso === null) {
+      return '<p class="muted">Tu cuenta no tiene el módulo de procesos disciplinarios, '
+        + 'así que acá no se puede decir si este informe ya abrió uno.</p>';
+    }
+    if (proceso) {
+      return `
+        <p class="prose-p">Este informe ya abrió un proceso disciplinario${proceso.fecha_citacion ? `, citado para el ${disFormatFecha(proceso.fecha_citacion)}` : ''}.</p>
+        <button type="button" class="btn-secondary" id="dis-ir-proceso" data-query="ver=${encodeURIComponent(proceso.id)}">Abrir el proceso</button>`;
+    }
+    return `
+      <p class="prose-p">Todavía no hay un proceso disciplinario que salga de este informe.</p>
+      <p class="muted">Al abrirlo, el proceso queda enlazado a este informe: la persona, la falta y la fecha de los hechos van puestas, y el informe entra como prueba a) de la citación a descargos con sus evidencias.</p>
+      <button type="button" class="btn-secondary" id="dis-ir-proceso" data-query="informe=${encodeURIComponent(informe.id)}">Abrir proceso con este informe</button>`;
   },
 
   // Adjuntar evidencia a un informe que ya existe. Antes tocaba entrar a

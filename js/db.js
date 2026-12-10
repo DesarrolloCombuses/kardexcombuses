@@ -2429,6 +2429,47 @@ const DB = {
     }
   },
 
+  // ---- El expediente disciplinario de UNA persona -----------------------
+  //
+  // Lo pide la ficha de Empleados, que es por donde se entra: quien va a
+  // registrar un informe o a abrir un proceso llega buscando a la persona,
+  // no el módulo. Las dos consultas van por CÉDULA y no por employee_id a
+  // propósito:
+  //
+  //  - es la llave con la que los dos módulos disciplinarios ya se unen
+  //    entre sí (ver _llenarInformes y _pintarDatosEmpleado en
+  //    js/views/procesos-disciplinarios.js);
+  //  - un reingreso crea OTRA fila en Empleados con la misma cédula, y los
+  //    informes de la vinculación anterior siguen siendo de la misma
+  //    persona -- por employee_id desaparecerían de su expediente;
+  //  - de los 471 procesos migrados hay uno sin employee_id, y filtrar por
+  //    ese campo lo dejaría invisible para siempre.
+  //
+  // Se traen pocas columnas: la ficha pinta una línea por fila y los campos
+  // largos (acta de descargos, consideraciones) son varios párrafos cada
+  // uno. Quien quiera el detalle abre el módulo, que ya sabe traerlo.
+  async getInformesDeEmpleado(cedula) {
+    if (!cedula) return [];
+    const { data, error } = await window.supabaseClient
+      .from('kardex_informes_disciplinarios')
+      .select('id, fecha_hechos, tipo_novedad, descripcion_hechos, revisado_en, created_at')
+      .eq('empleado_cedula', cedula)
+      .order('fecha_hechos', { ascending: false });
+    if (error) throw error;
+    return data;
+  },
+
+  async getProcesosDeEmpleado(cedula) {
+    if (!cedula) return [];
+    const { data, error } = await window.supabaseClient
+      .from('kardex_procesos_disciplinarios')
+      .select('id, fecha_citacion, fecha_hechos, estado, falta, falta_numero, tipo_decision, motivo, informe_id')
+      .eq('empleado_cedula', cedula)
+      .order('fecha_citacion', { ascending: false, nullsFirst: false });
+    if (error) throw error;
+    return data;
+  },
+
   // Sube primero las evidencias al bucket y después guarda todo de una sola
   // llamada -- el storage no se puede escribir desde plpgsql, así que las
   // rutas ya subidas se le pasan a la función como jsonb.
