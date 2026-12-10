@@ -2081,6 +2081,17 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
    titulo. Sin esto, con cuatro faltas nadie sabe cual es cual. */
 .pd-hecho-falta { font-size: 0.8rem; color: var(--slate-500); }
 
+/* Paso a paso de la citación. Los <strong> de cada paso son el nombre literal
+   del campo en pantalla, para que se pueda seguir mirando el formulario. */
+.pd-guia { font-size: 0.89rem; line-height: 1.6; color: var(--slate-700); }
+.pd-guia-nota { margin: 0 0 0.9rem; color: var(--slate-600); }
+.pd-guia-nota:last-child { margin: 0.9rem 0 0; }
+.pd-guia-nota em, .pd-guia-pasos em { font-style: normal; font-weight: 600; color: var(--slate-900); }
+.pd-guia-pasos { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.7rem; }
+.pd-guia-pasos li { padding-left: 0.2rem; }
+.pd-guia-pasos li::marker { color: var(--blue-600); font-weight: 700; }
+.pd-guia-pasos strong { color: var(--slate-900); }
+
 .pd-pruebas-nuevas {
   border: 1px solid var(--slate-200); border-radius: 12px;
   padding: 0.8rem 0.9rem; margin-bottom: 1.1rem; background: var(--slate-50);

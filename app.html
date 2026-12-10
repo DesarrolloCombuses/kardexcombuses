@@ -2699,6 +2699,52 @@
             </div>
           </div>
 
+          <!-- Paso a paso de la citación. Va ANTES del formulario y cerrado por
+               defecto: quien ya sabe hacerlo no tropieza con él, y quien no,
+               lo tiene donde se hace el trabajo y no en un manual aparte. -->
+          <details class="filtros-avanzados" id="pd-guia-detalle">
+            <summary>
+              <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5"/><path d="M8.1 7.9a1.9 1.9 0 113 1.6v1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M11.1 13.6v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span>Cómo se hace una citación a descargos — paso a paso</span>
+              <svg class="nav-group-chevron" viewBox="0 0 20 20" fill="none"><path d="M7.5 4.5l6 5.5-6 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </summary>
+
+            <div class="panel-card pd-guia" style="margin-top:0.75rem">
+              <p class="pd-guia-nota"><strong>Antes de empezar:</strong> la persona tiene que estar en <em>Empleados</em> con su cédula y su cargo — el nombre, el documento y el cargo de la citación salen de su ficha, no se escriben a mano. Si el caso nace de un informe FO-GH-06, regístralo primero en <em>Informes disciplinarios</em> para poder enlazarlo en el paso 2.</p>
+
+              <ol class="pd-guia-pasos">
+                <li><strong>Abre «Nuevo proceso (citación a descargos)»</strong>, el panel que está justo debajo de este.</li>
+
+                <li><strong>Empleado.</strong> Búscalo por nombre o cédula y selecciónalo de la lista. En cuanto lo elijas aparecen sus datos y, si tiene informes registrados, el campo <em>Informe disciplinario que da origen</em>. Enlazarlo hace que el informe entre como <strong>prueba A</strong> de la citación.</li>
+
+                <li><strong>Las dos fechas del principio.</strong> <em>Fecha de los hechos</em> es cuándo pasó. <em>Se enteró la empresa</em> es cuándo lo supo. La segunda es la que manda el plazo: el Art. 106 del RIT da <strong>4 días hábiles desde que la empresa se entera</strong> para citar. Si la dejas vacía, el sistema cuenta desde los hechos y te avisa de que lo está haciendo así.</li>
+
+                <li><strong>Fecha y hora de citación.</strong> Ojo con esta: es la fecha de <strong>la diligencia</strong>, el día en que la persona debe presentarse a rendir descargos. No es la fecha de la carta — la carta lleva la del día en que la generas.</li>
+
+                <li><strong>Hechos reportados.</strong> Qué pasó, cuándo y cómo lo supo la empresa. Es el cuerpo de la citación, así que escríbelo como quieres que se lea.</li>
+
+                <li><strong>Faltas del Reglamento Interno (Art. 108).</strong> Agrega una o varias. <strong>La primera de la lista es la principal</strong> y es la que fija la escala de sanción; con las flechas cambias el orden. Al agregar una falta se marca sola, más abajo, en las normas.</li>
+
+                <li><strong>Hechos de la citación.</strong> El botón «Proponer uno por falta» crea un hecho por cada falta, titulado por la conducta. <strong>El relato queda en blanco a propósito:</strong> repartir tu texto entre varios hechos sería adivinar qué frase va con cuál. Complétalo tú.</li>
+
+                <li><strong>Normas presuntamente vulneradas.</strong> Marca en los recuadros qué hay en los hechos y el sistema propone numerales, diciendo de dónde sale cada uno. <strong>Cuáles citar lo decides tú:</strong> puedes marcar y desmarcar lo que quieras. Si editas el texto a mano, «Devolver el texto que tenía» lo deja como estaba.</li>
+
+                <li><strong>Pruebas.</strong> Las que no son archivo (testimonios, el GPS, la planilla) van escritas en el campo de texto, una por línea. Las de archivo se suben con «Adjuntar prueba». Las <strong>fotos</strong> se incrustan en el anexo del documento con su letra; los <strong>PDF y los videos</strong> quedan nombrados en la citación pero no se incrustan — hay que llevarlos aparte a la diligencia.</li>
+
+                <li><strong>«Guardar y generar la citación».</strong> Guarda el proceso y descarga un archivo <strong>.docx</strong>. Si algo no cuadra con los plazos del RIT, el aviso sale aquí mismo.</li>
+
+                <li><strong>Ábrelo en Word.</strong> Ya viene con la hoja membrete y el formato aprobado. Revísalo y, si lo necesitas en PDF, desde Word «Guardar como PDF». Imprime dos copias: una para la persona y otra para que firme el recibido.</li>
+              </ol>
+
+              <div class="callout warn">
+                <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.2l7 12.3H3L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8v3.2M10 13.2v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <div><strong>La entrega también corre contra reloj</strong>Entregada la citación, la persona tiene 5 días hábiles para aportar pruebas, y la diligencia no puede ser antes del día hábil siguiente a ese plazo. El sistema calcula esas fechas descontando los festivos de Colombia y te las muestra en el proceso.</div>
+              </div>
+
+              <p class="pd-guia-nota"><strong>Lo que viene después:</strong> cuando la diligencia se realice, abre el proceso y registra los descargos — de ahí sale el acta. La decisión es un tercer paso aparte, y al registrarla el sistema compara la sanción que pongas con la que prevé la escala del Art. 108 para esa vez de esa persona.</p>
+            </div>
+          </details>
+
           <details class="filtros-avanzados" id="pd-registrar-detalle">
             <summary>
               <svg viewBox="0 0 20 20" fill="none"><path d="M10 4.5v11M4.5 10h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
