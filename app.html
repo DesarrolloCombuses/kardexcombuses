@@ -2598,9 +2598,11 @@
                 <label>Fecha de los hechos <span class="req-star">*</span><input type="date" id="dis-fecha-hechos" required /></label>
                 <label>Fecha de entrega<input type="date" id="dis-fecha-entrega" /></label>
                 <label>Lugar de los hechos<input type="text" id="dis-lugar" placeholder="Ej. Patio, taller, ruta 301…" /></label>
-                <label>Tipo de novedad
-                  <input type="text" id="dis-tipo" list="dis-tipos-novedad" autocomplete="off" placeholder="Escribe o elige uno…" />
-                  <datalist id="dis-tipos-novedad"></datalist>
+                <!-- Las 122 faltas del Art. 108 del RIT, no una lista de
+                     categorias inventadas: lo que se reporta aqui es lo mismo
+                     que despues se cita en el proceso disciplinario. -->
+                <label>Tipo de novedad <span class="pd-pista">(falta del Reglamento Interno de Trabajo)</span>
+                  <select id="dis-tipo"></select>
                 </label>
               </div>
 
@@ -4415,10 +4417,13 @@
   <script src="js/views/mi-perfil.js"></script>
   <script src="js/views/permisos-vacaciones.js"></script>
   <script src="js/views/incapacidades.js"></script>
-  <script src="js/views/informes-disciplinarios.js"></script>
-  <!-- Catalogos del Reglamento Interno y plantillas de los documentos
-       disciplinarios, portados del programa aparte. Van antes de la vista. -->
+  <!-- El catalogo de faltas del Art. 108 lo usan las DOS vistas
+       disciplinarias: el informe lo usa como "tipo de novedad" y el proceso
+       como la falta que se cita. Por eso va antes de las dos. -->
   <script src="js/catalogo-faltas.js"></script>
+  <script src="js/views/informes-disciplinarios.js"></script>
+  <!-- Resto de catalogos del Reglamento Interno y plantillas de los documentos
+       disciplinarios, portados del programa aparte. Van antes de la vista. -->
   <script src="js/catalogo-rit.js"></script>
   <script src="js/rit-numerales.js"></script>
   <!-- El calendario de dias habiles de Colombia y el mapeador del proceso

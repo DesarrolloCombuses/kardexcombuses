@@ -12,18 +12,27 @@
 // propósito: en el Word también lo era, y no hay todavía una lista oficial de
 // tipos. El datalist solo empuja a que se escriban igual entre informes (para
 // que el filtro sirva), sin bloquear un caso que no esté previsto.
-const DIS_TIPOS_NOVEDAD = [
-  'Incumplimiento de horario',
-  'Ausencia injustificada',
-  'Abandono del puesto de trabajo',
-  'Incumplimiento de procedimiento',
-  'Accidente o siniestro de tránsito',
-  'Daño a bienes de la empresa',
-  'Trato inadecuado al usuario',
-  'Presentación personal / uniforme',
-  'Manejo indebido de dinero o recaudo',
-  'Consumo de alcohol o sustancias',
-];
+// El «tipo de novedad» del FO-GH-06 es una falta del Art. 108 del Reglamento
+// Interno, no una categoría suelta. Antes era texto libre con diez sugerencias
+// inventadas ('Incumplimiento de horario'...), que no coincidían con ningún
+// numeral y obligaban a volver a decidir la falta al abrir el proceso.
+//
+// Se guarda con el mismo formato que usa el proceso disciplinario para su
+// columna `falta`: «N. descripción». Así los dos módulos hablan igual y el
+// número se puede leer de vuelta.
+function disFaltaTexto(n) {
+  const f = (window.CATALOGO_FALTAS || []).find((x) => x.n === Number(n));
+  return f ? `${f.n}. ${f.d}` : '';
+}
+
+// Devuelve el número de falta de un texto guardado, o null si viene de antes
+// del cambio (texto libre, que no empieza por un número del catálogo).
+function disFaltaNumero(texto) {
+  const m = /^\s*(\d{1,3})\s*\./.exec(String(texto || ''));
+  if (!m) return null;
+  const n = Number(m[1]);
+  return (window.CATALOGO_FALTAS || []).some((x) => x.n === n) ? n : null;
+}
 
 const DIS_IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 
@@ -75,8 +84,10 @@ Router.register('informes-disciplinarios', {
         document.getElementById(id).addEventListener('change', () => this._render());
       });
       document.getElementById('dis-filtros-limpiar').addEventListener('click', () => this._limpiarFiltros());
-      document.getElementById('dis-tipos-novedad').innerHTML =
-        DIS_TIPOS_NOVEDAD.map((t) => `<option value="${escapeHtml(t)}"></option>`).join('');
+      document.getElementById('dis-tipo').innerHTML =
+        '<option value="">Elegir la falta del Art. 108…</option>'
+        + (window.CATALOGO_FALTAS || [])
+          .map((f) => `<option value="${f.n}">${f.n}. ${escapeHtml(f.d)}</option>`).join('');
       this._bound = true;
     }
     await this._load();
@@ -214,9 +225,45 @@ Router.register('informes-disciplinarios', {
       informes.filter((i) => !i.revisado_en).length;
   },
 
-  // Los tipos del filtro salen de lo que realmente hay registrado, no de
-  // DIS_TIPOS_NOVEDAD -- si alguien escribió un tipo que no estaba en las
-  // sugerencias, igual tiene que poder filtrarlo.
+  // Deja el select en la falta que tenga el informe.
+  //
+  // Los informes anteriores al cambio traen texto libre ('INCUMPLIMIENTO DE
+  // HORARIO'), que no es ninguna opción del catálogo. Si simplemente se
+  // asignara .value, el select quedaría en blanco y al guardar se borraría un
+  // dato que alguien escribió. Por eso al texto viejo se le hace sitio como
+  // una opción más, marcada, y el guardado lo respeta tal cual.
+  _ponerTipo(texto) {
+    const sel = document.getElementById('dis-tipo');
+    sel.querySelectorAll('option[value="texto-libre"]').forEach((o) => o.remove());
+    this._tipoLibre = null;
+
+    const n = disFaltaNumero(texto);
+    if (n) { sel.value = String(n); return; }
+
+    if (texto && String(texto).trim()) {
+      this._tipoLibre = String(texto).trim();
+      const o = document.createElement('option');
+      o.value = 'texto-libre';
+      o.textContent = `${this._tipoLibre} (registrado antes del catálogo)`;
+      sel.insertBefore(o, sel.firstChild.nextSibling);
+      sel.value = 'texto-libre';
+      return;
+    }
+    sel.value = '';
+  },
+
+  // Lo que se va a guardar en tipo_novedad: la falta elegida con su número, o
+  // el texto viejo intacto si el informe venía de antes y no se tocó.
+  _tipoElegido() {
+    const v = document.getElementById('dis-tipo').value;
+    if (v === 'texto-libre') return this._tipoLibre || null;
+    return disFaltaTexto(v) || null;
+  },
+
+  // Los tipos del filtro salen de lo que realmente hay registrado, no del
+  // catálogo entero -- no tiene sentido ofrecer 122 faltas en un filtro
+  // cuando solo hay unas pocas usadas, y las de texto libre tienen que
+  // poder filtrarse igual.
   _llenarFiltroTipo() {
     const select = document.getElementById('dis-filtro-tipo');
     const anterior = select.value;
@@ -573,7 +620,7 @@ Router.register('informes-disciplinarios', {
     set('dis-fecha-hechos', (informe.fecha_hechos || '').slice(0, 10));
     set('dis-fecha-entrega', (informe.fecha_entrega || '').slice(0, 10));
     set('dis-lugar', informe.lugar_hechos);
-    set('dis-tipo', informe.tipo_novedad);
+    this._ponerTipo(informe.tipo_novedad);
     set('dis-descripcion', informe.descripcion_hechos);
     set('dis-evidencia', informe.evidencia);
     set('dis-observaciones', informe.observaciones);
@@ -604,6 +651,10 @@ Router.register('informes-disciplinarios', {
     this._editandoId = null;
     this._editandoEmployeeId = null;
     document.getElementById('dis-form').reset();
+    // form.reset() devuelve el select a su opción por defecto, pero NO borra
+    // la opción de texto libre que se le hubiera metido al editar un informe
+    // viejo: quedaría ofreciéndose en el siguiente informe nuevo.
+    this._ponerTipo(null);
     document.getElementById('dis-empleado-id').value = '';
     const buscador = document.getElementById('dis-empleado-input');
     buscador.readOnly = false;
@@ -665,7 +716,7 @@ Router.register('informes-disciplinarios', {
       fecha_hechos: fechaHechos,
       fecha_entrega: fechaEntrega || null,
       lugar_hechos: document.getElementById('dis-lugar').value.trim() || null,
-      tipo_novedad: document.getElementById('dis-tipo').value.trim() || null,
+      tipo_novedad: this._tipoElegido(),
       descripcion_hechos: descripcion,
       evidencia: document.getElementById('dis-evidencia').value.trim() || null,
       observaciones: document.getElementById('dis-observaciones').value.trim() || null,
