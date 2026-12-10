@@ -398,13 +398,26 @@ const DatosCitacion = (() => {
       nombre: f ? String(f.nombre || '').trim() : '',
       cedula: f ? cedulaConPuntos(f.cedula) : '',
     };
+    // La firma escaneada, cuando la pantalla alcanzó a traerla del bucket.
+    // Es opcional: sin ella el documento sale con la raya en blanco.
+    if (opciones.firmaImagen) firmante.firma = opciones.firmaImagen;
     if (!firmante.nombre) {
-      avisos.push('No hay quién firme: ninguna persona activa en Empleados tiene '
+      avisos.push('No hay quién firme: en Empleados nadie está marcado como quien '
+        + 'firma los documentos disciplinarios, y tampoco hay una persona activa con '
         + 'un cargo de procesos disciplinarios ni de Gestión Humana. El documento '
         + 'saldría con la firma en blanco.');
     } else if (!firmante.cedula) {
       avisos.push(`${firmante.nombre} no tiene cédula en Empleados, y el documento `
         + 'la nombra debajo de la firma.');
+    }
+    // Que la citación salga para firmar a mano no es un error -- así salió
+    // siempre --, pero si nadie lo dice se descubre con el documento ya
+    // impreso. No se avisa cuando no hay firmante: el aviso de arriba ya dijo
+    // todo lo que hay que decir de ese caso.
+    if (firmante.nombre && !firmante.firma) {
+      avisos.push(`${firmante.nombre} no tiene firma cargada en Empleados: el `
+        + 'documento sale con la raya en blanco para firmarlo a mano. Se carga en '
+        + 'Empleados → su ficha → «Agregar firma».');
     }
 
     // --- Plazos del art. 106: avisar, no bloquear

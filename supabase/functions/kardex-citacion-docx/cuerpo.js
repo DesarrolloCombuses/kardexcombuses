@@ -166,9 +166,46 @@ export async function generarCuerpo(D) {
     new TableCell({
       width: { size: w, type: WidthType.DXA },
       borders: cB,
-      children: lines.map((l) => p(l, { align: L, after: 40 })),
+      // Un renglon puede venir ya armado como Paragraph -- la firma
+      // escaneada -- en vez de como texto.
+      children: lines.map((l) => (typeof l === "string" ? p(l, { align: L, after: 40 }) : l)),
     });
   const Fm = D.firmante;
+
+  // El espacio que va encima de la raya: la firma escaneada si la hay, y si
+  // no los renglones en blanco de siempre para firmarla a mano.
+  //
+  // Esto se aparta del kit a proposito, y es el unico sitio donde pasa: en
+  // el kit la raya sale siempre vacia. Pero los demas documentos
+  // disciplinarios del ERP ya salen con la firma estampada, y que la
+  // citacion fuera la unica que no obligaba a imprimirla, firmarla y
+  // escanearla para algo que el sistema ya sabe hacer. El nombre y la
+  // cedula debajo no se tocan: siguen siendo los del formato aprobado.
+  const espacioFirma = () => {
+    const f = Fm.firma;
+    if (!f || !f.datos || !f.datos.length) return ["", "", ""];
+    const { w, h } = dims(f);
+    // La raya mide 190 pt. La firma se mete dentro de ese ancho y no pasa de
+    // 48 pt de alto, que es lo que cabe sin empujar el nombre a otra pagina.
+    const k = Math.min(170 / (w || 170), 48 / (h || 48));
+    return [
+      "",
+      new Paragraph({
+        alignment: L,
+        spacing: { after: 0 },
+        children: [
+          new ImageRun({
+            type: extDe(f),
+            data: f.datos,
+            transformation: {
+              width: Math.round((w || 170) * k),
+              height: Math.round((h || 48) * k),
+            },
+          }),
+        ],
+      }),
+    ];
+  };
   body.push(
     new Table({
       width: { size: 9026, type: WidthType.DXA },
@@ -178,7 +215,7 @@ export async function generarCuerpo(D) {
         new TableRow({
           cantSplit: true,
           children: [
-            cell(["Atentamente,", "", "", "", "______________________________", `NOMBRE: ${Fm.nombre.toUpperCase()}`, `C.C. ${Fm.cedula}`], 4513),
+            cell(["Atentamente,", ...espacioFirma(), "______________________________", `NOMBRE: ${Fm.nombre.toUpperCase()}`, `C.C. ${Fm.cedula}`], 4513),
             cell(["Recibí:", "", "", "", "______________________________", `NOMBRE: ${T.nombre.toUpperCase()}`, `C.C. ${T.cedula}`, "Fecha de recibido: ____________"], 4513),
           ],
         }),

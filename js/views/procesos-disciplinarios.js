@@ -1782,13 +1782,23 @@ Router.register('procesos-disciplinarios', {
 
   // ---- Documentos --------------------------------------------------------
 
-  // Quien firma por la empresa se resuelve por cargo, no por un nombre fijo en
-  // el código: si mañana cambia la persona a cargo del proceso disciplinario,
-  // basta con que su cargo en Empleados lo diga (mismo criterio que el
-  // certificado laboral).
+  // Quien firma los documentos disciplinarios.
+  //
+  // Primero, quien Gestión Humana marcó en su ficha (Empleados → la persona →
+  // «Firma para documentos»). Eso es una decisión escrita, y es la única de
+  // las tres que alguien tomó a propósito.
+  //
+  // Las dos búsquedas por cargo se quedan debajo, de respaldo, para mientras
+  // nadie esté marcado. Pero adivinar por el cargo es frágil y ya falló:
+  // dependía de que alguien hubiera escrito «procesos disciplinarios» o
+  // «gestión humana» en esa casilla, y a quien de verdad cita a descargos el
+  // cargo podía decirle otra cosa. Así fue como la citación salió firmada por
+  // quien no era, sin que nada lo avisara.
   _firmante() {
-    return (this._empleados || []).find((e) => e.activo && /procesos?\s+disciplinarios?/i.test(e.cargo || ''))
-      || (this._empleados || []).find((e) => e.activo && /gesti[oó]n\s+humana/i.test(e.cargo || ''))
+    const activos = (this._empleados || []).filter((e) => e.activo);
+    return activos.find((e) => e.firma_disciplinarios)
+      || activos.find((e) => /procesos?\s+disciplinarios?/i.test(e.cargo || ''))
+      || activos.find((e) => /gesti[oó]n\s+humana/i.test(e.cargo || ''))
       || null;
   },
 

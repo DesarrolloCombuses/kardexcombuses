@@ -37,6 +37,10 @@ const RUTA_MEMBRETE = Deno.env.get("KARDEX_RUTA_MEMBRETE") || "citacion/Hoja_Mem
 const MAX_EVIDENCIAS = 40;
 const MAX_BYTES_EVIDENCIA = 8 * 1024 * 1024;
 const MAX_BYTES_TOTAL = 24 * 1024 * 1024;
+// La firma sale del PNG ya limpio y recortado de la ficha (js/firma-imagen.js
+// la deja en 1200 px de ancho como mucho), asi que de 2 MB no pasa nunca. El
+// tope esta por si alguien sube otra cosa en ese campo.
+const MAX_BYTES_FIRMA = 2 * 1024 * 1024;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -139,6 +143,23 @@ Deno.serve(async (req) => {
   }
   if (total > MAX_BYTES_TOTAL) {
     return json({ ok: false, message: `Las evidencias suman ${(total / 1048576).toFixed(1)} MB y el tope es ${MAX_BYTES_TOTAL / 1048576} MB.` }, 400);
+  }
+
+  // La firma escaneada de quien firma, cuando su ficha la tiene cargada.
+  // Va aparte de las evidencias porque no es una prueba.
+  //
+  // Si viene rota, la citacion NO se cae: sale con la raya en blanco, que es
+  // como ha salido siempre y se puede firmar a mano. Al reves -- negarse a
+  // generarla -- se perderia el documento entero por el adorno.
+  const fm = datos.firmante;
+  if (fm?.firma?.base64) {
+    try {
+      const bytes = debase64(fm.firma.base64);
+      if (bytes.length > MAX_BYTES_FIRMA) throw new Error("muy grande");
+      fm.firma = { datos: bytes };
+    } catch {
+      fm.firma = null;
+    }
   }
 
   // La hoja membrete, con el token de quien llama. Si esto falla, la citación

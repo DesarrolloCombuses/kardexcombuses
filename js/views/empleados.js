@@ -1724,7 +1724,7 @@ Router.register('empleados', {
       <div class="detalle-header">
         <div class="detalle-header-info">
           <div class="detalle-nombre">Firma para documentos — ${empleado.nombre}</div>
-          <div class="detalle-sub">Se estampa sola en el certificado laboral cuando a ${empleado.nombre} le toque firmar según su cargo (Gerente General, Coordinador Administrativo o Gestión Humana).</div>
+          <div class="detalle-sub">Se estampa sola en el certificado laboral cuando a ${empleado.nombre} le toque firmar según su cargo (Gerente General, Coordinador Administrativo o Gestión Humana), y en los documentos disciplinarios si está marcada la casilla de más abajo.</div>
         </div>
       </div>
       <div class="modal-section">
@@ -1750,6 +1750,17 @@ Router.register('empleados', {
         <div style="margin-top:0.7rem">
           <button type="button" id="firma-limpiar-btn" class="btn-secondary">Limpiar el dibujo</button>
         </div>
+      </div>
+      <div class="modal-section">
+        <h3 class="modal-section-title">Documentos disciplinarios</h3>
+        <label style="display:flex;gap:0.55rem;align-items:flex-start;cursor:pointer">
+          <input type="checkbox" id="firma-disciplinarios" style="margin-top:0.25rem;width:auto" ${empleado.firma_disciplinarios ? 'checked' : ''} />
+          <span>Esta persona firma la citación a descargos y los demás documentos
+          disciplinarios. Solo puede haber una marcada en toda la empresa: al marcar
+          esta, la anterior queda libre. Se guarda al instante, sin pasar por
+          «Guardar firma».</span>
+        </label>
+        <p id="firma-disc-msg" class="form-msg"></p>
       </div>
       <div class="modal-section">
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
@@ -1785,6 +1796,44 @@ Router.register('empleados', {
       } catch (err) {
         msg.textContent = err.message;
         msg.className = 'form-msg error';
+      }
+    });
+
+    // La marca de quién firma los disciplinarios se guarda sola, al tocarla.
+    // No es parte de la firma sino de para qué se usa: pasarla por «Guardar
+    // firma» obligaría a volver a subir la imagen solo para cambiar un sí por
+    // un no.
+    const chkDisc = document.getElementById('firma-disciplinarios');
+    chkDisc?.addEventListener('change', async () => {
+      const msg = document.getElementById('firma-disc-msg');
+      const quiere = chkDisc.checked;
+      chkDisc.disabled = true;
+      Loading.show('Guardando…');
+      try {
+        // Primero se suelta a quien estuviera: la base no admite dos marcadas.
+        if (quiere) await DB.soltarFirmanteDisciplinarios(empleado.id);
+        await DB.updateEmployee(empleado.id, { firma_disciplinarios: quiere });
+        // Se actualiza en memoria y NO con _load(): recargar acá repinta la
+        // vista por debajo y cierra este modal a media edición.
+        (this._employees || []).forEach((e) => {
+          if (e.id === empleado.id) e.firma_disciplinarios = quiere;
+          else if (quiere) e.firma_disciplinarios = false;
+        });
+        empleado.firma_disciplinarios = quiere;
+        msg.textContent = quiere
+          ? `Listo: los documentos disciplinarios salen firmados por ${empleado.nombre}.`
+            + (empleado.firma_url ? '' : ' Ojo: todavía no tiene firma cargada, así que'
+              + ' van a salir con la raya en blanco para firmarlos a mano.')
+          : 'Listo: ya no firma los documentos disciplinarios. Mientras nadie esté'
+            + ' marcado, el ERP vuelve a buscar por cargo.';
+        msg.className = `form-msg ${quiere && !empleado.firma_url ? 'error' : 'success'}`;
+      } catch (err) {
+        chkDisc.checked = !quiere;
+        msg.textContent = 'No se pudo guardar: ' + (err.message || err);
+        msg.className = 'form-msg error';
+      } finally {
+        Loading.hide();
+        chkDisc.disabled = false;
       }
     });
 

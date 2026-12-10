@@ -20,6 +20,8 @@
 const CitacionWord = (() => {
   const FUNCION = 'kardex-citacion-docx';
   const BUCKET = 'procesos-disciplinarios';
+  // Las firmas viven en otro bucket, el mismo del certificado laboral.
+  const BUCKET_FIRMAS = 'firmas';
 
   // 1600 px en el lado largo. La hoja carta útil son unos 17 cm; a 200 ppp
   // eso es 1340 px, así que 1600 deja margen para una captura que se imprima
@@ -151,6 +153,30 @@ const CitacionWord = (() => {
     return { evidencias, avisos };
   }
 
+  // ---- La firma de quien firma --------------------------------------------
+  //
+  // El PNG de la ficha ya viene limpio y recortado (js/firma-imagen.js le
+  // quita el fondo al guardarlo), así que no hay nada que reducir: se manda
+  // tal cual y la función lo escala al ancho de la raya.
+  //
+  // Si falla, el documento sale igual con la raya en blanco y se avisa. Una
+  // citación sin firma se firma a mano; una citación que no sale no sirve
+  // para nada.
+  async function firmaDe(firmante) {
+    if (!firmante || !firmante.firma_url) return { firma: null, avisos: [] };
+    try {
+      const blob = await DB.descargarDeBucket(BUCKET_FIRMAS, firmante.firma_url);
+      return { firma: { base64: await _base64(blob) }, avisos: [] };
+    } catch (err) {
+      return {
+        firma: null,
+        avisos: [`No se pudo traer la firma de ${firmante.nombre || 'quien firma'} `
+          + `(${mensajeError(err)}): el documento sale con la raya en blanco para `
+          + 'firmarlo a mano.'],
+      };
+    }
+  }
+
   // ---- La llamada a la función -------------------------------------------
   //
   // Con fetch y no con supabaseClient.functions.invoke(): invoke mira el
@@ -221,18 +247,24 @@ const CitacionWord = (() => {
     const { evidencias, avisos: avisosEv } = opciones.sinEvidencias
       ? { evidencias: [], avisos: [] }
       : await evidenciasDe(primero.pruebas, proceso);
+    const { firma, avisos: avisosFirma } = await firmaDe(opciones.firmante);
 
     // Se vuelve a armar CON las evidencias: las leyendas del anexo llevan la
     // letra de su prueba, y esa letra la pone el armador.
     const { datos, avisos } = window.DatosCitacion.armar(
-      proceso, Object.assign({}, opciones, { evidencias }),
+      proceso, Object.assign({}, opciones, { evidencias, firmaImagen: firma }),
     );
     const { blob, nombre } = await _pedirDocx(datos);
     _descargar(blob, nombre);
-    return { ok: true, nombre, avisos: avisos.concat(avisosEv), datos };
+    return {
+      ok: true,
+      nombre,
+      avisos: avisos.concat(avisosEv).concat(avisosFirma),
+      datos,
+    };
   }
 
-  return { generar, evidenciasDe, mensajeError, _reducir, _base64, _nombreDe, _descargar };
+  return { generar, evidenciasDe, firmaDe, mensajeError, _reducir, _base64, _nombreDe, _descargar };
 })();
 
 window.CitacionWord = CitacionWord;

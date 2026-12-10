@@ -854,6 +854,21 @@ const DB = {
     return data;
   },
 
+  // Suelta a quien estuviera marcado como el que firma los documentos
+  // disciplinarios. Se llama ANTES de marcar a otro: la base solo deja una
+  // marcada a la vez (indice employees_firma_disciplinarios_unica, ver
+  // sql/firmante_disciplinarios_2026-12-10.sql), asi que al reves el update
+  // chocaria contra el indice en vez de relevar a nadie.
+  async soltarFirmanteDisciplinarios(exceptoId = null) {
+    let query = window.supabaseClient
+      .from('employees')
+      .update({ firma_disciplinarios: false })
+      .eq('firma_disciplinarios', true);
+    if (exceptoId) query = query.neq('id', exceptoId);
+    const { error } = await query;
+    if (error) throw error;
+  },
+
   async updateEmployee(id, changes) {
     const { data, error } = await window.supabaseClient
       .from('employees')
