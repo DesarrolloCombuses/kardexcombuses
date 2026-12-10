@@ -1329,6 +1329,19 @@ tr.anulado-row td:first-child { text-decoration: line-through; }
   animation: loading-spin 0.75s linear infinite;
 }
 .loading-overlay-msg { font-size: 0.85rem; font-weight: 600; color: var(--slate-700); text-align: center; }
+
+/* La salida de emergencia del overlay. Normalmente no se ve: solo aparece
+   cuando el overlay lleva un minuto sin que su mensaje cambie, que es la
+   senal de que algo se colgo o de que a un show() le falto su hide().
+   Ver js/loading-overlay.js. */
+.loading-overlay-escape {
+  max-width: 17rem; display: flex; flex-direction: column; align-items: center; gap: 0.6rem;
+  border-top: 1px solid var(--slate-200); padding-top: 0.85rem; margin-top: 0.1rem;
+}
+.loading-overlay-escape p {
+  margin: 0; font-size: 0.78rem; line-height: 1.45; color: var(--slate-600); text-align: center;
+}
+.loading-overlay-escape button { font-size: 0.8rem; padding: 0.4rem 0.9rem; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .loading-spinner { animation-duration: 2.4s; }

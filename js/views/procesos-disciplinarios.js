@@ -2498,13 +2498,22 @@ Router.register('procesos-disciplinarios', {
       }
     }
     const fallaron = [];
+    // Suben de a una, y una foto de celular pesa varios MB: con seis
+    // pruebas eso es un minuto largo de spinner quieto. El número es la
+    // diferencia entre «está trabajando» y «se colgó».
+    const cuantas = this._pruebasNuevas.length;
+    let hechas = 0;
     for (const x of this._pruebasNuevas) {
+      Loading.setMessage(cuantas === 1
+        ? 'Subiendo la prueba\u2026'
+        : `Subiendo prueba ${hechas + 1} de ${cuantas}\u2026`);
       try {
         await DB.subirPruebaProceso(procesoId, x.file, orden, x.descripcion.trim() || null);
         orden += 1;
       } catch (err) {
         fallaron.push(`${x.file.name}: ${pdMensajeError(err)}`);
       }
+      hechas += 1;
     }
     // La lista de espera la vacia _salirDeEdicion(), que corre siempre
     // justo despues: vaciarla tambien aqui era codigo muerto.
@@ -2799,8 +2808,18 @@ Router.register('procesos-disciplinarios', {
       // hacerla.
       let pruebasFallidas = [];
       if (this._pruebasNuevas.length) {
-        Loading.show('Subiendo las pruebas\u2026');
+        // setMessage, no show: el overlay YA está abierto desde
+        // «Guardando…». Con un segundo show() el contador de
+        // js/loading-overlay.js subía a dos y el finally de aquí abajo
+        // solo baja uno, así que el overlay se quedaba encima de todo,
+        // con el letrero «Subiendo las pruebas…» para siempre. Y lo
+        // peor: todo había salido bien -- el proceso guardado, las
+        // pruebas subidas, la lista recargada detrás -- pero la pantalla
+        // quedaba tapada, la única salida era recargar la página, y nadie
+        // podía saber si las pruebas habían quedado o no.
+        Loading.setMessage('Subiendo las pruebas\u2026');
         pruebasFallidas = await this._subirPruebasNuevas(id, !!editando);
+        Loading.setMessage('Guardando\u2026');
       }
 
       this._salirDeEdicion();
