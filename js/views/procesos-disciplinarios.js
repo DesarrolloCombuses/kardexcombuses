@@ -17,6 +17,43 @@ const PD_ESTADOS = {
   cancelado: { label: 'Cancelado', tag: 'descartado' },
 };
 
+// Un proceso sin estado es una citación: es el estado con el que nace (ver
+// _submit) y es como lo pinta el listado desde siempre. Se dice en un solo
+// sitio para que las pestañas y la etiqueta no puedan discrepar.
+const pdEstadoDe = (p) => (p && p.estado) || 'citacion';
+
+// Las pestañas del listado.
+//
+// Casi todo lo que hay en el módulo son citaciones, así que una sola lista
+// era una pared donde prácticamente todas las filas decían lo mismo: lo que
+// falta por atender no se distinguía de lo que ya se resolvió.
+//
+// «Procesos» se define por exclusión y no enumerando estados a propósito: si
+// mañana aparece un estado nuevo, cae ahí y se ve. Enumerando, se quedaría
+// fuera de las dos pestañas y desaparecería de la pantalla sin que nada lo
+// dijera.
+const PD_PESTANAS = {
+  citacion: {
+    label: 'Citaciones',
+    unidad: 'citación(es)',
+    incluye: (p) => pdEstadoDe(p) === 'citacion',
+    // En esta pestaña todo tiene el mismo estado: no hay nada que elegir.
+    estados: [],
+  },
+  proceso: {
+    label: 'Procesos',
+    unidad: 'proceso(s)',
+    incluye: (p) => pdEstadoDe(p) !== 'citacion',
+    estados: ['descargos', 'decision', 'finalizado', 'cancelado'],
+  },
+  todos: {
+    label: 'Todos',
+    unidad: 'registro(s)',
+    incluye: () => true,
+    estados: ['citacion', 'descargos', 'decision', 'finalizado', 'cancelado'],
+  },
+};
+
 // El tipo de novedad del informe se guarda como «N. texto de la falta» (ver
 // disFaltaTexto en js/views/informes-disciplinarios.js). Para traer la falta
 // al proceso hace falta el número, no la frase: se saca de ahí y se
@@ -375,6 +412,10 @@ Router.register('procesos-disciplinarios', {
   // proceso. Suben en _submit(), apenas hay id y ANTES de abrir la
   // citacion, que es el documento que las imprime.
   _pruebasNuevas: [],
+  // Se entra por las citaciones, que es lo que está por atender. Vive en el
+  // objeto de la vista y no en el DOM, así que abrir una ficha y volver deja
+  // la pestaña donde estaba.
+  _pestana: 'citacion',
   _pruebaSeq: 0,
 
   // Los hechos de la citación que se esté escribiendo: uno por falta, con su
@@ -399,6 +440,10 @@ Router.register('procesos-disciplinarios', {
         document.getElementById(id).addEventListener('change', () => this._render());
       });
       document.getElementById('pd-filtros-limpiar').addEventListener('click', () => this._limpiarFiltros());
+      document.getElementById('pd-tabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tab]');
+        if (btn) this._verPestana(btn.dataset.tab);
+      });
       document.getElementById('pd-importar').addEventListener('click', () => this._importar());
       document.getElementById('pd-prueba-nueva').addEventListener('change', (e) => {
         this._agregarPruebasNuevas(e.target.files);
@@ -413,6 +458,11 @@ Router.register('procesos-disciplinarios', {
       this._pintarFaltas();
       this._pintarHechos();
       this._recomponerNormas();
+      // Deja marcada la pestaña y el desplegable de Estado acordes entre sí.
+      // El HTML trae «Citaciones» ya seleccionada, pero el desplegable viene
+      // con los cinco estados: sin esto, la primera pantalla ofrecería filtrar
+      // por estados que ahí no existen.
+      this._verPestana(this._pestana);
       this._bound = true;
     }
     await this._load();
@@ -1313,12 +1363,44 @@ Router.register('procesos-disciplinarios', {
       [...porPersona.values()].filter((n) => n >= 2).length;
   },
 
+  // La pestaña NO se toca acá: es por dónde se entra al módulo, no un filtro.
+  // Devolver a alguien a «Citaciones» por limpiar una búsqueda es sacarlo de
+  // donde estaba trabajando.
   _limpiarFiltros() {
     document.getElementById('pd-search').value = '';
     document.getElementById('pd-filtro-estado').value = '';
     document.getElementById('pd-filtro-desde').value = '';
     document.getElementById('pd-filtro-hasta').value = '';
     this._render();
+  },
+
+  // Cambiar de pestaña. El desplegable de Estado es el filtro fino DENTRO de
+  // la pestaña, así que se repone con lo que ahí tiene sentido: dejarle
+  // «Finalizado» estando en Citaciones solo sirve para vaciar la lista y
+  // hacer creer que no hay nada.
+  _verPestana(clave) {
+    if (!PD_PESTANAS[clave]) return;
+    this._pestana = clave;
+    document.querySelectorAll('#pd-tabs [data-tab]').forEach((b) => {
+      b.setAttribute('aria-selected', String(b.dataset.tab === clave));
+    });
+    this._reponerEstados();
+    this._render();
+  },
+
+  _reponerEstados() {
+    const pest = PD_PESTANAS[this._pestana] || PD_PESTANAS.todos;
+    const sel = document.getElementById('pd-filtro-estado');
+    const caja = document.getElementById('pd-filtro-estado-caja');
+    if (!sel) return;
+    const antes = sel.value;
+    sel.innerHTML = ['<option value="">Todos</option>']
+      .concat(pest.estados.map((e) => `<option value="${e}">${pdEsc(PD_ESTADOS[e].label)}</option>`))
+      .join('');
+    // Lo que estaba elegido se respeta si sigue existiendo; si no, se suelta.
+    // Mantenerlo dejaría un filtro puesto que ya no se ve en ninguna parte.
+    sel.value = pest.estados.includes(antes) ? antes : '';
+    if (caja) caja.classList.toggle('hidden', !pest.estados.length);
   },
 
   _iniciales(nombre) {
@@ -1332,34 +1414,53 @@ Router.register('procesos-disciplinarios', {
     const desde = document.getElementById('pd-filtro-desde').value;
     const hasta = document.getElementById('pd-filtro-hasta').value;
 
-    let filtrados = this._procesos || [];
-    if (estado) filtrados = filtrados.filter((p) => p.estado === estado);
-    if (desde) filtrados = filtrados.filter((p) => (p.fecha_citacion || '') >= desde);
-    if (hasta) filtrados = filtrados.filter((p) => (p.fecha_citacion || '') <= hasta);
+    // La búsqueda y las fechas primero, porque de ahí salen los números de
+    // las pestañas: buscando una persona, cada pestaña dice cuántas tiene ella
+    // y no cuántas hay en toda la empresa.
+    let base = this._procesos || [];
+    if (desde) base = base.filter((p) => (p.fecha_citacion || '') >= desde);
+    if (hasta) base = base.filter((p) => (p.fecha_citacion || '') <= hasta);
     if (q) {
-      filtrados = filtrados.filter((p) =>
+      base = base.filter((p) =>
         (p.empleado_nombre || '').toLowerCase().includes(q)
         || (p.empleado_cedula || '').includes(q)
         || (p.motivo || '').toLowerCase().includes(q));
     }
 
-    const total = (this._procesos || []).length;
+    Object.entries(PD_PESTANAS).forEach(([clave, pest]) => {
+      const el = document.querySelector(`[data-tab-n="${clave}"]`);
+      if (el) el.textContent = base.filter(pest.incluye).length;
+    });
+
+    const pest = PD_PESTANAS[this._pestana] || PD_PESTANAS.todos;
+    let filtrados = base.filter(pest.incluye);
+    const enLaPestana = filtrados.length;
+    if (estado) filtrados = filtrados.filter((p) => pdEstadoDe(p) === estado);
+
+    const total = (this._procesos || []).filter(pest.incluye).length;
     document.getElementById('pd-contador').textContent =
-      filtrados.length === total ? `${total} proceso(s)` : `Mostrando ${filtrados.length} de ${total} proceso(s)`;
+      filtrados.length === total
+        ? `${total} ${pest.unidad}`
+        : `Mostrando ${filtrados.length} de ${total} ${pest.unidad}`;
 
     const conteo = new Map();
     (this._procesos || []).forEach((p) => conteo.set(p.empleado_cedula, (conteo.get(p.empleado_cedula) || 0) + 1));
 
     const lista = document.getElementById('pd-lista');
     if (filtrados.length === 0) {
-      lista.innerHTML = total === 0
+      // Tres huecos distintos, y decir cuál es importa: «sin resultados»
+      // cuando lo que pasa es que esa pestaña está vacía manda a pelear con
+      // unos filtros que no tienen la culpa.
+      lista.innerHTML = (this._procesos || []).length === 0
         ? '<p class="empty-note">Todavía no hay procesos. Si vienes del programa anterior, usa “Traer los procesos del programa anterior”.</p>'
-        : '<p class="empty-note">Sin resultados con estos filtros.</p>';
+        : (enLaPestana === 0
+          ? `<p class="empty-note">No hay nada en «${pdEsc(pest.label)}» con esta búsqueda. Mira en las otras pestañas.</p>`
+          : '<p class="empty-note">Sin resultados con estos filtros.</p>');
       return;
     }
 
     lista.innerHTML = filtrados.map((p) => {
-      const est = PD_ESTADOS[p.estado] || PD_ESTADOS.citacion;
+      const est = PD_ESTADOS[pdEstadoDe(p)] || PD_ESTADOS.citacion;
       const n = conteo.get(p.empleado_cedula) || 1;
       const meta = [
         `Citación: ${pdFecha(p.fecha_citacion)}`,

@@ -2958,12 +2958,30 @@
             </form>
           </details>
 
+          <!-- Las citaciones, aparte de lo que ya pasó de ahí. Casi todo lo
+               que hay en el módulo son citaciones, así que una sola lista era
+               una pared donde prácticamente todas las filas decían lo mismo y
+               lo que falta por atender no se distinguía de lo ya resuelto. -->
+          <div class="pd-tabs" id="pd-tabs" role="tablist" aria-label="Qué se lista">
+            <button type="button" class="pd-tab" data-tab="citacion" role="tab" aria-selected="true">
+              Citaciones <span class="pd-tab-n" data-tab-n="citacion">0</span>
+            </button>
+            <button type="button" class="pd-tab" data-tab="proceso" role="tab" aria-selected="false">
+              Procesos <span class="pd-tab-n" data-tab-n="proceso">0</span>
+            </button>
+            <button type="button" class="pd-tab" data-tab="todos" role="tab" aria-selected="false">
+              Todos <span class="pd-tab-n" data-tab-n="todos">0</span>
+            </button>
+          </div>
+
           <div class="toolbar">
             <div class="search-input">
               <svg viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M17 17l-3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
               <input type="search" id="pd-search" placeholder="Buscar por nombre, cédula o hechos…" />
             </div>
-            <label class="filtro-inline">Estado
+            <!-- Las opciones de aquí las repone el JS según la pestaña: en
+                 «Citaciones» no hay nada que elegir y el campo se esconde. -->
+            <label class="filtro-inline" id="pd-filtro-estado-caja">Estado
               <select id="pd-filtro-estado">
                 <option value="">Todos</option>
                 <option value="citacion">Citación a descargos</option>

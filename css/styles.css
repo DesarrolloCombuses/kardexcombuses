@@ -2161,6 +2161,34 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
 .pd-pruebas-titulo { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.25rem; }
 .pd-pruebas-nuevas .foto-picker-row { margin-bottom: 0; }
 
+/* Las pestanas del listado: citaciones de un lado, lo que ya paso de la
+   citacion del otro. No son un filtro mas sino por donde se entra, asi que
+   van arriba de la barra de busqueda y no dentro de ella. */
+.pd-tabs {
+  display: flex; flex-wrap: wrap; gap: 0.4rem;
+  margin: 0 0 0.9rem; padding-bottom: 0.7rem;
+  border-bottom: 1px solid var(--slate-200);
+}
+.pd-tab {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  background: var(--slate-100); color: var(--slate-600);
+  border: 1px solid transparent; border-radius: 999px;
+  padding: 0.4rem 0.9rem; font-size: 0.83rem; font-weight: 600;
+  cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.pd-tab:hover { background: var(--blue-50); color: var(--blue-700); }
+.pd-tab[aria-selected="true"] {
+  background: var(--blue-600); color: var(--white); border-color: var(--blue-600);
+}
+/* El numero de cada pestana. Se lee de un vistazo cuantas citaciones hay
+   esperando sin tener que entrar a contarlas. */
+.pd-tab-n {
+  font-size: 0.75rem; font-weight: 700; line-height: 1;
+  background: rgba(0, 0, 0, 0.08); border-radius: 999px; padding: 0.18rem 0.45rem;
+  font-variant-numeric: tabular-nums;
+}
+.pd-tab[aria-selected="true"] .pd-tab-n { background: rgba(255, 255, 255, 0.25); }
+
 /* Las conductas que proponen numerales. Son botones de marcar, no una
    clasificacion que se guarde: lo que queda guardado son los numerales. */
 .pd-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
