@@ -1893,7 +1893,49 @@
 
         <!-- ================= TABLERO DE GERENCIA ================= -->
         <section data-view="tablero-gerencia" class="view">
-          <p class="view-intro">Los diez indicadores mensuales de Gestión Humana, en el orden del documento que se le entrega a Gerencia General. Arriba el tablero del mes; abajo, una ficha por indicador — del 1 al 10 — que dice qué mide, cómo se calcula y de dónde sale el número, con su serie mensual cuando el ERP la mide.</p>
+          <p class="view-intro">Los diez indicadores mensuales de Gestión Humana, en el orden del documento que se le entrega a Gerencia General. Arriba el consolidado del año corrido hasta el mes de corte; luego el tablero de ese mes contra el anterior; y abajo una ficha por indicador — del 1 al 10 — que dice qué mide, cómo se calcula y de dónde sale el número, con su serie mensual cuando el ERP la mide.</p>
+          <!-- El consolidado del ano corrido. Va ANTES de la tabla del mes
+               porque es lo que Gerencia lee primero: un solo numero con su
+               brecha, y debajo de donde salio. El porcentaje general NO es un
+               promedio de los resultados (mezclar 3% de rotacion con 90% de
+               retencion no significa nada): es el promedio del cumplimiento
+               de cada indicador contra SU meta. La formula sale impresa en la
+               pantalla, con los sumandos a la vista, para que el numero se
+               pueda rehacer a mano. -->
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
+              <h2>Indicador general de cumplimiento &mdash; Gestión Humana</h2>
+            </div>
+            <p class="view-intro" id="pr-anual-encabezado" style="margin:0.2rem 0 0.8rem">—</p>
+            <div class="donut-wrap">
+              <div id="pr-anual-donut" class="donut">
+                <div class="donut-center">
+                  <span id="pr-anual-pct">—</span>
+                  <small>del año</small>
+                </div>
+              </div>
+              <ul id="pr-anual-leyenda" class="donut-legend"></ul>
+            </div>
+            <h3 style="margin:1.3rem 0 0.4rem; font-size:0.92rem; font-weight:700; color:var(--slate-900)">Indicadores evaluados</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Indicador</th>
+                    <th>Meta</th>
+                    <th>Resultado del año</th>
+                    <th>Meses</th>
+                    <th>Cumplimiento</th>
+                  </tr>
+                </thead>
+                <tbody id="pr-anual-tbody"></tbody>
+              </table>
+            </div>
+            <p class="callout ok" id="pr-anual-formula" style="margin:0.9rem 0 0.6rem"></p>
+            <div id="pr-anual-aparte"></div>
+            <p class="empty-note" id="pr-anual-nota"></p>
+          </div>
+
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
               <h2>Tablero mensual para Gerencia General</h2>

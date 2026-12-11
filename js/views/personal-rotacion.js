@@ -1338,6 +1338,269 @@ const PersonalRotacion = {
       + 'urbanas y administrativo, y eso no se puede separar todavía porque el campo de área está '
       + 'incompleto en Empleados.');
     document.getElementById('pr-tablero-nota').textContent = partes.join(' ');
+
+    // El consolidado del año sale del MISMO mes de corte y de las mismas
+    // celdas, así que se repinta acá y no por su cuenta: dos pinturas
+    // separadas del mismo dato terminan diciendo cosas distintas.
+    this._renderAnualGerencia();
+  },
+
+  // ---- Consolidado del año corrido ------------------------------------
+  //
+  // POR QUE NO SE PROMEDIAN LOS RESULTADOS
+  // Los diez indicadores no comparten unidad ni dirección: 3% de rotación,
+  // 15 días de cobertura y 90% de retención no se pueden sumar, y su promedio
+  // no significaría nada. Lo que se promedia es el CUMPLIMIENTO de cada uno
+  // contra SU meta. El tope de 100% no es cosmético: sin él, un indicador que
+  // se pasó de bueno taparía a otro que no llegó, y el promedio diría
+  // «cumplimos» encima de un incumplimiento.
+  //
+  // QUE QUEDA POR FUERA DEL PROMEDIO
+  // El 8 (accidentalidad) tiene meta «Decreciente», que no es un número: no
+  // hay contra qué medirle un porcentaje, así que va aparte -- igual que en
+  // el informe de SST, donde la accidentalidad tampoco entra al promedio de
+  // gestión. Y un indicador sin un solo mes con dato tampoco entra: meterlo
+  // como cero afirmaría que no se cumplió, que es distinto de no saberlo.
+
+  // La meta numérica se saca del MISMO texto que se imprime en la columna
+  // «Meta», no de un campo aparte: así no puede pasar que la tabla diga
+  // «≤ 3%» y el cálculo use otro número.
+  _metaNumero(ind) {
+    const m = String(ind.meta || '').match(/(\d+(?:[.,]\d+)?)/);
+    return m ? Number(m[1].replace(',', '.')) : null;
+  },
+
+  // Qué tanto le pegó el indicador a su meta, de 0 a 100. Vale exactamente
+  // 100 cuando la meta se cumplió, así que el veredicto y el porcentaje no se
+  // pueden contradecir.
+  _cumplimiento(ind, valor) {
+    const meta = this._metaNumero(ind);
+    if (meta === null || valor === null || valor === undefined) return null;
+    const v = Number(valor);
+    if (!Number.isFinite(v)) return null;
+    if (ind.mejor === 'menor') {
+      // Estar en la meta o por debajo la cumple del todo; pasarse la incumple
+      // en proporción a cuánto se pasó.
+      if (v <= meta) return 100;
+      return Math.max(0, Math.min(100, (meta / v) * 100));
+    }
+    if (meta <= 0) return null;
+    return Math.max(0, Math.min(100, (v / meta) * 100));
+  },
+
+  // Se redondea SIEMPRE hacia abajo: un 99,96% impreso como «100%» al lado de
+  // un «No cumple» sería justo la contradicción que este tablero existe para
+  // no tener.
+  _piso1(v) {
+    return Math.floor(Number(v) * 10 + 1e-9) / 10;
+  },
+
+  _pct1(v) {
+    return `${Number(v).toFixed(1).replace('.', ',')}%`;
+  },
+
+  // El resultado del año se redondea hacia el lado que NO puede afirmar de
+  // más: hacia abajo cuando subir es mejorar, hacia arriba cuando lo es
+  // bajar. Un 94,95% impreso como «95,0%» al lado de una meta «≥ 95%» y de
+  // un «No cumple» sería la misma contradicción que evita el tope del
+  // cumplimiento, pero en la columna de al lado.
+  _valorAnual(ind, v) {
+    if (v === null || v === undefined) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return ind.mejor === 'menor'
+      ? Math.ceil(n * 10 - 1e-9) / 10
+      : Math.floor(n * 10 + 1e-9) / 10;
+  },
+
+  // Enero del año del corte hasta el mes de corte, en orden.
+  _mesesDelAnio(corte) {
+    const [anio, mes] = corte.split('-').map(Number);
+    const out = [];
+    for (let m = 1; m <= mes; m += 1) out.push(`${anio}-${String(m).padStart(2, '0')}`);
+    return out;
+  },
+
+  _filasAnuales() {
+    const sel = document.getElementById('pr-tablero-mes');
+    const corte = (sel && sel.value) || this._mesAnterior(this._meses12[0]);
+    const meses = this._mesesDelAnio(corte);
+
+    const filas = this.TABLERO.map((ind) => {
+      const celdas = meses
+        .map((k) => this._celdaTablero(ind, k))
+        .filter((c) => c.valor !== null && c.valor !== undefined && Number.isFinite(Number(c.valor)));
+      // Promedio de los meses que SI tienen dato. No se suman numeradores y
+      // denominadores como hace el informe de gestión porque acá no llegan:
+      // cada indicador los resuelve en su propia pantalla y de allá solo baja
+      // el porcentaje ya hecho.
+      const valor = celdas.length
+        ? celdas.reduce((s, c) => s + Number(c.valor), 0) / celdas.length
+        : null;
+      const metaNum = this._metaNumero(ind);
+      const cumpl = this._cumplimiento(ind, valor);
+      return {
+        ...ind,
+        metaNum,
+        valor,
+        mesesConDato: celdas.length,
+        todoMedido: celdas.length > 0 && celdas.every((c) => c.fuente === 'medido'),
+        cumple: (valor === null || metaNum === null)
+          ? null
+          : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum),
+        cumpl,
+        // Lo que se muestra Y lo que entra al promedio son el mismo número,
+        // para que la fórmula impresa se pueda rehacer a mano y dé igual.
+        cumplMostrado: cumpl === null ? null : this._piso1(cumpl),
+      };
+    });
+
+    const evaluables = filas.filter((f) => f.cumplMostrado !== null);
+    const general = evaluables.length
+      ? evaluables.reduce((s, f) => s + f.cumplMostrado, 0) / evaluables.length
+      : null;
+
+    return {
+      corte,
+      anio: Number(corte.slice(0, 4)),
+      meses,
+      filas,
+      evaluables,
+      aparte: filas.filter((f) => f.metaNum === null),
+      sinDato: filas.filter((f) => f.metaNum !== null && f.valor === null),
+      general,
+    };
+  },
+
+  _renderAnualGerencia() {
+    const tbody = document.getElementById('pr-anual-tbody');
+    if (!tbody || !this._meses12) return;
+
+    const { corte, anio, meses, filas, evaluables, aparte, sinDato, general } = this._filasAnuales();
+    const vacia = '<span class="muted">&mdash;</span>';
+    const lista = (ns) => (ns.length === 1
+      ? String(ns[0])
+      : `${ns.slice(0, -1).join(', ')} y ${ns[ns.length - 1]}`);
+
+    // ---- La dona: lo logrado y lo que falta para el 100% ----
+    const donut = document.getElementById('pr-anual-donut');
+    const leyenda = document.getElementById('pr-anual-leyenda');
+    const centro = document.getElementById('pr-anual-pct');
+    const VERDE = '#0f8a4f';
+    const GRIS = '#cbd5e1';
+    if (general === null) {
+      donut.style.background = 'var(--slate-200)';
+      centro.textContent = '—';
+      leyenda.innerHTML = '<li class="empty-note">Todavía ningún indicador tiene medición en el año.</li>';
+    } else {
+      const brecha = 100 - general;
+      donut.style.background = `conic-gradient(${VERDE} 0% ${general}%, ${GRIS} ${general}% 100%)`;
+      centro.textContent = this._pct1(general);
+      leyenda.innerHTML = `
+        <li>
+          <span class="dot" style="background:${VERDE}"></span>
+          <span class="legend-label">Cumplimiento general de Gestión Humana</span>
+          <span class="legend-value">${this._pct1(general)}</span>
+        </li>
+        <li>
+          <span class="dot" style="background:${GRIS}"></span>
+          <span class="legend-label">Brecha frente al 100%</span>
+          <span class="legend-value">${this._pct1(brecha)}</span>
+        </li>
+        <li>
+          <span class="dot" style="background:#94a3b8"></span>
+          <span class="legend-label">Indicadores dentro del promedio</span>
+          <span class="legend-value">${evaluables.length} de ${filas.length}</span>
+        </li>`;
+    }
+
+    // ---- La tabla: de dónde sale cada sumando ----
+    tbody.innerHTML = filas.map((f) => {
+      const resultado = f.valor === null
+        ? vacia
+        : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad))
+          // El aviso va en renglón aparte y no pegado al número: pegado
+          // ensancha la columna del resultado y aprieta a las demás.
+          + (f.todoMedido ? '' : '<span class="muted" style="display:block">incluye meses reportados</span>');
+
+      let cumplimiento = vacia;
+      if (f.metaNum === null) {
+        cumplimiento = '<span class="muted">Se analiza aparte</span>';
+      } else if (f.cumplMostrado !== null) {
+        // El veredicto va debajo del porcentaje y no al lado para que la
+        // columna quepa sin scroll horizontal en una pantalla angosta:
+        // es justo la columna que no puede quedar fuera de la vista.
+        cumplimiento = `${this._pct1(f.cumplMostrado)}`
+          + `<span class="tag ${f.cumple ? 'completo' : 'novedad'}"`
+          + ` style="display:block; width:max-content; margin-top:0.25rem">`
+          + `${f.cumple ? 'Cumple' : 'No cumple'}</span>`;
+      }
+
+      return `
+      <tr>
+        <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
+        <td>${prEscapeHtml(f.meta)}</td>
+        <td>${resultado}</td>
+        <td>${f.mesesConDato} de ${meses.length}</td>
+        <td>${cumplimiento}</td>
+      </tr>`;
+    }).join('');
+
+    // ---- La fórmula, con los sumandos a la vista ----
+    const formulaEl = document.getElementById('pr-anual-formula');
+    formulaEl.textContent = evaluables.length
+      ? `Promedio simple: (${evaluables.map((f) => this._pct1(f.cumplMostrado).replace('%', '')).join(' + ')})`
+        + ` ÷ ${evaluables.length} = ${this._pct1(general)}`
+      : 'Todavía no se puede calcular el porcentaje general: ningún indicador tiene medición en el año.';
+    formulaEl.classList.toggle('ok', evaluables.length > 0);
+    formulaEl.classList.toggle('tip', evaluables.length === 0);
+
+    const enc = document.getElementById('pr-anual-encabezado');
+    if (enc) {
+      enc.textContent = `Año corrido ${anio} · Corte a ${prEtiquetaMesLarga(corte)} `
+        + `· ${meses.length} mes(es) · Ámbito: consolidado `
+        + `· Generado el ${new Date().toLocaleDateString('es-CO')}`;
+    }
+
+    // ---- Lo que va aparte del promedio ----
+    const cajaAparte = document.getElementById('pr-anual-aparte');
+    const trozos = [];
+    if (aparte.length) {
+      const nombres = aparte.map((f) => `${f.n}. ${prEscapeHtml(f.nombre)}`).join(', ');
+      const valores = aparte.map((f) => (f.valor === null
+        ? `${f.n}: sin medición en el año`
+        : `${f.n}: ${prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad))} en ${f.mesesConDato} mes(es)`))
+        .join(' · ');
+      trozos.push(`<p class="callout tip"><span><strong>Se analiza por separado: ${nombres}</strong>`
+        + 'Su meta no es un número contra el cual medir un porcentaje de cumplimiento, así que no entra '
+        + `al promedio de gestión. ${valores}.</span></p>`);
+    }
+    if (sinDato.length) {
+      trozos.push('<p class="callout warn"><span><strong>Fuera del promedio por falta de dato</strong>'
+        + `${sinDato.length === 1 ? 'El indicador' : 'Los indicadores'} ${lista(sinDato.map((f) => f.n))} `
+        + `${sinDato.length === 1 ? 'no tiene' : 'no tienen'} ningún mes con dato en el año corrido. `
+        + 'Contarlo como cero diría que no se cumplió, que no es lo mismo que no saberlo.</span></p>');
+    }
+    cajaAparte.innerHTML = trozos.join('');
+
+    // ---- La letra chica ----
+    const notas = [];
+    notas.push('El porcentaje general NO es el promedio de los resultados: los indicadores no comparten '
+      + 'unidad ni dirección. Lo que se promedia es qué tanto le pegó cada uno a SU meta, topado en 100%, '
+      + 'y ese tope evita que uno muy bueno tape a uno que no llegó.');
+    notas.push('El resultado del año es el promedio de los meses con dato, no la suma de numeradores y '
+      + 'denominadores: cada indicador se calcula en su propia pantalla y de allá solo baja el porcentaje.');
+    const hoy = new Date();
+    const mesEnCurso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+    if (meses.includes(mesEnCurso)) {
+      notas.push(`${prEtiquetaMesLarga(mesEnCurso)} todavía está en curso: su dato es parcial y está `
+        + 'dentro del consolidado.');
+    }
+    if (evaluables.filter((f) => f.n === 9 || f.n === 10).length === 2) {
+      notas.push('Los indicadores 9 y 10 son complementos exactos (suman 100 por construcción), así que '
+        + 'el mismo hecho pesa dos veces en el promedio. Van los dos porque así se reportan.');
+    }
+    document.getElementById('pr-anual-nota').textContent = notas.join(' ');
   },
 
   async _imprimirTablero() {
@@ -1363,16 +1626,52 @@ const PersonalRotacion = {
         + `${Math.abs(f.variacion).toFixed(1).replace('.', ',')}${sufijo}`;
     };
 
+    // El consolidado del año va en la MISMA hoja y sale de la misma función
+    // que la pantalla: si se armara aparte, el papel y la pantalla podrían
+    // terminar con dos porcentajes generales distintos del mismo año.
+    const anual = this._filasAnuales();
+    const bloqueAnual = anual.general === null
+      ? '<p class="pie">Todavía no se puede calcular el cumplimiento general del año: ningún indicador '
+        + 'tiene medición.</p>'
+      : `
+      <p class="general"><strong>${this._pct1(anual.general)}</strong> de cumplimiento general
+        &middot; Brecha frente al 100%: ${this._pct1(100 - anual.general)}
+        &middot; ${anual.evaluables.length} de ${anual.filas.length} indicadores dentro del promedio</p>
+      <table class="tablero">
+        <thead><tr><th>Indicador</th><th>Meta</th><th>Resultado del año</th><th>Meses</th><th>Cumplimiento</th></tr></thead>
+        <tbody>
+          ${anual.filas.map((f) => `<tr>
+            <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
+            <td>${prEscapeHtml(f.meta)}</td>
+            <td class="n">${f.valor === null ? '' : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad))
+              + (f.todoMedido ? '' : ' (incluye meses reportados)')}</td>
+            <td class="n">${f.mesesConDato} de ${anual.meses.length}</td>
+            <td class="n">${f.metaNum === null
+              ? 'Se analiza aparte'
+              : (f.cumplMostrado === null ? '' : `${this._pct1(f.cumplMostrado)} · ${f.cumple ? 'Cumple' : 'No cumple'}`)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      <p class="pie">Promedio simple: (${anual.evaluables.map((f) => this._pct1(f.cumplMostrado).replace('%', '')).join(' + ')})
+        &divide; ${anual.evaluables.length} = ${this._pct1(anual.general)}. El porcentaje general no es el
+        promedio de los resultados &mdash; los indicadores no comparten unidad ni dirección &mdash; sino el
+        promedio de qué tanto le pegó cada uno a su propia meta, topado en 100%. Los que no tienen un número
+        por meta, o no tienen ningún mes con dato, quedan por fuera del promedio.</p>`;
+
     const cuerpo = `
       <h1>Tablero mensual de Gestión Humana</h1>
       <p class="sub">Gerencia General · COMBUSES S.A.</p>
       <table class="campos">
         <tr><td>Mes de corte</td><td>${prEscapeHtml(prEtiquetaMesLarga(actual))}</td></tr>
         <tr><td>Comparado con</td><td>${prEscapeHtml(prEtiquetaMesLarga(anterior))}</td></tr>
+        <tr><td>Año corrido</td><td>Enero a ${prEscapeHtml(prEtiquetaMesLarga(actual))} (${anual.meses.length} mes(es))</td></tr>
         <tr><td>Ámbito</td><td>Consolidado</td></tr>
         <tr><td>Elaboró</td><td>${prEscapeHtml(elaboro)}</td></tr>
         <tr><td>Fecha</td><td>${new Date().toLocaleDateString('es-CO')}</td></tr>
       </table>
+      <h2>Indicador general de cumplimiento del año</h2>
+      ${bloqueAnual}
+      <h2>Detalle del mes de corte</h2>
       <table class="tablero">
         <thead><tr><th>Indicador</th><th>Meta</th><th>Anterior</th><th>Actual</th><th>Variación</th></tr></thead>
         <tbody>
@@ -1402,7 +1701,10 @@ const PersonalRotacion = {
       estilos: `
         body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11pt}
         h1{font-size:15pt;margin:0 0 2px}
+        h2{font-size:12pt;margin:16px 0 6px;color:#1f3864}
         .sub{margin:0 0 14px;color:#555;font-size:10pt}
+        .general{margin:0 0 8px;font-size:11pt}
+        .general strong{font-size:16pt;color:#0f8a4f}
         table{border-collapse:collapse;width:100%}
         .campos{margin-bottom:14px;width:auto}
         .campos td{padding:2px 14px 2px 0;font-size:10pt}
