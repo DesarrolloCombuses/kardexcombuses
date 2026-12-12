@@ -1,4 +1,13 @@
 // Capa de acceso a datos: Postgres (via supabase-js) + Storage.
+
+// Cuánto vale la copia en memoria del padrón de empleados antes de volver a
+// pedirlo. Ver el bloque "Caché del padrón" más abajo para el porqué de los
+// cinco minutos: es el único mecanismo que puede enterarse de un cambio hecho
+// desde otra pestaña o por otra persona, así que no puede ser muy largo; y
+// como lo que se quiere evitar es bajar 1,9 MB en cada clic del menú, tampoco
+// hace falta que lo sea.
+const PADRON_TTL_MS = 5 * 60 * 1000;
+
 const DB = {
   // Cifras del Panel/Dashboard (categorías, stock total, empleados activos,
   // stock bajo, últimos movimientos) ya agregadas en el servidor -- a
@@ -533,6 +542,7 @@ const DB = {
       .update({ perfil_aprobado_at: new Date().toISOString(), perfil_aprobado_por: nombre })
       .eq('id', employeeId);
     if (error) throw error;
+    this.invalidarPadron();
   },
 
   async quitarAprobacionPerfil(employeeId) {
@@ -541,6 +551,7 @@ const DB = {
       .update({ perfil_aprobado_at: null, perfil_aprobado_por: null })
       .eq('id', employeeId);
     if (error) throw error;
+    this.invalidarPadron();
   },
 
   // Revierte una aprobación: borra el empleado que se había creado
@@ -556,6 +567,7 @@ const DB = {
       .delete()
       .eq('id', aspirante.employee_id);
     if (delError) throw delError;
+    this.invalidarPadron();
     const { error } = await window.supabaseClient
       .from('aspirantes')
       .update({ employee_id: null, estado: estadoDestino, updated_at: new Date().toISOString() })
@@ -593,6 +605,7 @@ const DB = {
       p_foto_url: fotoUrl || null,
     });
     if (error) throw error;
+    this.invalidarPadron();
   },
 
   // Historial de perfil_publico_guardar() para un empleado: qué campo
@@ -786,6 +799,7 @@ const DB = {
       p_foto_nueva: !!fotoNueva,
     });
     if (error) throw error;
+    this.invalidarPadron();
   },
 
   // Solo nombre + fecha de nacimiento: corre en cada carga de la app para
@@ -826,22 +840,88 @@ const DB = {
 
   // ---- Empleados ------------------------------------------------------------
 
+  // ---- Caché del padrón de empleados ---------------------------------------
+  //
+  // 14 vistas llaman getEmployees() y otras 8 getEmployeesConPerfil(). Hasta el
+  // 2026-12-12 cada llamada volvía a bajar el padrón entero: 761 kB la lista
+  // pelada, 1,9 MB la que trae perfil, contactos e hijos. Ir de Empleados a
+  // Rotación y volver eran tres descargas del mismo dato. Medido sobre cinco
+  // meses de pg_stat_statements: 3.426 llamadas al RPC con perfil, unos 6,4 GB,
+  // dos tercios de todo lo que esta app descarga.
+  //
+  // Vive en memoria y NO en sessionStorage a propósito: son datos personales de
+  // 1.222 personas (cédula, salario, teléfono) y no tienen por qué quedar
+  // escritos en el navegador; así se van solos al recargar la página.
+  //
+  // Se vacía de dos maneras, porque cada una tapa el hueco de la otra:
+  //   - invalidarPadron(), que llama todo método de acá que escriba en
+  //     employees o en el perfil -- cubre lo que hace esta pestaña, que es lo
+  //     que el usuario nota en el momento;
+  //   - por tiempo (PADRON_TTL_MS), que es lo único capaz de enterarse de un
+  //     cambio hecho desde otra pestaña, por otra persona, o por algo que
+  //     escriba employees sin pasar por este archivo (el barrido de Sonar, por
+  //     ejemplo, que lo hace desde una Edge Function).
+  //
+  // Guarda la PROMESA y no solo el resultado: hay pantallas que piden el padrón
+  // dentro de un Promise.all a la vez que contratos-alertas.js, y sin esto dos
+  // llamadas simultáneas disparaban dos descargas idénticas.
+  _padron: null,
+
+  _padronLeer(clave) {
+    if (!this._padron) return null;
+    const entrada = this._padron.get(clave);
+    if (!entrada) return null;
+    if (Date.now() > entrada.vence) {
+      this._padron.delete(clave);
+      return null;
+    }
+    return entrada.promesa;
+  },
+
+  _padronGuardar(clave, promesa) {
+    if (!this._padron) this._padron = new Map();
+    this._padron.set(clave, { vence: Date.now() + PADRON_TTL_MS, promesa });
+    // Una descarga que falla no se queda guardada: si se cacheara la promesa
+    // rechazada, el mismo error se repetiría cinco minutos sin reintentar una
+    // sola vez -- justo lo contrario de lo que espera quien le da a recargar.
+    promesa.catch(() => {
+      if (this._padron && this._padron.get(clave)?.promesa === promesa) this._padron.delete(clave);
+    });
+    return promesa;
+  },
+
+  // Pública a propósito: la puede llamar cualquier pantalla que escriba en
+  // employees sin pasar por este archivo.
+  invalidarPadron() {
+    if (this._padron) this._padron.clear();
+  },
+
   // Mismo límite de 1000 filas por consulta que getEmployeesConPerfil -- ver
   // el comentario ahí para el detalle.
+  //
+  // Devuelve una copia del arreglo (slice) pero NO de los objetos: el arreglo
+  // se copia para que una pantalla no pueda reordenar ni recortar la lista que
+  // van a leer las demás, y los objetos se comparten a propósito, para que
+  // cuando Empleados actualice sonar_synced_at tras registrar a alguien en
+  // Sonar el resto de pantallas vea ese mismo dato.
   async getEmployees({ onlyActive = false } = {}) {
-    const PAGE_SIZE = 1000;
-    let empleados = [];
-    let desde = 0;
-    for (;;) {
-      let query = window.supabaseClient.from('employees').select('*').order('nombre').range(desde, desde + PAGE_SIZE - 1);
-      if (onlyActive) query = query.eq('activo', true);
-      const { data, error } = await query;
-      if (error) throw error;
-      empleados = empleados.concat(data);
-      if (data.length < PAGE_SIZE) break;
-      desde += PAGE_SIZE;
-    }
-    return empleados;
+    const clave = `empleados:${onlyActive ? 'activos' : 'todos'}`;
+    const promesa = this._padronLeer(clave) || this._padronGuardar(clave, (async () => {
+      const PAGE_SIZE = 1000;
+      let empleados = [];
+      let desde = 0;
+      for (;;) {
+        let query = window.supabaseClient.from('employees').select('*').order('nombre').range(desde, desde + PAGE_SIZE - 1);
+        if (onlyActive) query = query.eq('activo', true);
+        const { data, error } = await query;
+        if (error) throw error;
+        empleados = empleados.concat(data);
+        if (data.length < PAGE_SIZE) break;
+        desde += PAGE_SIZE;
+      }
+      return empleados;
+    })());
+    return (await promesa).slice();
   },
 
   async createEmployee(employee) {
@@ -851,6 +931,7 @@ const DB = {
       .select()
       .single();
     if (error) throw error;
+    this.invalidarPadron();
     return data;
   },
 
@@ -867,6 +948,7 @@ const DB = {
     if (exceptoId) query = query.neq('id', exceptoId);
     const { error } = await query;
     if (error) throw error;
+    this.invalidarPadron();
   },
 
   async updateEmployee(id, changes) {
@@ -877,6 +959,7 @@ const DB = {
       .select()
       .single();
     if (error) throw error;
+    this.invalidarPadron();
     return data;
   },
 
@@ -1033,6 +1116,7 @@ const DB = {
       .select()
       .single();
     if (error) throw error;
+    this.invalidarPadron();
     return data;
   },
 
@@ -1058,25 +1142,36 @@ const DB = {
   // pueda subir desde el cliente) -- con más de 1000 empleados en la tabla,
   // sin paginar se perdía en silencio todo lo que quedara después del corte
   // alfabético (ej. apellidos con "V" en adelante), sin ningún error visible.
+  // Cacheada igual que getEmployees() -- ver el bloque "Caché del padrón".
   async getEmployeesConPerfil({ onlyActive = true } = {}) {
-    const PAGE_SIZE = 1000;
-    let empleados = [];
-    let desde = 0;
-    let camposOcultos = [];
-    for (;;) {
-      const { data, error } = await window.supabaseClient.rpc('kardex_empleados_con_perfil', {
-        p_only_active: onlyActive,
-        p_limit: PAGE_SIZE,
-        p_offset: desde,
-      });
-      if (error) throw error;
-      empleados = empleados.concat(data.empleados);
-      camposOcultos = data.campos_ocultos || [];
-      if (data.empleados.length < PAGE_SIZE) break;
-      desde += PAGE_SIZE;
-    }
+    const clave = `perfil:${onlyActive ? 'activos' : 'todos'}`;
+    const promesa = this._padronLeer(clave) || this._padronGuardar(clave, (async () => {
+      const PAGE_SIZE = 1000;
+      let empleados = [];
+      let desde = 0;
+      let camposOcultos = [];
+      for (;;) {
+        const { data, error } = await window.supabaseClient.rpc('kardex_empleados_con_perfil', {
+          p_only_active: onlyActive,
+          p_limit: PAGE_SIZE,
+          p_offset: desde,
+        });
+        if (error) throw error;
+        empleados = empleados.concat(data.empleados);
+        camposOcultos = data.campos_ocultos || [];
+        if (data.empleados.length < PAGE_SIZE) break;
+        desde += PAGE_SIZE;
+      }
+      return { empleados, camposOcultos };
+    })());
+    const { empleados, camposOcultos } = await promesa;
+    // camposOcultosEmpleados() se lee DESPUÉS de esta llamada (ver _buildExcel
+    // en js/views/empleados.js), así que se vuelve a dejar puesto en cada
+    // llamada, también cuando la respuesta salió de la caché -- si solo se
+    // hiciera al descargar, la segunda pantalla exportaría columnas que esta
+    // cuenta tiene prohibido ver.
     this._camposOcultosEmpleados = new Set(camposOcultos);
-    return empleados;
+    return empleados.slice();
   },
 
   // Campos que la cuenta actual tiene ocultos en Empleados (ver y
@@ -1115,6 +1210,9 @@ const DB = {
       p_gestionados: gestionados,
     });
     if (error) throw error;
+    // Cambia QUÉ columnas devuelve el RPC, no solo los datos: la copia que
+    // haya en memoria se armó con la lista de ocultos anterior.
+    this.invalidarPadron();
   },
 
   // ¿Esta cuenta está restringida a solo ver empleados activos? (ver
@@ -1144,6 +1242,9 @@ const DB = {
         .eq('employee_id', employeeId);
       if (error) throw error;
     }
+    // Afuera del if/else: las dos ramas cambian si el padrón viene filtrado
+    // a solo activos o completo.
+    this.invalidarPadron();
   },
 
   // ---- Contactos de emergencia e hijos ---------------------------------------
@@ -1159,6 +1260,9 @@ const DB = {
       .delete()
       .eq('employee_id', employeeId);
     if (delError) throw delError;
+    // Acá y no al final: el borrado ya dejó el padrón desactualizado, y
+    // abajo hay un return temprano cuando no queda nada que insertar.
+    this.invalidarPadron();
     if (!contactos.length) return;
     const { error } = await window.supabaseClient
       .from('contactos_emergencia')
@@ -1172,6 +1276,9 @@ const DB = {
       .delete()
       .eq('employee_id', employeeId);
     if (delError) throw delError;
+    // Acá y no al final: el borrado ya dejó el padrón desactualizado, y
+    // abajo hay un return temprano cuando no queda nada que insertar.
+    this.invalidarPadron();
     if (!hijos.length) return;
     const { error } = await window.supabaseClient
       .from('hijos_empleado')
