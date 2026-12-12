@@ -1770,7 +1770,10 @@
             <label class="filtro-inline org-toolbar-sep">
               <input type="checkbox" id="cap-solo-pendientes" /> Ver solo los que no tienen constancia
             </label>
-            <button type="button" class="btn-secondary" id="cap-planilla" style="margin-left:auto">
+            <button type="button" class="btn-primary hidden" id="cap-sesion-nueva" style="margin-left:auto">
+              Abrir sesión con link
+            </button>
+            <button type="button" class="btn-secondary" id="cap-planilla">
               Imprimir planilla de asistencia
             </button>
             <button type="button" class="btn-secondary hidden" id="cap-bloque">
@@ -1781,6 +1784,22 @@
           <p class="form-msg" id="cap-msg">Cargando…</p>
 
           <div id="cap-lista"></div>
+
+          <!-- Sesiones con link. La constancia de la inducción vivía en una
+               planilla de papel: acá se abre una sesión, se comparte UN link con
+               el grupo y cada quien firma desde su celular. Al cerrarla, el ERP
+               crea las constancias y el indicador 7 se mueve solo. -->
+          <div class="panel-card chart-card hidden" id="cap-sesiones-card" style="margin-top:1.25rem">
+            <div class="section-heading">
+              <h2>Sesiones con link para firmar</h2>
+            </div>
+            <p class="view-intro" style="margin:0.2rem 0 0.9rem">
+              Se comparte <strong>un solo link</strong> con todo el grupo. Cada quien entra, escribe su
+              cédula y firma. Mientras la sesión esté abierta puedes ver quién ya firmó; al
+              <strong>cerrarla</strong> se crean las constancias de los que firmaron. El link dura 15 días.
+            </p>
+            <div id="cap-sesiones-lista"></div>
+          </div>
 
           <div class="panel-card chart-card" style="margin-top:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">

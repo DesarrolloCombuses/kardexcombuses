@@ -2232,6 +2232,77 @@ const DB = {
     if (error) throw error;
   },
 
+  // --- Sesión de inducción con link para firmar -----------------------------
+  // Las tres "publica" las llama induccion.html SIN sesión iniciada (rol anon).
+  // Lo único que autoriza es el token, y quién puede qué lo decide el servidor
+  // (ver sql/induccion_sesion_2026-12-12.sql): acá no hay nada que validar,
+  // porque cualquier validación del cliente se la salta quien llame al RPC
+  // directo.
+
+  async crearSesionInduccion(employeeIds, { fecha = null, tema = null, lugar = null } = {}) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_sesion_crear', {
+        p_employee_ids: employeeIds,
+        p_fecha: fecha,
+        p_tema: tema,
+        p_lugar: lugar,
+        p_creada_por_nombre: await this.getMyDisplayName().catch(() => null),
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async getSesionesInduccion(limite = 30) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_sesiones_listar', { p_limite: limite });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getSesionInduccionDetalle(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_sesion_detalle', { p_id: id });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async cerrarSesionInduccion(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_sesion_cerrar', {
+        p_id: id,
+        p_nombre: await this.getMyDisplayName().catch(() => null),
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async eliminarSesionInduccion(id) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_induccion_sesion_eliminar', { p_id: id });
+    if (error) throw error;
+  },
+
+  async induccionPublicaObtener(token) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_publica_obtener', { p_token: token });
+    if (error) throw error;
+    return data;
+  },
+
+  async induccionPublicaIdentificar(token, cedula) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_publica_identificar', { p_token: token, p_cedula: cedula });
+    if (error) throw error;
+    return data;
+  },
+
+  async induccionPublicaFirmar(token, cedula, firma) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_induccion_publica_firmar', { p_token: token, p_cedula: cedula, p_firma: firma });
+    if (error) throw error;
+    return data;
+  },
+
   // --- Entrevista de retiro -------------------------------------------------
   // Las dos primeras las llama entrevista-retiro.html SIN sesión iniciada (rol
   // anon). Lo que autoriza es el token; la validación vive en el servidor, que

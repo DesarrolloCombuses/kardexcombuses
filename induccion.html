@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Asistencia a la inducción — COMBUSES</title>
+  <meta name="theme-color" content="#0a1930" />
+  <!-- Esta página se abre con un token en la URL. Que no la indexe nadie. -->
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    /* Mismo look que entrevista-retiro.html y perfil-publico.html: las tres
+       son la cara de cara a la persona, no pantallas administrativas. */
+    .pp-body { min-height: 100vh; background: var(--slate-100); display: flex; flex-direction: column; }
+    .pp-header {
+      background: var(--navy-900);
+      background-image: linear-gradient(135deg, var(--navy-900), var(--navy-800));
+      color: #fff; padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 0.8rem;
+    }
+    .pp-header-mark {
+      width: 40px; height: 40px; flex: none; border-radius: 11px;
+      background: rgba(255, 255, 255, 0.12);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pp-header-mark svg { width: 22px; height: 22px; }
+    .pp-header-text { display: flex; flex-direction: column; line-height: 1.3; }
+    .pp-header-text strong { font-size: 0.95rem; letter-spacing: 0.03em; }
+    .pp-header-text span { font-size: 0.78rem; color: rgba(255, 255, 255, 0.68); }
+
+    .pp-main { flex: 1; display: flex; justify-content: center; padding: 1.75rem 1rem 3rem; }
+    .pp-card {
+      width: 100%; max-width: 560px;
+      background: var(--white); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md); padding: 1.85rem 1.6rem; align-self: flex-start;
+    }
+    .pp-card.hidden { display: none; }
+    .pp-card h2 { font-size: 1.3rem; }
+    .pp-subtitle { color: var(--slate-500); margin: 0.35rem 0 1.5rem; font-size: 0.92rem; line-height: 1.5; }
+    .pp-footer { text-align: center; color: var(--slate-400); font-size: 0.78rem; padding: 0 1rem 1.5rem; }
+
+    /* Datos de la sesión, arriba del formulario: la persona tiene que poder
+       ver a qué está firmando antes de firmar. */
+    .in-sesion {
+      background: var(--slate-50, #f8fafc); border: 1px solid var(--slate-200, #e2e8f0);
+      border-radius: var(--radius); padding: 0.85rem 1rem; margin: 0 0 1.4rem;
+      display: grid; gap: 0.35rem;
+    }
+    .in-sesion div { display: flex; gap: 0.5rem; font-size: 0.88rem; }
+    .in-sesion dt { color: var(--slate-500); min-width: 78px; }
+    .in-sesion dd { margin: 0; font-weight: 600; color: var(--slate-900); }
+
+    /* La cédula en un campo grande y con teclado numérico: esto se llena de
+       pie, desde el celular, al final de una charla. */
+    .in-cedula { font-size: 1.15rem; letter-spacing: 0.04em; text-align: center; }
+
+    .in-yo {
+      text-align: center; padding: 1rem 0.75rem; margin: 0 0 1.3rem;
+      background: var(--green-50, #e7f6ec); border-radius: var(--radius);
+    }
+    .in-yo strong { display: block; font-size: 1.05rem; color: var(--slate-900); }
+    .in-yo span { font-size: 0.85rem; color: var(--slate-500); }
+
+    .in-gracias { text-align: center; padding: 1rem 0 0.5rem; }
+    .in-gracias-marca {
+      width: 56px; height: 56px; margin: 0 auto 1rem; border-radius: 50%;
+      background: var(--green-50, #e7f6ec); color: var(--green-600, #198754);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .in-gracias-marca svg { width: 30px; height: 30px; }
+
+    @media (max-width: 560px) {
+      .pp-card { padding: 1.4rem 1.05rem; border-radius: var(--radius); }
+    }
+  </style>
+</head>
+<body class="pp-body">
+  <header class="pp-header">
+    <span class="pp-header-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M4 7l8-4 8 4v10l-8 4-8-4V7z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </span>
+    <div class="pp-header-text">
+      <strong>COMBUSES SA</strong>
+      <span>Asistencia a la inducción</span>
+    </div>
+  </header>
+
+  <main class="pp-main">
+    <!-- Mientras se valida el token -->
+    <div class="pp-card" id="in-cargando">
+      <h2>Un momento…</h2>
+      <p class="pp-subtitle">Estamos abriendo el formulario.</p>
+    </div>
+
+    <!-- Link inválido, vencido o sesión ya cerrada -->
+    <div class="pp-card hidden" id="in-aviso">
+      <h2 id="in-aviso-titulo"></h2>
+      <p class="pp-subtitle" id="in-aviso-texto"></p>
+    </div>
+
+    <!-- Paso 1: decir quién es -->
+    <div class="pp-card hidden" id="in-paso-cedula">
+      <h2>Registra tu asistencia</h2>
+      <p class="pp-subtitle">Escribe tu número de cédula para confirmar que asististe a la inducción.</p>
+
+      <dl class="in-sesion" id="in-sesion"></dl>
+
+      <form id="in-form-cedula" class="form">
+        <label class="field">
+          <span>Número de cédula</span>
+          <input type="text" id="in-cedula" class="in-cedula" inputmode="numeric" autocomplete="off"
+                 placeholder="Sin puntos ni comas" required />
+        </label>
+        <button type="submit" class="btn-block" id="in-buscar"><span>Continuar</span></button>
+        <p id="in-msg-cedula" class="form-msg"></p>
+      </form>
+    </div>
+
+    <!-- Paso 2: confirmar y firmar -->
+    <div class="pp-card hidden" id="in-paso-firma">
+      <h2>Confirma y firma</h2>
+      <p class="pp-subtitle">Si este es tu nombre, firma en el recuadro con el dedo y envía.</p>
+
+      <div class="in-yo" id="in-yo"></div>
+
+      <form id="in-form-firma" class="form">
+        <div class="er-firma-bloque">
+          <span class="er-label">Tu firma</span>
+          <canvas id="in-firma-canvas" class="signature-canvas"></canvas>
+          <div class="er-firma-acciones">
+            <button type="button" class="btn-secondary" id="in-firma-limpiar">Borrar firma</button>
+          </div>
+        </div>
+        <button type="submit" class="btn-block" id="in-enviar"><span>Confirmar mi asistencia</span></button>
+        <button type="button" class="btn-secondary btn-block" id="in-no-soy">No soy yo, volver</button>
+        <p id="in-msg-firma" class="form-msg"></p>
+      </form>
+    </div>
+
+    <!-- Registrada -->
+    <div class="pp-card hidden" id="in-gracias-card">
+      <div class="in-gracias">
+        <span class="in-gracias-marca" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <h2>Asistencia registrada</h2>
+        <p class="pp-subtitle" id="in-gracias-texto">Gracias. Tu firma quedó guardada.</p>
+      </div>
+    </div>
+  </main>
+
+  <p class="pp-footer">© <span id="in-year"></span> Combuses SA</p>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/connectivity.js"></script>
+  <script src="js/loading-overlay.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/signature-pad.js"></script>
+  <script src="js/induccion-publica.js"></script>
+</body>
+</html>

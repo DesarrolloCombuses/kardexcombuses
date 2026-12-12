@@ -1,15 +1,16 @@
 // Service Worker con caché versionado. Al liberar una nueva versión:
 // 1) subir el número en version.json, 2) actualizar APP_VERSION aquí abajo.
-const APP_VERSION = '1.223.0';
+const APP_VERSION = '1.224.0';
 const CACHE_NAME = `kardex-cache-v${APP_VERSION}`;
 
 const APP_SHELL = [
   'index.html',
   'app.html',
-  // entrevista-retiro.html y js/entrevista-retiro-publica.js NO van acá, igual
-  // que perfil-publico.html: quien abre esos links nunca ha cargado la app, así
-  // que no tiene este service worker instalado y cachearlos no le sirve de
-  // nada -- solo abre la puerta a servirle código viejo.
+  // Las páginas de link público NO van acá: entrevista-retiro.html,
+  // perfil-publico.html e induccion.html, con sus js. Quien abre esos links
+  // nunca ha cargado la app, así que no tiene este service worker instalado y
+  // cachearlos no le sirve de nada -- solo abre la puerta a servirle código
+  // viejo.
   'manifest.webmanifest',
   'css/styles.css',
   'js/config.js',

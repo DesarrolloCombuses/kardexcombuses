@@ -63,6 +63,25 @@ function capFechaCorta(iso) {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : '—';
 }
 
+// Una marca de tiempo del servidor (firmado_at) viene en UTC. Recortarle los
+// diez primeros caracteres da el día equivocado para todo lo que pase después
+// de las 7 p.m. en Colombia, que es cuando allá ya es otro día en UTC pero no
+// aquí. La firma de una inducción de la tarde no puede aparecer fechada al día
+// siguiente, así que la fecha y la hora se piden en la zona del país.
+function capFechaHoraBogota(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '—';
+  try {
+    return new Intl.DateTimeFormat('es-CO', {
+      timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: 'numeric', minute: '2-digit', hour12: true,
+    }).format(d).replace(',', '');
+  } catch (e) {
+    return capFechaCorta(new Date(d.getTime() - 5 * 3600 * 1000).toISOString());
+  }
+}
+
 // La fecha de hoy en Colombia. toISOString() es UTC y cinco horas antes de
 // medianoche ya devuelve el día siguiente: con eso, el tope del campo de
 // fecha dejaría registrar un día que todavía no ha pasado y el servidor lo
@@ -97,6 +116,7 @@ Router.register('capacitacion', {
       });
       document.getElementById('cap-bloque').addEventListener('click', () => this._abrirBloque());
       document.getElementById('cap-planilla').addEventListener('click', () => this._imprimirPlanilla());
+      document.getElementById('cap-sesion-nueva').addEventListener('click', () => this._abrirSesionNueva());
       this._bound = true;
     }
     await this._load();
@@ -105,18 +125,23 @@ Router.register('capacitacion', {
   async _load() {
     const msg = document.getElementById('cap-msg');
     try {
-      const [gente, indicador, cobertura, dicta] = await Promise.all([
+      const [gente, indicador, cobertura, dicta, sesiones] = await Promise.all([
         DB.getCapacitacionIngresos(12),
         DB.getIndicadorCapacitacion(12),
         DB.getCapacitacionSinFecha(),
         // Si falla, el campo sale vacío y se escribe a mano: no vale la pena
         // tumbar la pantalla por el valor por defecto de un campo.
         DB.getQuienDictaInduccion().catch(() => ''),
+        // Si falla, la tarjeta de sesiones no se pinta y el resto de la
+        // pantalla sigue sirviendo: el listado de quien tiene constancia no
+        // depende de que existan sesiones.
+        DB.getSesionesInduccion().catch(() => null),
       ]);
       this._gente = gente;
       this._indicador = indicador;
       this._cobertura = cobertura;
       this._quienDicta = dicta || '';
+      this._sesiones = sesiones;
     } catch (err) {
       const texto = String((err && err.message) || err || '');
       if (/42501|permiso/i.test(texto)) {
@@ -228,6 +253,16 @@ Router.register('capacitacion', {
     // La planilla se puede imprimir sin permiso de edición: es una hoja en
     // blanco para que la firmen, no un registro. Lo que exige permiso es
     // guardar la constancia después.
+    const btnSesion = document.getElementById('cap-sesion-nueva');
+    if (btnSesion) {
+      const n = this._pendientesVisibles.length;
+      // Abrir una sesion ESCRIBE (crea la sesion y convoca), asi que a
+      // diferencia de la planilla si exige permiso de edicion.
+      btnSesion.classList.toggle('hidden', !puede || n === 0);
+      btnSesion.textContent = `Abrir sesión con link (${n})`;
+    }
+    this._pintarSesiones();
+
     const btnPlanilla = document.getElementById('cap-planilla');
     if (btnPlanilla) {
       const n = this._pendientesVisibles.length;
@@ -511,6 +546,219 @@ Router.register('capacitacion', {
         btn.textContent = `Registrar ${pend.length}`;
       }
     });
+  },
+
+  // ---- Sesiones con link ----------------------------------------------------
+  //
+  // Un link por SESION y no por persona: se le manda al grupo que acaba de
+  // entrar, y generar veinte links para repartirlos uno por uno seria volver
+  // trabajo lo que el link venia a quitar. El porque de esa decision, y lo que
+  // cuesta, estan en el encabezado de sql/induccion_sesion_2026-12-12.sql.
+
+  _urlSesion(token) {
+    return new URL('induccion.html?t=' + encodeURIComponent(token), window.location.href).href;
+  },
+
+  _pintarSesiones() {
+    const card = document.getElementById('cap-sesiones-card');
+    if (!card) return;
+    const ses = this._sesiones;
+    // null = la consulta fallo (p.ej. falta correr el SQL). Vacio = no hay
+    // sesiones todavia. No son lo mismo y no se pintan igual.
+    if (!ses || !ses.length) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+    const puede = this._puedeEditar();
+    document.getElementById('cap-sesiones-lista').innerHTML = ses.map((x) => {
+      const firmados = Number(x.firmados) || 0;
+      const convocados = Number(x.convocados) || 0;
+      const cerrada = !!x.cerrada_at;
+      const estado = cerrada
+        ? '<span class="tag activo">Cerrada</span>'
+        : (x.vencida ? '<span class="tag pendiente">Link vencido</span>'
+                     : '<span class="tag novedad">Abierta</span>');
+      return `<div class="panel-card" style="margin-bottom:0.75rem; padding:0.9rem 1rem">
+        <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap">
+          <strong>${capEscapeHtml(capFechaCorta(x.fecha))}</strong>
+          <span class="muted">${capEscapeHtml(x.tema || '')}</span>
+          ${estado}
+          <span style="margin-left:auto" class="muted">Firmaron ${firmados} de ${convocados}</span>
+        </div>
+        ${x.lugar ? `<div class="muted" style="font-size:0.8rem; margin-top:0.2rem">${capEscapeHtml(x.lugar)}</div>` : ''}
+        <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:0.6rem">
+          ${cerrada || x.vencida ? '' : `<button type="button" class="btn-secondary btn-sm" data-ses-copiar="${capEscapeHtml(x.token)}">Copiar link</button>`}
+          <button type="button" class="btn-secondary btn-sm" data-ses-ver="${capEscapeHtml(x.id)}">Ver quién firmó</button>
+          ${puede && !cerrada ? `<button type="button" class="btn-primary btn-sm" data-ses-cerrar="${capEscapeHtml(x.id)}" data-ses-firmados="${firmados}">Cerrar y registrar (${firmados})</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+
+    const lista = document.getElementById('cap-sesiones-lista');
+    lista.querySelectorAll('[data-ses-copiar]').forEach((b) =>
+      b.addEventListener('click', () => this._copiarLink(b.dataset.sesCopiar, b)));
+    lista.querySelectorAll('[data-ses-ver]').forEach((b) =>
+      b.addEventListener('click', () => this._verSesion(b.dataset.sesVer)));
+    lista.querySelectorAll('[data-ses-cerrar]').forEach((b) =>
+      b.addEventListener('click', () => this._cerrarSesion(b.dataset.sesCerrar, Number(b.dataset.sesFirmados))));
+  },
+
+  async _copiarLink(token, boton) {
+    const url = this._urlSesion(token);
+    try {
+      await navigator.clipboard.writeText(url);
+      const antes = boton.textContent;
+      boton.textContent = 'Copiado';
+      setTimeout(() => { boton.textContent = antes; }, 1800);
+    } catch {
+      // El portapapeles no esta disponible en http sin candado ni si el
+      // navegador lo bloquea. Que se pueda copiar a mano es mejor que un
+      // boton que no hace nada.
+      window.prompt('Copia este link y mándalo al grupo:', url);
+    }
+  },
+
+  _abrirSesionNueva() {
+    const gente = this._pendientesVisibles || [];
+    if (!gente.length) return;
+    const iso = capHoy();
+
+    document.getElementById('modal-body').innerHTML = `
+      <h3>Abrir sesión con link</h3>
+      <p class="muted" style="margin:0 0 0.9rem">
+        Se convoca a ${gente.length} ${gente.length === 1 ? 'persona' : 'personas'}: las que están
+        a la vista y sin constancia. Solo ellas podrán firmar con el link.
+      </p>
+      <p class="empty-note" style="margin:0 0 0.9rem">
+        El link dura <strong>15 días</strong> y se comparte una sola vez con todo el grupo. Al
+        <strong>cerrar</strong> la sesión se crean las constancias de quienes firmaron; quien no
+        firme no queda con constancia.
+      </p>
+      <form id="cap-se-form" class="form">
+        <label>Fecha de la inducción
+          <input type="date" id="cap-se-fecha" value="${iso}" max="${iso}" required />
+        </label>
+        <label>Tema
+          <input type="text" id="cap-se-tema" maxlength="120" value="${capEscapeHtml(CAP_TEMA_POR_DEFECTO)}" />
+        </label>
+        <label>Lugar (opcional)
+          <input type="text" id="cap-se-lugar" maxlength="120" placeholder="Sala de capacitación" />
+        </label>
+        <p class="form-msg hidden" id="cap-se-msg"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-secondary" id="cap-se-cancelar">Cancelar</button>
+          <button type="submit" class="btn-primary" id="cap-se-crear">Abrir y obtener el link</button>
+        </div>
+      </form>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    const cerrar = () => document.getElementById('modal-backdrop').classList.add('hidden');
+    document.getElementById('cap-se-cancelar').addEventListener('click', cerrar);
+
+    document.getElementById('cap-se-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('cap-se-msg');
+      const btn = document.getElementById('cap-se-crear');
+      btn.disabled = true;
+      btn.textContent = 'Abriendo…';
+      try {
+        const r = await DB.crearSesionInduccion(gente.map((g) => g.employee_id), {
+          fecha: document.getElementById('cap-se-fecha').value || null,
+          tema: document.getElementById('cap-se-tema').value,
+          lugar: document.getElementById('cap-se-lugar').value,
+        });
+        this._mostrarLinkNuevo(r);
+        await this._load();
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Abrir y obtener el link';
+        msg.className = 'form-msg error';
+        msg.textContent = /42501|permiso/i.test(String(err.message || err))
+          ? 'Tu cuenta no tiene permiso para abrir sesiones de inducción.'
+          : 'No se pudo abrir la sesión: ' + err.message;
+      }
+    });
+  },
+
+  // El link se muestra en el mismo modal y NO se cierra solo: si se cerrara,
+  // habría que ir a buscarlo a la lista justo cuando la persona lo acaba de
+  // pedir para mandarlo.
+  _mostrarLinkNuevo(r) {
+    const url = this._urlSesion(r.token);
+    document.getElementById('modal-body').innerHTML = `
+      <h3>Sesión abierta</h3>
+      <p class="muted" style="margin:0 0 0.9rem">
+        Quedaron convocadas ${r.asistentes} ${Number(r.asistentes) === 1 ? 'persona' : 'personas'}.
+        Manda este link al grupo; cada quien escribe su cédula y firma.
+      </p>
+      <label>Link para compartir
+        <input type="text" id="cap-se-url" readonly value="${capEscapeHtml(url)}" />
+      </label>
+      <div class="form-actions">
+        <button type="button" class="btn-secondary" id="cap-se-listo">Listo</button>
+        <button type="button" class="btn-primary" id="cap-se-copiar">Copiar link</button>
+      </div>`;
+    document.getElementById('cap-se-listo').addEventListener('click', () =>
+      document.getElementById('modal-backdrop').classList.add('hidden'));
+    document.getElementById('cap-se-copiar').addEventListener('click', (e) =>
+      this._copiarLink(r.token, e.currentTarget));
+    const campo = document.getElementById('cap-se-url');
+    campo.focus();
+    campo.select();
+  },
+
+  async _verSesion(id) {
+    let filas;
+    try {
+      filas = await DB.getSesionInduccionDetalle(id);
+    } catch (err) {
+      alert('No se pudo consultar: ' + err.message);
+      return;
+    }
+    const firmaron = filas.filter((f) => f.firmo);
+    const faltan = filas.filter((f) => !f.firmo);
+    const fila = (f) => `<tr><td>${capEscapeHtml(f.nombre)}</td><td>${capEscapeHtml(f.cargo || '')}</td>
+      <td>${f.firmo ? `<span class="tag activo">${capEscapeHtml(capFechaHoraBogota(f.firmado_at))}</span>`
+                    : '<span class="tag pendiente">Sin firmar</span>'}</td></tr>`;
+    document.getElementById('modal-body').innerHTML = `
+      <h3>Quién firmó</h3>
+      <p class="muted" style="margin:0 0 0.9rem">
+        ${firmaron.length} de ${filas.length} ${filas.length === 1 ? 'convocado' : 'convocados'}.
+        ${faltan.length ? 'Al cerrar la sesión, los que no firmaron no quedan con constancia.' : ''}
+      </p>
+      <div class="table-wrap"><table><thead><tr><th>Persona</th><th>Cargo</th><th>Firma</th></tr></thead>
+      <tbody>${filas.map(fila).join('')}</tbody></table></div>
+      <div class="form-actions">
+        <button type="button" class="btn-secondary" id="cap-se-ver-cerrar">Cerrar</button>
+      </div>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+    document.getElementById('cap-se-ver-cerrar').addEventListener('click', () =>
+      document.getElementById('modal-backdrop').classList.add('hidden'));
+  },
+
+  async _cerrarSesion(id, firmados) {
+    const aviso = firmados === 0
+      ? 'Nadie ha firmado todavía. Si la cierras no se crea ninguna constancia y el link deja de servir. ¿Seguro?'
+      : `Se van a crear ${firmados} ${firmados === 1 ? 'constancia' : 'constancias'} con los que firmaron. `
+        + 'Después de cerrar, el link deja de recibir firmas y esto no se puede deshacer. ¿Seguro?';
+    if (!confirm(aviso)) return;
+    try {
+      const r = await DB.cerrarSesionInduccion(id);
+      await this._load();
+      const msg = document.getElementById('cap-msg');
+      // Lo que el SERVIDOR dice que escribió, no lo que se le pidió.
+      const partes = [`Se crearon ${r.creadas} ${Number(r.creadas) === 1 ? 'constancia' : 'constancias'}.`];
+      const sinFirmar = Number(r.convocados) - Number(r.firmados);
+      if (sinFirmar > 0) partes.push(`${sinFirmar} no firmaron y quedaron sin constancia.`);
+      if (Number(r.firmados) > Number(r.creadas)) {
+        partes.push(`${Number(r.firmados) - Number(r.creadas)} ya tenían constancia y no se tocaron.`);
+      }
+      msg.textContent = partes.join(' ');
+      msg.className = 'form-msg';
+    } catch (err) {
+      alert('No se pudo cerrar: ' + err.message);
+    }
   },
 
   // ---- Planilla de asistencia ----------------------------------------------
