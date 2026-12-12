@@ -3061,6 +3061,38 @@ const DB = {
     return data || [];
   },
 
+  // ---------------------------------------------------------------
+  // Videos del manual (modulo Ayuda)
+  //
+  // Guardan la direccion del video, no el video. Leer lo puede cualquiera
+  // con cuenta; pegar y quitar, solo un administrador -- lo comprueba el
+  // servidor (ver sql/ayuda_videos_2026-12-12.sql), no el navegador.
+  // ---------------------------------------------------------------
+  async getAyudaVideos() {
+    const { data, error } = await window.supabaseClient.rpc('kardex_ayuda_videos');
+    if (error) throw error;
+    return data || [];
+  },
+
+  async guardarAyudaVideo(tema, url, titulo, minutos) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_ayuda_video_guardar', {
+        p_tema: tema,
+        p_url: url,
+        p_titulo: titulo || null,
+        p_minutos: (minutos === '' || minutos === null || minutos === undefined) ? null : Number(minutos),
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async borrarAyudaVideo(tema) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_ayuda_video_borrar', { p_tema: tema });
+    if (error) throw error;
+    return data;
+  },
+
   async getNotificacionDocumento(id) {
     const { data, error } = await window.supabaseClient
       .rpc('kardex_pd_notificacion_documento', { p_id: id });

@@ -4329,6 +4329,12 @@
             <a href="#" data-jump="ayuda-personal-perfil">Perfil sociodemográfico</a>
             <a href="#" data-jump="ayuda-historial">Historial y auditoría</a>
             <a href="#" data-jump="ayuda-facturas">Facturas</a>
+                        <a href="#" data-jump="ayuda-links">Links para los empleados</a>
+            <a href="#" data-jump="ayuda-link-datos">· Completar mis datos</a>
+            <a href="#" data-jump="ayuda-link-induccion">· Asistencia a la inducción</a>
+            <a href="#" data-jump="ayuda-link-evaluacion">· Evaluación de desempeño</a>
+            <a href="#" data-jump="ayuda-link-notificacion">· Notificación disciplinaria</a>
+            <a href="#" data-jump="ayuda-link-retiro">· Entrevista de retiro</a>
             <a href="#" data-jump="ayuda-instalar">Instalar en el celular</a>
             <a href="#" data-jump="ayuda-preguntas">Preguntas frecuentes</a>
           </nav>
@@ -4439,7 +4445,18 @@
 
           <div class="help-block" id="ayuda-empleados">
             <h2>Empleados</h2>
-            <p class="prose-p">La ficha de cada persona a la que se le puede entregar dotación — administrada desde aquí, sin tocar la base de datos. Cada tarjeta tiene sus datos básicos (nombre, cédula, cargo, área) y su perfil sociodemográfico (edad, género, estado civil, escolaridad, vivienda, medio de desplazamiento, etc., para el diagnóstico que exige el SG-SST) juntos en un mismo formulario.</p>
+            <p class="prose-p">La ficha de cada persona a la que se le puede entregar dotación — administrada desde aquí, sin tocar la base de datos. Cada tarjeta tiene sus datos básicos (nombre, cédula, cargo, área) y su perfil sociodemográfico (edad, género, estado civil, escolaridad, vivienda, medio de desplazamiento, etc., para el diagnóstico que exige el SG-SST)             juntos en un mismo formulario.</p>
+            <h3>Registrar a alguien nuevo</h3>
+            <ol class="help-steps">
+              <li><span class="step-num">1</span><div><strong>Agregar empleado</strong><p>El botón está arriba, al lado del buscador. Abre el formulario en blanco, con cinco partes: Datos básicos, Vehículo asignado, Perfil sociodemográfico, Contactos de emergencia e Hijos.</p></div></li>
+              <li><span class="step-num">2</span><div><strong>Nombre completo y cédula</strong><p>Son los dos únicos campos obligatorios. Todo lo demás se puede dejar en blanco y completar después — incluido el perfil sociodemográfico, que la propia persona puede llenar con el link (ver «Link: que cada uno complete sus datos»).</p></div></li>
+              <li><span class="step-num">3</span><div><strong>Si el cargo es Conductor</strong><p>El número interno del vehículo y la ruta se vuelven obligatorios, y aparece un asterisco rojo al lado de cada uno. La ruta tiene que ser una de la lista: si se escribe otra, el sistema avisa «Ruta no válida». Esos dos datos se usan en la Entrega, para confirmar que la dotación se le está dando al conductor correcto.</p></div></li>
+              <li><span class="step-num">4</span><div><strong>Guardar</strong><p>Antes de crear la ficha, el sistema revisa la cédula contra toda la base y puede detenerse a preguntar (ver abajo).</p></div></li>
+            </ol>
+            <div class="callout warn">
+              <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.5l7 12.5H3l7-12.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.3v3.2M10 13.4v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <div><strong>Las dos preguntas que puede hacer al guardar</strong>Si la cédula ya existe y esa persona está <em>activa</em>, no deja crear la ficha: ya está registrada, búscala en la lista. Si existe pero está <em>inactiva</em>, pregunta si es un reingreso — al confirmar crea una ficha nueva y deja intacta la anterior, para que el historial de dotación de cada vinculación no se mezcle. Y si hay alguien con un nombre muy parecido, avisa antes de seguir: así se evitan los duplicados que ya trae la base.</div>
+            </div>
             <div class="help-fields">
               <div class="help-field"><span class="help-field-name">Agregar empleado</span><span class="help-field-desc">Abre el formulario en blanco. El perfil sociodemográfico es opcional al crear — se puede completar después.</span></div>
               <div class="help-field"><span class="help-field-name">Foto</span><span class="help-field-desc">Opcional, se toma con la cámara o se adjunta un archivo. Reemplaza las iniciales en la lista y en la ficha; "Quitar foto" la borra sin necesidad de subir una nueva.</span></div>
@@ -4503,6 +4520,71 @@
             <h2>Facturas</h2>
             <p class="prose-p">Para guardar las facturas o soportes de compra de dotación, cada una con su archivo (PDF o foto) adjunto — así queda todo en un solo lugar en vez de repartido en correos o carpetas sueltas.</p>
             <p class="prose-p">Completa número de factura, fecha de remisión y adjunta el archivo; las observaciones son opcionales. Para revisar una ya guardada, usa <strong>Ver archivo</strong>. Si subiste una por error, <strong>Eliminar</strong> la quita — a diferencia de las entradas/salidas, esto no afecta el stock, así que sí se puede borrar directamente.</p>
+          </div>
+
+                    <div class="help-block" id="ayuda-links">
+            <h2>Links para los empleados</h2>
+            <p class="prose-p">Nadie de la planta tiene usuario del ERP, y no hace falta: hay cinco cosas que la gente hace desde su propio celular, abriendo un link. No se instala nada, no hay contraseña y el link se puede mandar por WhatsApp o pegar en la cartelera.</p>
+            <p class="prose-p">Los cinco funcionan igual por dentro: la persona escribe su <strong>número de cédula</strong> y el sistema resuelve solo con eso quién es. Hasta que no la escriba, la pantalla no muestra ningún nombre ni ningún dato — así un link reenviado por error no le cuenta nada a nadie.</p>
+            <div class="callout tip">
+              <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.4"/><path d="M10 9v4.2M10 6.8v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <div><strong>La cédula se escribe sin puntos, pero con puntos también sirve</strong>El sistema le quita los puntos y los espacios antes de comparar. Lo que no perdona es un dígito mal: si la cédula no coincide con ninguna, dice que no encontró a nadie y no da ninguna pista de quién sí está.</div>
+            </div>
+          </div>
+
+          <div class="help-block" id="ayuda-link-datos">
+            <h2>Link: que cada uno complete sus datos</h2>
+            <p class="prose-p">Para que el perfil sociodemográfico lo llene la propia persona, en vez de que Gestión Humana lo teclee de una hoja. Es el que más tiempo ahorra: son 27 campos por empleado.</p>
+            <div class="help-fields">
+              <div class="help-field"><span class="help-field-name">Dónde está</span><span class="help-field-desc">En <strong>Empleados</strong>, el botón «Link para actualizar datos», arriba. Abre una ventana con el link y un botón «Copiar link».</span></div>
+              <div class="help-field"><span class="help-field-name">Es uno solo para todos</span><span class="help-field-desc">No hay que generar un link por persona: el mismo sirve para toda la planta, y cada quien entra con su cédula y solo ve y edita lo suyo. Se puede mandar a un grupo de WhatsApp sin problema.</span></div>
+              <div class="help-field"><span class="help-field-name">Qué le pide</span><span class="help-field-desc">Seis partes: datos personales, vivienda y ubicación, composición familiar, experiencia como conductor, talla de dotación y afiliaciones. Lo que no aplica al cargo no se le muestra — a quien no es conductor no le pregunta por su experiencia manejando.</span></div>
+              <div class="help-field"><span class="help-field-name">Qué pasa después</span><span class="help-field-desc">Los datos caen directo en la ficha del empleado y el estado del perfil pasa de <span class="tag pendiente">Pendiente</span> a <span class="tag completo">Completo</span>. La persona puede volver a entrar cuando quiera a corregir algo.</span></div>
+            </div>
+          </div>
+
+          <div class="help-block" id="ayuda-link-induccion">
+            <h2>Link: asistencia a la inducción</h2>
+            <p class="prose-p">Reemplaza la planilla de firmas en papel. En la sala, cada asistente abre el link en su celular, escribe su cédula, ve su propio nombre en pantalla y firma con el dedo.</p>
+            <div class="help-fields">
+              <div class="help-field"><span class="help-field-name">Dónde está</span><span class="help-field-desc">En <strong>Capacitación de ingreso</strong>. El link es <strong>por sesión</strong>, no por persona: se abre una sesión para la inducción del día, se proyecta o se comparte ese link, y todos los de esa sesión firman en el mismo.</span></div>
+              <div class="help-field"><span class="help-field-name">«No soy yo, volver»</span><span class="help-field-desc">Si el nombre que sale no es el suyo — porque se equivocó de dígito — ese botón lo devuelve a escribir la cédula, sin firmar nada.</span></div>
+              <div class="help-field"><span class="help-field-name">Hay que cerrar la sesión</span><span class="help-field-desc">Las constancias de asistencia solo se generan cuando la sesión se cierra. Mientras siga abierta, las firmas están guardadas pero no hay documento que imprimir.</span></div>
+            </div>
+          </div>
+
+          <div class="help-block" id="ayuda-link-evaluacion">
+            <h2>Link: evaluación de desempeño</h2>
+            <p class="prose-p">Para que los jefes de proceso evalúen a su gente sin tener cuenta en el ERP — que era la razón por la que las evaluaciones no se estaban llenando.</p>
+            <div class="help-fields">
+              <div class="help-field"><span class="help-field-name">Dónde está</span><span class="help-field-desc">En <strong>Evaluaciones de desempeño</strong>. El link es <strong>por ronda</strong>: se abre la ronda del mes y se le manda el mismo link a cada jefe.</span></div>
+              <div class="help-field"><span class="help-field-name">Qué ve el jefe</span><span class="help-field-desc">Escribe su cédula y le aparece la lista de las personas que le toca evaluar. Toca a una, la califica, y vuelve a la lista.</span></div>
+              <div class="help-field"><span class="help-field-name">Puede salir y volver</span><span class="help-field-desc">Cada evaluación se guarda por separado, en el momento de enviarla. Si cierra el celular a mitad de la lista, lo que ya envió queda; lo que falta lo hace después con el mismo link.</span></div>
+            </div>
+          </div>
+
+          <div class="help-block" id="ayuda-link-notificacion">
+            <h2>Link: notificación disciplinaria</h2>
+            <p class="prose-p">Para notificar una citación a descargos o una decisión sin tener que perseguir a la persona con una hoja. El link le muestra el documento completo y recoge su firma de recibido.</p>
+            <div class="help-fields">
+              <div class="help-field"><span class="help-field-name">Dónde está</span><span class="help-field-desc">Dentro de la ficha del proceso, en <strong>Procesos disciplinarios</strong>, sección «Notificación por link»: un botón para la citación y otro para la decisión. Es <strong>por documento y por persona</strong>, no por sesión.</span></div>
+              <div class="help-field"><span class="help-field-name">Dura 30 días</span><span class="help-field-desc">Pasados los 30 días el link deja de servir y lo dice: hay que notificar otra vez, o entregarlo en físico.</span></div>
+              <div class="help-field"><span class="help-field-name">Firmar no es estar de acuerdo</span><span class="help-field-desc">La pantalla se lo dice a la persona con esas palabras: la firma solo dice que recibió el documento y lo leyó. Si no quiere firmar, hay un botón para negarse escribiendo el motivo — la notificación vale igual y queda escrito que se negó y por qué.</span></div>
+              <div class="help-field"><span class="help-field-name">El documento queda congelado</span><span class="help-field-desc">Lo que la persona firmó se guarda tal cual, con su huella digital. Si después se edita el proceso, el documento firmado no cambia: en la ficha se puede ver exactamente lo que se le mostró.</span></div>
+            </div>
+            <div class="callout warn">
+              <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.5l7 12.5H3l7-12.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.3v3.2M10 13.4v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <div><strong>Por ahora el link se copia a mano</strong>El envío automático por WhatsApp está construido pero apagado: falta que Meta apruebe la plantilla del mensaje. Mientras tanto, al oprimir «Notificar» el sistema crea el link igual y lo deja listo para copiar y pegar en un chat.</div>
+            </div>
+          </div>
+
+          <div class="help-block" id="ayuda-link-retiro">
+            <h2>Link: entrevista de retiro</h2>
+            <p class="prose-p">La entrevista que se le hace a quien se va. Se le manda el link y la responde con calma desde su casa, que es cuando se contesta con sinceridad.</p>
+            <div class="help-fields">
+              <div class="help-field"><span class="help-field-name">Dónde está</span><span class="help-field-desc">En <strong>Entrevistas de retiro</strong>, y también desde la ficha de la persona en <strong>Empleados</strong>. Este link sí es <strong>personal</strong>: uno por cada quien.</span></div>
+              <div class="help-field"><span class="help-field-name">Qué dice la pantalla</span><span class="help-field-desc">Agradece el trabajo que hizo, aclara que las respuestas se usan solo para mejorar los procesos, y recoge su firma al final.</span></div>
+            </div>
           </div>
 
           <div class="help-block" id="ayuda-instalar">
