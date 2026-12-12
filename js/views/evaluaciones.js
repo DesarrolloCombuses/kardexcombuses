@@ -86,14 +86,19 @@ Router.register('evaluaciones', {
     msg.className = 'form-msg';
 
     try {
-      const [gente, carga, factores] = await Promise.all([
+      const [gente, carga, factores, rondas] = await Promise.all([
         DB.getEvaluacionesDelMes(periodo),
         DB.getCargaEvaluaciones(periodo),
         this._factores ? Promise.resolve(this._factores) : DB.getFactoresEvaluacion('mensual'),
+        // Si falla, la pantalla sigue sirviendo sin la franja del link: el
+        // listado de evaluaciones no depende de que existan rondas.
+        DB.getRondasEvaluacion().catch(() => null),
       ]);
       this._gente = gente;
       this._carga = carga;
       this._factores = factores;
+      this._rondas = rondas;
+      this._periodoActual = periodo;
     } catch (err) {
       const texto = String((err && err.message) || err || '');
       if (/42501|permiso/i.test(texto)) {
@@ -253,6 +258,7 @@ Router.register('evaluaciones', {
           <span class="tag ${faltan ? 'pendiente' : 'activo'}">${hechas} de ${grupo.gente.length} evaluadas</span>
         </div>
       </summary>
+      ${this._franjaRonda(grupo, puede)}
       ${alerta}
       <div class="table-wrap">
         <table>
@@ -267,7 +273,115 @@ Router.register('evaluaciones', {
     </details>`;
   },
 
+  // ---- Ronda con link -------------------------------------------------
+  //
+  // El link va DENTRO de la tarjeta del evaluador y no en un botón suelto
+  // arriba: la ronda es de una caja del organigrama, y acá es donde se ve
+  // de qué caja se trata y a cuánta gente le toca.
+
+  _franjaRonda(grupo, puede) {
+    if (!puede) return '';
+    // '(sin caja)' es el cajón de quien no tiene evaluador asignado. No hay
+    // a quién mandarle un link: eso se arregla en el organigrama.
+    if (!grupo.codigo || grupo.codigo === '(sin caja)') return '';
+    const r = (this._rondas || []).find((x) => x.caja === grupo.codigo
+      && x.periodo === this._periodoActual && !x.cerrada_at && !x.vencida);
+    if (r) {
+      return `<p class="empty-note" style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
+        <span>Hay un link abierto: ${Number(r.hechas)} de ${Number(r.personas)} evaluadas.
+        ${r.entro ? 'Ya entró a usarlo.' : 'Todavía no lo ha abierto.'}</span>
+        <button type="button" class="btn-secondary btn-sm" data-ev-copiar="${evEscapeHtml(r.token)}">Copiar link</button>
+        <button type="button" class="btn-secondary btn-sm" data-ev-cerrar-ronda="${evEscapeHtml(r.id)}">Cerrar el link</button>
+      </p>`;
+    }
+    if (!grupo.ocupado) {
+      // Sin titular no hay a quién mandarle nada, y la ronda se abriría sin
+      // nadie que pudiera entrar.
+      return '<p class="empty-note">Esta caja no tiene titular, así que todavía no se le puede mandar un link.</p>';
+    }
+    return `<p class="empty-note" style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
+      <span>¿No tiene cuenta en el ERP? Mándale un link para que evalúe desde el celular.</span>
+      <button type="button" class="btn-primary btn-sm" data-ev-abrir-ronda="${evEscapeHtml(grupo.codigo)}">Mandar link</button>
+    </p>`;
+  },
+
+  _urlRonda(token) {
+    return new URL('evaluacion.html?t=' + encodeURIComponent(token), window.location.href).href;
+  },
+
+  async _copiarLinkRonda(token, boton) {
+    const url = this._urlRonda(token);
+    try {
+      await navigator.clipboard.writeText(url);
+      const antes = boton.textContent;
+      boton.textContent = 'Copiado';
+      setTimeout(() => { boton.textContent = antes; }, 1800);
+    } catch {
+      window.prompt('Copia este link y mándaselo:', url);
+    }
+  },
+
+  async _abrirRonda(caja) {
+    const cuantos = (this._gente || []).filter((g) => (g.evaluador_codigo || '') === caja).length;
+    if (!confirm(`Se va a crear un link para que esta jefatura evalúe a ${cuantos} `
+        + `${cuantos === 1 ? 'persona' : 'personas'} de ${this._mesLargoActual()}. `
+        + 'El link dura 15 días y solo sirve para quien tenga ese cargo. ¿Seguir?')) return;
+    const msg = document.getElementById('ev-msg');
+    try {
+      const r = await DB.abrirRondaEvaluacion(caja, { periodo: this._periodoActual });
+      await this._load();
+      // El link se muestra de una vez: si solo se recargara la pantalla,
+      // habría que ir a buscarlo justo cuando se acaba de pedir.
+      const url = this._urlRonda(r.token);
+      try {
+        await navigator.clipboard.writeText(url);
+        msg.textContent = `Link creado y copiado. Convoca a ${r.personas} `
+          + `${Number(r.personas) === 1 ? 'persona' : 'personas'}. Mándaselo a quien evalúa.`;
+      } catch {
+        window.prompt('Link creado. Cópialo y mándaselo a quien evalúa:', url);
+        msg.textContent = `Link creado. Convoca a ${r.personas} personas.`;
+      }
+      msg.className = 'form-msg';
+    } catch (err) {
+      msg.className = 'form-msg error';
+      msg.textContent = /42501|permiso/i.test(String(err.message || err))
+        ? 'Tu cuenta no tiene permiso para abrir rondas de evaluación.'
+        : 'No se pudo abrir el link: ' + err.message;
+    }
+  },
+
+  async _cerrarRonda(id) {
+    if (!confirm('Al cerrar, el link deja de servir y quien lo tenga ya no podrá evaluar. '
+        + 'Lo que ya evaluó NO se borra. ¿Seguro?')) return;
+    const msg = document.getElementById('ev-msg');
+    try {
+      const r = await DB.cerrarRondaEvaluacion(id);
+      await this._load();
+      msg.className = 'form-msg';
+      msg.textContent = Number(r.faltaron) > 0
+        ? `Link cerrado. Quedaron ${r.faltaron} sin evaluar; se pueden registrar desde acá.`
+        : 'Link cerrado. No faltó nadie.';
+    } catch (err) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'No se pudo cerrar: ' + err.message;
+    }
+  },
+
+  _mesLargoActual() {
+    const m = /^(\d{4})-(\d{2})/.exec(String(this._periodoActual || ''));
+    if (!m) return 'este mes';
+    const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+                   'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    return `${meses[Number(m[2]) - 1]} de ${m[1]}`;
+  },
+
   _click(e) {
+    const abrir = e.target.closest('button[data-ev-abrir-ronda]');
+    if (abrir) { this._abrirRonda(abrir.dataset.evAbrirRonda); return; }
+    const copiar = e.target.closest('button[data-ev-copiar]');
+    if (copiar) { this._copiarLinkRonda(copiar.dataset.evCopiar, copiar); return; }
+    const cerrar = e.target.closest('button[data-ev-cerrar-ronda]');
+    if (cerrar) { this._cerrarRonda(cerrar.dataset.evCerrarRonda); return; }
     const btn = e.target.closest('button[data-ev-evaluar]');
     if (!btn) return;
     this._abrirEvaluar(btn.dataset.evEvaluar, btn.dataset.evCaja || '');

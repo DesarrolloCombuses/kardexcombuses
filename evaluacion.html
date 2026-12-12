@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Igual que las otras páginas de link: no tiene por qué salir en Google. -->
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Evaluación de desempeño — COMBUSES</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    /* Mismo look que induccion.html, entrevista-retiro.html y
+       perfil-publico.html: las cuatro son la cara de cara a la persona. */
+    .pp-body { min-height: 100vh; background: var(--slate-100); display: flex; flex-direction: column; }
+    .pp-header {
+      background: var(--navy-900);
+      background-image: linear-gradient(135deg, var(--navy-900), var(--navy-800));
+      color: #fff; padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 0.8rem;
+    }
+    .pp-header-mark {
+      width: 40px; height: 40px; flex: none; border-radius: 11px;
+      background: rgba(255, 255, 255, 0.12);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pp-header-mark svg { width: 22px; height: 22px; }
+    .pp-header-text { display: flex; flex-direction: column; line-height: 1.3; }
+    .pp-header-text strong { font-size: 0.95rem; letter-spacing: 0.03em; }
+    .pp-header-text span { font-size: 0.78rem; color: rgba(255, 255, 255, 0.68); }
+
+    .pp-main { flex: 1; display: flex; justify-content: center; padding: 1.75rem 1rem 3rem; }
+    .pp-card {
+      width: 100%; max-width: 620px;
+      background: var(--white); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md); padding: 1.85rem 1.6rem; align-self: flex-start;
+    }
+    .pp-card.hidden { display: none; }
+    .pp-card h2 { font-size: 1.3rem; }
+    .pp-subtitle { color: var(--slate-500); margin: 0.35rem 0 1.5rem; font-size: 0.92rem; line-height: 1.5; }
+    .pp-footer { text-align: center; color: var(--slate-400); font-size: 0.78rem; padding: 0 1rem 1.5rem; }
+
+    .ev-sesion {
+      background: var(--slate-50, #f8fafc); border: 1px solid var(--slate-200, #e2e8f0);
+      border-radius: var(--radius); padding: 0.85rem 1rem; margin: 0 0 1.4rem;
+      display: grid; gap: 0.35rem;
+    }
+    .ev-sesion div { display: flex; gap: 0.5rem; font-size: 0.88rem; }
+    .ev-sesion dt { color: var(--slate-500); min-width: 78px; }
+    .ev-sesion dd { margin: 0; font-weight: 600; color: var(--slate-900); }
+
+    .ev-cedula { font-size: 1.15rem; letter-spacing: 0.04em; text-align: center; }
+
+    .ev-yo {
+      text-align: center; padding: 1rem 0.75rem; margin: 0 0 1.3rem;
+      background: var(--green-50, #e7f6ec); border-radius: var(--radius);
+    }
+    .ev-yo strong { display: block; font-size: 1.05rem; color: var(--slate-900); }
+    .ev-yo span { font-size: 0.85rem; color: var(--slate-500); }
+
+    /* El avance arriba del todo: con 300 personas por calificar, saber
+       cuánto falta es la mitad de la pantalla. */
+    .ev-avance { margin: 0 0 1.2rem; }
+    .ev-avance-barra {
+      height: 8px; border-radius: 99px; background: var(--slate-200, #e2e8f0); overflow: hidden;
+    }
+    .ev-avance-relleno { height: 100%; background: var(--green-600, #198754); width: 0; transition: width 0.25s; }
+    .ev-avance-texto { font-size: 0.85rem; color: var(--slate-500); margin: 0.4rem 0 0; }
+
+    .ev-lista { display: grid; gap: 0.5rem; }
+    .ev-persona {
+      display: flex; align-items: center; gap: 0.7rem; width: 100%; text-align: left;
+      padding: 0.8rem 0.9rem; border: 1px solid var(--slate-200, #e2e8f0);
+      border-radius: var(--radius); background: var(--white); cursor: pointer;
+      font: inherit; color: inherit;
+    }
+    .ev-persona:hover { border-color: var(--green-600, #198754); }
+    .ev-persona-txt { flex: 1; min-width: 0; }
+    .ev-persona-txt strong { display: block; font-size: 0.95rem; }
+    .ev-persona-txt span { font-size: 0.8rem; color: var(--slate-500); }
+    .ev-persona-nota { font-weight: 700; font-size: 1.05rem; color: var(--green-600, #198754); }
+
+    /* Los factores: botones del 1 al 5 y no un desplegable. Son seis por
+       persona y cientos de personas; cada toque de menos cuenta. */
+    .ev-factor { margin: 0 0 1.1rem; }
+    .ev-factor-nombre { display: flex; justify-content: space-between; gap: 0.5rem; margin: 0 0 0.45rem; }
+    .ev-factor-nombre strong { font-size: 0.92rem; }
+    .ev-factor-nombre span { font-size: 0.78rem; color: var(--slate-400); }
+    .ev-escala { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.35rem; }
+    .ev-escala button {
+      padding: 0.6rem 0; border: 1px solid var(--slate-200, #e2e8f0);
+      border-radius: var(--radius); background: var(--white); cursor: pointer;
+      font: inherit; font-weight: 600; color: var(--slate-500);
+    }
+    .ev-escala button[aria-pressed="true"] {
+      background: var(--green-600, #198754); border-color: var(--green-600, #198754); color: #fff;
+    }
+    .ev-leyenda { font-size: 0.75rem; color: var(--slate-400); margin: 0.35rem 0 0; }
+
+    @media (max-width: 620px) {
+      .pp-card { padding: 1.4rem 1.05rem; border-radius: var(--radius); }
+    }
+  </style>
+</head>
+<body class="pp-body">
+  <header class="pp-header">
+    <span class="pp-header-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M4 7l8-4 8 4v10l-8 4-8-4V7z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 7l8 4 8-4M12 11v10" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+    </span>
+    <div class="pp-header-text">
+      <strong>COMBUSES SA</strong>
+      <span>Evaluación de desempeño</span>
+    </div>
+  </header>
+
+  <main class="pp-main">
+    <!-- Mientras se valida el token -->
+    <div class="pp-card" id="ev-cargando">
+      <h2>Un momento…</h2>
+      <p class="pp-subtitle">Estamos abriendo el formulario.</p>
+    </div>
+
+    <!-- Link malo, vencido o ronda cerrada -->
+    <div class="pp-card hidden" id="ev-aviso">
+      <h2 id="ev-aviso-titulo">No pudimos abrir el formulario</h2>
+      <p class="pp-subtitle" id="ev-aviso-texto"></p>
+    </div>
+
+    <!-- Paso 1: quién eres -->
+    <div class="pp-card hidden" id="ev-paso-cedula">
+      <h2>Evaluación de desempeño</h2>
+      <p class="pp-subtitle">Escribe tu número de cédula para ver a quién tienes que evaluar.</p>
+      <dl class="ev-sesion" id="ev-sesion"></dl>
+      <form id="ev-form-cedula" class="form">
+        <label>Número de cédula
+          <input type="text" id="ev-cedula" class="ev-cedula" inputmode="numeric"
+                 autocomplete="off" placeholder="Sin puntos ni comas" required />
+        </label>
+        <p class="form-msg hidden" id="ev-msg-cedula"></p>
+        <button type="submit" class="btn-primary" id="ev-buscar">Continuar</button>
+      </form>
+    </div>
+
+    <!-- Paso 2: a quién hay que evaluar -->
+    <div class="pp-card hidden" id="ev-paso-lista">
+      <div class="ev-yo" id="ev-yo"></div>
+      <div class="ev-avance">
+        <div class="ev-avance-barra"><div class="ev-avance-relleno" id="ev-avance-relleno"></div></div>
+        <p class="ev-avance-texto" id="ev-avance-texto"></p>
+      </div>
+      <p class="pp-subtitle" style="margin-top:0">Toca a una persona para calificarla. Puedes salir y volver cuando quieras: lo que envíes queda guardado.</p>
+      <div class="ev-lista" id="ev-lista"></div>
+      <div class="form-actions" style="margin-top:1.2rem">
+        <button type="button" class="btn-secondary" id="ev-no-soy">No soy yo, volver</button>
+      </div>
+    </div>
+
+    <!-- Paso 3: el formulario de una persona -->
+    <div class="pp-card hidden" id="ev-paso-form">
+      <h2 id="ev-form-nombre">—</h2>
+      <p class="pp-subtitle" id="ev-form-cargo"></p>
+      <form id="ev-form">
+        <div id="ev-factores"></div>
+        <label>Fortalezas (opcional)
+          <textarea id="ev-fortalezas" rows="2" maxlength="500"></textarea>
+        </label>
+        <label>Por mejorar (opcional)
+          <textarea id="ev-por-mejorar" rows="2" maxlength="500"></textarea>
+        </label>
+        <label>Observaciones (opcional)
+          <textarea id="ev-observaciones" rows="2" maxlength="500"></textarea>
+        </label>
+        <p class="form-msg hidden" id="ev-msg-form"></p>
+        <div class="form-actions">
+          <button type="button" class="btn-secondary" id="ev-volver">Volver a la lista</button>
+          <button type="submit" class="btn-primary" id="ev-enviar">Guardar la evaluación</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <p class="pp-footer">© <span id="ev-year"></span> Combuses SA</p>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/connectivity.js"></script>
+  <script src="js/loading-overlay.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/evaluacion-publica.js"></script>
+</body>
+</html>

@@ -1734,6 +1734,82 @@ const DB = {
     return data;
   },
 
+  // ---- Rondas de evaluacion con link ------------------------------------
+  // Ver sql/evaluacion_ronda_link_2026-12-12.sql. La ronda es el permiso
+  // temporal de un lider para calificar a SU gente durante un periodo, sin
+  // tener cuenta del ERP.
+
+  async abrirRondaEvaluacion(caja, { periodo, tipo = 'mensual' } = {}) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_eval_ronda_abrir', {
+        p_caja: caja,
+        p_periodo: periodo,
+        p_tipo: tipo,
+        p_creada_por_nombre: await this.getMyDisplayName().catch(() => null),
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async getRondasEvaluacion(limite = 30) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_eval_rondas_listar', { p_limite: limite });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getRondaEvaluacionDetalle(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_eval_ronda_detalle', { p_id: id });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async cerrarRondaEvaluacion(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_eval_ronda_cerrar', { p_id: id });
+    if (error) throw error;
+    return data;
+  },
+
+  async eliminarRondaEvaluacion(id) {
+    const { error } = await window.supabaseClient
+      .rpc('kardex_eval_ronda_eliminar', { p_id: id });
+    if (error) throw error;
+  },
+
+  // ---- Las tres publicas (evaluacion.html, sin sesion) -------------------
+
+  async evalPublicaObtener(token) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_eval_publica_obtener', { p_token: token });
+    if (error) throw error;
+    return data;
+  },
+
+  async evalPublicaIdentificar(token, cedula) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_eval_publica_identificar', { p_token: token, p_cedula: cedula });
+    if (error) throw error;
+    return data;
+  },
+
+  async evalPublicaCalificar(token, cedula, employeeId, puntajes, extra = {}) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_eval_publica_calificar', {
+        p_token: token,
+        p_cedula: cedula,
+        p_employee_id: employeeId,
+        p_puntajes: puntajes,
+        p_fortalezas: extra.fortalezas || null,
+        p_por_mejorar: extra.porMejorar || null,
+        p_observaciones: extra.observaciones || null,
+        p_recomendacion: extra.recomendacion || null,
+      });
+    if (error) throw error;
+    return data;
+  },
+
   async eliminarEvaluacion(id) {
     const { error } = await window.supabaseClient
       .rpc('kardex_evaluacion_eliminar', { p_id: id });
