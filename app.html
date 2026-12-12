@@ -1728,7 +1728,7 @@
             fecha de ingreso del perfil sociodemográfico. Acá se registra quién quedó
             capacitado — lo que hoy vive en una planilla firmada en papel y por eso no se podía contar.
             La inducción la dicta la coordinación de SST a toda persona que ingresa, así que
-            <strong>Registrar en bloque</strong> deja constancia de todos los pendientes de una vez,
+            <strong>Registrar en bloque</strong> deja constancia de todos los que no la tienen de una vez,
             con la fecha de ingreso de cada uno.</p>
 
           <p class="form-msg error hidden" id="cap-cobertura"></p>
@@ -1750,7 +1750,7 @@
               <span class="card-icon" data-tone="amber">
                 <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7" stroke="currentColor" stroke-width="1.5"/><path d="M10 6v4.3l2.6 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
               </span>
-              <div><div class="card-value" id="cap-kpi-pendientes">—</div><div class="card-label">Sin capacitar</div></div>
+              <div><div class="card-value" id="cap-kpi-pendientes">—</div><div class="card-label">Sin constancia</div></div>
             </div>
             <div class="card">
               <span class="card-icon" data-tone="blue">
@@ -1768,9 +1768,12 @@
               <input type="search" id="cap-buscar" placeholder="Nombre, cédula o cargo…" />
             </label>
             <label class="filtro-inline org-toolbar-sep">
-              <input type="checkbox" id="cap-solo-pendientes" /> Ver solo los que faltan
+              <input type="checkbox" id="cap-solo-pendientes" /> Ver solo los que no tienen constancia
             </label>
-            <button type="button" class="btn-secondary hidden" id="cap-bloque" style="margin-left:auto">
+            <button type="button" class="btn-secondary" id="cap-planilla" style="margin-left:auto">
+              Imprimir planilla de asistencia
+            </button>
+            <button type="button" class="btn-secondary hidden" id="cap-bloque">
               Registrar en bloque
             </button>
           </div>

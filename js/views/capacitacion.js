@@ -96,6 +96,7 @@ Router.register('capacitacion', {
         if (qui) this._quitar(qui.dataset.capQuitar);
       });
       document.getElementById('cap-bloque').addEventListener('click', () => this._abrirBloque());
+      document.getElementById('cap-planilla').addEventListener('click', () => this._imprimirPlanilla());
       this._bound = true;
     }
     await this._load();
@@ -220,8 +221,20 @@ Router.register('capacitacion', {
       btn.classList.toggle('hidden', !puede);
       btn.disabled = n === 0;
       btn.textContent = n === 0
-        ? 'No queda nadie pendiente'
+        ? 'Todos tienen constancia'
         : `Registrar en bloque (${n})`;
+    }
+
+    // La planilla se puede imprimir sin permiso de edición: es una hoja en
+    // blanco para que la firmen, no un registro. Lo que exige permiso es
+    // guardar la constancia después.
+    const btnPlanilla = document.getElementById('cap-planilla');
+    if (btnPlanilla) {
+      const n = this._pendientesVisibles.length;
+      btnPlanilla.disabled = n === 0;
+      btnPlanilla.textContent = n === 0
+        ? 'Nadie por firmar'
+        : `Imprimir planilla de asistencia (${n})`;
     }
 
     const lista = document.getElementById('cap-lista');
@@ -261,7 +274,7 @@ Router.register('capacitacion', {
          ${f.cargue_masivo
             ? '<span class="tag inactivo-tag" style="margin-left:0.4rem" title="La fecha es la de ingreso. La fecha real está en la planilla firmada.">en bloque</span>'
             : `<span class="muted" style="margin-left:0.4rem">${capEscapeHtml(capDias(f.dias))}</span>`}`
-      : '<span class="tag pendiente">Pendiente</span>';
+      : '<span class="tag pendiente">Sin constancia</span>';
     const detalle = [f.tema, f.dictada_por].filter(Boolean).map(capEscapeHtml).join(' · ');
 
     return `<tr>
@@ -426,7 +439,7 @@ Router.register('capacitacion', {
     document.getElementById('modal-body').innerHTML = `
       <h3>Registrar la inducción en bloque</h3>
       <p class="muted" style="margin:0 0 0.9rem">
-        ${pend.length} ${pend.length === 1 ? 'persona' : 'personas'} que hoy están pendientes en la
+        ${pend.length} ${pend.length === 1 ? 'persona' : 'personas'} que hoy están sin constancia en la
         lista, con ingresos entre el ${capEscapeHtml(rango)}.
       </p>
       <p class="empty-note" style="margin:0 0 0.9rem">
@@ -498,6 +511,126 @@ Router.register('capacitacion', {
         btn.textContent = `Registrar ${pend.length}`;
       }
     });
+  },
+
+  // ---- Planilla de asistencia ----------------------------------------------
+  //
+  // La constancia de la inducción vive hoy en una hoja firmada en papel, y por
+  // eso el indicador 7 no podía contar nada. Esta planilla la genera el ERP con
+  // la gente ya escrita: nadie tiene que copiar veinte nombres y cédulas a
+  // mano, y la hoja que se firma es exactamente la lista que el indicador está
+  // esperando.
+  //
+  // Sale con los que están A LA VISTA y sin constancia, el mismo criterio del
+  // cargue en bloque: si alguien filtra un mes y oprime imprimir, sale ese mes
+  // y nada más.
+  //
+  // El código del formato va EN BLANCO a propósito. Inventar un "FO-GH-xx" que
+  // nadie aprobó, en un registro del sistema de gestión, es justo lo que una
+  // auditoría busca; lo escribe SG-SST con el suyo.
+  async _imprimirPlanilla() {
+    const gente = this._pendientesVisibles || [];
+    if (!gente.length) {
+      alert('No hay a quién ponerle en la planilla: todos los que están a la vista ya tienen constancia.');
+      return;
+    }
+    const ventana = window.open('', '_blank');
+    if (!ventana) {
+      alert('El navegador bloqueó la ventana. Permite las ventanas emergentes e intenta de nuevo.');
+      return;
+    }
+    // Si el logo no se puede leer, marcaHtml() devuelve el SVG de respaldo: la
+    // planilla sale igual, que es lo que importa cuando hay gente esperando
+    // para firmar.
+    const logoUri = await LogoEmpresa.dataUri().catch(() => null);
+    const hoja = (filas, nro, total) => `
+      <table>
+        <tr class="doc-header">
+          <td class="brand-cell"><div class="brand">${LogoEmpresa.marcaHtml(logoUri)}</div></td>
+          <td class="title-cell">REGISTRO DE ASISTENCIA<br><small>INDUCCIÓN DE INGRESO</small></td>
+          <td class="meta-cell">
+            <b>Código:</b> ______<br>
+            <b>Versión:</b> ______<br>
+            <b>Hoja:</b> ${nro} de ${total}
+          </td>
+        </tr>
+      </table>
+      <table class="datos">
+        <tr>
+          <td><b>Tema:</b> Inducción general de ingreso</td>
+          <td><b>Fecha:</b> ____ / ____ / ________</td>
+        </tr>
+        <tr>
+          <td><b>Dicta:</b> ${capEscapeHtml(this._quienDicta || '____________________________')}</td>
+          <td><b>Hora:</b> ______ a ______</td>
+        </tr>
+        <tr>
+          <td colspan="2"><b>Lugar:</b> _______________________________________________</td>
+        </tr>
+      </table>
+      <table class="asist">
+        <thead>
+          <tr><th class="c-n">#</th><th>Nombre</th><th class="c-ced">Cédula</th>
+              <th class="c-cargo">Cargo</th><th class="c-firma">Firma</th></tr>
+        </thead>
+        <tbody>${filas}</tbody>
+      </table>
+      <table class="cierre">
+        <tr>
+          <td><b>Firma de quien dicta</b><br><br><br>________________________________</td>
+          <td><b>Observaciones</b><br><br><br>________________________________</td>
+        </tr>
+      </table>`;
+
+    // Una hoja de carta aguanta 18 filas con la de firma cómoda. Cada hoja
+    // repite el membrete y los datos de la sesión: una hoja suelta de un
+    // registro de asistencia tiene que valer por sí sola.
+    const POR_HOJA = 18;
+    const hojas = [];
+    for (let i = 0; i < gente.length; i += POR_HOJA) hojas.push(gente.slice(i, i + POR_HOJA));
+    const cuerpoHtml = hojas.map((grupo, h) => {
+      const filas = grupo.map((g, i) => `<tr>
+          <td class="c-n">${h * POR_HOJA + i + 1}</td>
+          <td>${capEscapeHtml(g.nombre || '')}</td>
+          <td class="c-ced">${capEscapeHtml(g.cedula || '')}</td>
+          <td class="c-cargo">${capEscapeHtml(g.cargo || '')}</td>
+          <td class="c-firma"></td>
+        </tr>`).join('');
+      return (h ? '<div class="salto"></div>' : '') + hoja(filas, h + 1, hojas.length);
+    }).join('');
+
+    ventana.document.open();
+    ventana.document.write(paginaImprimible({
+      titulo: 'Registro de asistencia - inducción de ingreso',
+      archivo: 'asistencia-induccion',
+      estilos: `
+        .page { padding: 0.45in 0.5in; font-size: 11pt; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #111; }
+        table { width: 100%; border-collapse: collapse; }
+        .doc-header td { border: 1.6px solid #000; padding: 10px 12px; vertical-align: middle; }
+        .doc-header .brand-cell { width: 24%; }
+        .doc-header .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; color: #0a1930; }
+        .doc-header .brand .logo-img { max-height: 48px; max-width: 100%; object-fit: contain; }
+        .doc-header .title-cell { text-align: center; font-weight: 800; font-size: 14pt; letter-spacing: 0.02em; }
+        .doc-header .title-cell small { font-size: 10pt; font-weight: 700; letter-spacing: 0; }
+        .doc-header .meta-cell { width: 20%; font-size: 9pt; line-height: 1.7; }
+        .datos { margin-top: 10px; }
+        .datos td { border: 1px solid #000; padding: 7px 10px; font-size: 10pt; width: 50%; }
+        .asist { margin-top: 12px; }
+        .asist th, .asist td { border: 1px solid #000; padding: 6px 8px; font-size: 9.5pt; text-align: left; }
+        .asist th { background: #1f3864; color: #fff; font-size: 9pt; }
+        /* La fila de firma necesita alto real: una firma no cabe en 14 px. */
+        .asist td { height: 30px; }
+        .asist .c-n { width: 5%; text-align: center; }
+        .asist .c-ced { width: 15%; }
+        .asist .c-cargo { width: 22%; font-size: 8.5pt; }
+        .asist .c-firma { width: 26%; }
+        .cierre { margin-top: 16px; }
+        .cierre td { border: 1px solid #000; padding: 8px 10px; font-size: 10pt; width: 50%; vertical-align: top; }
+        .salto { break-before: page; page-break-before: always; height: 0; }`,
+      cuerpoHtml,
+    }));
+    ventana.document.close();
   },
 
   async _quitar(employeeId) {

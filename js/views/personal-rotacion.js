@@ -319,11 +319,13 @@ const PR_FICHAS = {
       + 'Gestión Humana reporte a mano.',
   },
   7: {
-    mide: 'Si la gente que entró a la empresa quedó capacitada.',
+    mide: 'Si quedó constancia de la inducción de cada persona que entró.',
     formula: 'Ingresos del mes que recibieron la inducción <strong>÷</strong> ingresos del mes.',
     origen: 'El denominador <strong>no se digita</strong>: son los ingresos del mes, que salen de la '
       + 'fecha de ingreso del perfil sociodemográfico — la misma del indicador 1. El numerador se '
-      + 'registra en <strong>Capacitación de ingreso</strong>, persona por persona. El mes se cuenta '
+      + 'registra en <strong>Capacitación de ingreso</strong>, persona por persona. La inducción la '
+      + 'recibe <strong>toda</strong> persona que ingresa, así que lo que este indicador sigue es si '
+      + 'quedó la constancia, no si la capacitación se dio. El mes se cuenta '
       + 'por la fecha de INGRESO, no por la de la capacitación, así que el porcentaje de un mes puede '
       + 'subir después si se registra una inducción que se dio tarde.',
   },
@@ -2134,7 +2136,8 @@ const PersonalRotacion = {
       + 'sale de la fecha de ingreso del perfil sociodemográfico, la misma del indicador 1. '
       + 'El mes se cuenta por la fecha de INGRESO, no por la de la capacitación, así que el porcentaje '
       + 'de un mes puede subir después si se registra una inducción que se dio tarde. '
-      + 'Quién falta, por nombre, está en la pantalla Capacitación de ingreso.'
+      + 'La inducción la recibe toda persona que ingresa: lo que cuenta este indicador es si quedó '
+      + 'la constancia. A quién le falta, por nombre, está en la pantalla Capacitación de ingreso.'
       // Si parte de los capacitados vienen del cargue en bloque, el promedio de
       // días no está calculado sobre todos: decirlo acá evita que el número se
       // cite en un comité como si lo estuviera.
