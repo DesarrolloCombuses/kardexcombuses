@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Igual que las otras páginas de link: no tiene por qué salir en Google.
+       Acá importa más que en las demás: lo que se muestra es un documento
+       disciplinario. -->
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Notificación — COMBUSES</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    /* Mismo look que induccion.html, evaluacion.html, entrevista-retiro.html
+       y perfil-publico.html: todas son la cara de cara a la persona. */
+    .pp-body { min-height: 100vh; background: var(--slate-100); display: flex; flex-direction: column; }
+    .pp-header {
+      background: var(--navy-900);
+      background-image: linear-gradient(135deg, var(--navy-900), var(--navy-800));
+      color: #fff; padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 0.8rem;
+    }
+    .pp-header-mark {
+      width: 40px; height: 40px; flex: none; border-radius: 11px;
+      background: rgba(255, 255, 255, 0.12);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pp-header-mark svg { width: 22px; height: 22px; }
+    .pp-header-text { display: flex; flex-direction: column; line-height: 1.3; }
+    .pp-header-text strong { font-size: 0.95rem; letter-spacing: 0.03em; }
+    .pp-header-text span { font-size: 0.78rem; color: rgba(255, 255, 255, 0.68); }
+
+    .pp-main { flex: 1; display: flex; justify-content: center; padding: 1.75rem 1rem 3rem; }
+    .pp-card {
+      width: 100%; max-width: 680px;
+      background: var(--white); border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md); padding: 1.85rem 1.6rem; align-self: flex-start;
+    }
+    .pp-card.hidden { display: none; }
+    .pp-card h2 { font-size: 1.3rem; }
+    .pp-subtitle { color: var(--slate-500); margin: 0.35rem 0 1.5rem; font-size: 0.92rem; line-height: 1.5; }
+    .pp-footer { text-align: center; color: var(--slate-400); font-size: 0.78rem; padding: 0 1rem 1.5rem; }
+
+    .nt-yo {
+      background: var(--slate-50, #f8fafc); border: 1px solid var(--slate-200, #e2e8f0);
+      border-radius: var(--radius); padding: 0.85rem 1rem; margin: 0 0 1.3rem;
+      font-weight: 600; color: var(--navy-800, #1e293b);
+    }
+    .nt-yo small { display: block; font-weight: 400; color: var(--slate-500); margin-top: 0.2rem; }
+
+    /* El documento va en un marco propio para que se lea como lo que es: un
+       documento, no un trozo de la página. */
+    .nt-doc-marco {
+      border: 1px solid var(--slate-300, #cbd5e1); border-radius: var(--radius);
+      background: #fff; overflow: hidden; margin: 0 0 1.3rem;
+    }
+    .nt-doc-marco iframe { display: block; width: 100%; border: 0; min-height: 320px; }
+    .nt-doc-cargando { padding: 1.5rem; color: var(--slate-500); font-size: 0.9rem; }
+
+    .nt-acciones-doc { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1.5rem; }
+    .nt-acciones-doc .btn-secondary { flex: 1 1 auto; }
+
+    .nt-aviso-legal {
+      background: #fffbeb; border: 1px solid #fde68a; color: #78350f;
+      border-radius: var(--radius); padding: 0.8rem 0.95rem; margin: 0 0 1.4rem;
+      font-size: 0.86rem; line-height: 1.5;
+    }
+
+    .nt-estado-firmado {
+      background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
+      border-radius: var(--radius); padding: 0.85rem 1rem; margin: 0 0 1.4rem;
+      font-size: 0.9rem; line-height: 1.5;
+    }
+
+    .nt-motivo { margin: 0.9rem 0 0; }
+    .nt-motivo textarea { width: 100%; min-height: 86px; resize: vertical; }
+  </style>
+</head>
+<body class="pp-body">
+  <header class="pp-header">
+    <span class="pp-header-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="9" y1="15" x2="15" y2="15" />
+      </svg>
+    </span>
+    <span class="pp-header-text">
+      <strong>COMBUSES S.A.</strong>
+      <span>Gestión Humana</span>
+    </span>
+  </header>
+
+  <main class="pp-main">
+    <div class="pp-card" id="nt-cargando">
+      <h2>Un momento…</h2>
+      <p class="pp-subtitle">Estamos abriendo el documento.</p>
+    </div>
+
+    <div class="pp-card hidden" id="nt-aviso">
+      <h2 id="nt-aviso-titulo"></h2>
+      <p class="pp-subtitle" id="nt-aviso-texto"></p>
+    </div>
+
+    <!-- Paso 1: la cédula. Antes de esto no se muestra ni de quién es el
+         documento ni de qué se trata. -->
+    <div class="pp-card hidden" id="nt-paso-cedula">
+      <h2 id="nt-cedula-titulo">Tienes un documento de Gestión Humana</h2>
+      <p class="pp-subtitle" id="nt-cedula-texto">
+        Escribe tu número de cédula para abrirlo. El documento es personal y solo
+        se abre con la cédula de la persona a quien va dirigido.
+      </p>
+
+      <form id="nt-form-cedula" class="form">
+        <label class="form-field">
+          <span>Número de cédula</span>
+          <input type="text" id="nt-cedula" inputmode="numeric" autocomplete="off"
+                 placeholder="Sin puntos ni espacios" />
+        </label>
+        <button type="submit" class="btn-block" id="nt-abrir"><span>Abrir el documento</span></button>
+        <p id="nt-msg-cedula" class="form-msg"></p>
+      </form>
+    </div>
+
+    <!-- Paso 2: el documento y la firma del recibido -->
+    <div class="pp-card hidden" id="nt-paso-doc">
+      <h2 id="nt-doc-titulo">Documento</h2>
+      <div class="nt-yo" id="nt-yo"></div>
+
+      <div class="nt-doc-marco" id="nt-doc-marco">
+        <p class="nt-doc-cargando" id="nt-doc-cargando">Cargando el documento…</p>
+      </div>
+
+      <div class="nt-acciones-doc">
+        <button type="button" class="btn-secondary" id="nt-guardar-copia">Guardar una copia</button>
+      </div>
+
+      <div class="nt-estado-firmado hidden" id="nt-ya"></div>
+
+      <div id="nt-bloque-firma">
+        <div class="nt-aviso-legal">
+          Tu firma solo dice que <strong>recibiste</strong> este documento y que lo
+          leíste. No significa que estés de acuerdo con lo que dice. Si no quieres
+          firmar, puedes decirlo con el botón de abajo: la notificación vale igual
+          y queda escrito que te negaste y por qué.
+        </div>
+
+        <form id="nt-form-firma" class="form">
+          <div class="er-firma-bloque">
+            <span class="er-label">Tu firma</span>
+            <canvas id="nt-firma-canvas" class="signature-canvas"></canvas>
+            <div class="er-firma-acciones">
+              <button type="button" class="btn-secondary" id="nt-firma-limpiar">Borrar firma</button>
+            </div>
+          </div>
+          <button type="submit" class="btn-block" id="nt-firmar"><span>Firmar el recibido</span></button>
+          <button type="button" class="btn-secondary btn-block" id="nt-no-firmo">No quiero firmar</button>
+          <p id="nt-msg-firma" class="form-msg"></p>
+        </form>
+
+        <form id="nt-form-motivo" class="form hidden">
+          <div class="nt-motivo">
+            <label class="form-field">
+              <span>¿Por qué no quieres firmar?</span>
+              <textarea id="nt-motivo-texto" placeholder="Escríbelo con tus palabras. Queda tal como lo escribas."></textarea>
+            </label>
+          </div>
+          <button type="submit" class="btn-block" id="nt-motivo-enviar"><span>Enviar</span></button>
+          <button type="button" class="btn-secondary btn-block" id="nt-motivo-volver">Volver</button>
+          <p id="nt-msg-motivo" class="form-msg"></p>
+        </form>
+      </div>
+    </div>
+
+    <div class="pp-card hidden" id="nt-gracias">
+      <h2 id="nt-gracias-titulo">Listo</h2>
+      <p class="pp-subtitle" id="nt-gracias-texto"></p>
+    </div>
+  </main>
+
+  <p class="pp-footer">© <span id="nt-year"></span> Combuses SA</p>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/connectivity.js"></script>
+  <script src="js/loading-overlay.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/signature-pad.js"></script>
+  <script src="js/notificacion-publica.js"></script>
+</body>
+</html>

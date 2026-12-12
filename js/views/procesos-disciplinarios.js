@@ -235,6 +235,24 @@ function pdPeso(bytes) {
   return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
 }
 
+// Una marca de tiempo del servidor viene en UTC. Recortarle los diez primeros
+// caracteres -- lo que hace pdFecha, que recibe fechas sueltas, no marcas de
+// tiempo -- da el día equivocado para todo lo que pase después de las 7 p.m.
+// en Colombia: una firma de las 8:30 p.m. del 11 saldría como del 12.
+function pdFechaHoraBogota(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '—';
+  try {
+    return new Intl.DateTimeFormat('es-CO', {
+      timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: 'numeric', minute: '2-digit', hour12: true,
+    }).format(d).replace(',', '');
+  } catch (e) {
+    return pdFecha(new Date(d.getTime() - 5 * 3600 * 1000).toISOString());
+  }
+}
+
 function pdLetra(i) {
   let n = Number(i);
   if (!Number.isFinite(n) || n < 0) return '?';
@@ -1546,6 +1564,16 @@ Router.register('procesos-disciplinarios', {
       </div>
 
       <div class="modal-section">
+        <h3 class="modal-section-title">Notificación por link</h3>
+        <p class="muted" style="margin:0 0 0.7rem">Al celular le llega un mensaje que no cuenta de qué se trata, con un link. Lo abre con su cédula, lee el documento y firma el recibido ahí mismo. Queda la hora del servidor, el aparato y la huella del documento exacto que vio.</p>
+        <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
+          <button type="button" class="btn-secondary" data-pd-notificar="citacion">Notificar la citación</button>
+          <button type="button" class="btn-secondary" data-pd-notificar="decision"${p.tipo_decision ? '' : ' disabled title="Registra primero la decisión"'}>Notificar la decisión</button>
+        </div>
+        <div id="pd-notif-lista" class="pd-notifs"><p class="muted" style="margin:0.8rem 0 0">Cargando…</p></div>
+      </div>
+
+      <div class="modal-section">
         <h3 class="modal-section-title">Pruebas</h3>
         ${p.informe_id
           ? '<p class="muted" style="margin:0 0 0.5rem">La prueba a) de la citación es el informe disciplinario FO-GH-06 que dio origen al proceso, con sus evidencias. Las de abajo van después.</p>'
@@ -1637,6 +1665,9 @@ Router.register('procesos-disciplinarios', {
     this._pintarMiniaturas(p);
     document.getElementById('pd-prueba-input').addEventListener('change', (e) => this._subirPruebas(p, e.target.files));
     document.getElementById('pd-citacion-word').addEventListener('click', () => this._citacionWord(p));
+    document.querySelectorAll('[data-pd-notificar]').forEach((b) => {
+      b.addEventListener('click', () => this._notificar(p, b.dataset.pdNotificar));
+    });
     const verInforme = document.getElementById('pd-ver-informe');
     if (verInforme) {
       verInforme.addEventListener('click', () => {
@@ -1662,6 +1693,7 @@ Router.register('procesos-disciplinarios', {
     this._avisarEscala(p);
     this._toggleSuspension();
     this._cargarAnexosOrigen(p);
+    this._cargarNotificaciones(p);
   },
 
   // Archivos que la hoja menciona pero que no se pudieron traer: viven en el
@@ -1999,72 +2031,349 @@ Router.register('procesos-disciplinarios', {
     });
   },
 
-  async _generarDocumento(p, tipo) {
-    // La citación YA NO sale de acá. El kit de Gestión Humana prohíbe
-    // producirla con HTML -- es lo que reportaron como "sale sin el formato
-    // correcto" -- y la hace la Edge Function, montando el cuerpo dentro de
-    // la hoja membrete (ver _citacionWord).
-    //
-    // Esto revienta en vez de imprimir: el camino de HTML sigue escrito más
-    // abajo porque el acta y la decisión lo usan, y un botón que vuelva a
-    // apuntar acá con 'citacion' sacaría otra vez el documento equivocado,
-    // sin que nadie lo note hasta que lo vea Gestión Humana.
-    if (tipo === 'citacion') {
-      throw new Error('La citación se genera con _citacionWord(): el formato '
-        + 'aprobado sale de la hoja membrete, no de HTML.');
-    }
-    let asistenciaNueva = null;
-    if (tipo !== 'citacion' && !String(p.asistencia || '').trim()) {
-      if (String(p.acta_descargos || '').trim()) {
-        // Hay acta con el cuestionario y las respuestas de la diligencia:
-        // eso ES la constancia de que compareció, no hace falta preguntar.
-        // Son 60 de los importados; se deja escrito lo que ya estaba dicho.
-        asistenciaNueva = 'si';
-      } else {
-        const respuesta = await this._pedirAsistencia(p);
-        if (respuesta !== 'si' && respuesta !== 'no') {
-          // "Cancelar" vuelve a la ficha que el modal tapó; cerrar con la ×
-          // o con el fondo se respeta como lo que es, un cerrar, y no se
-          // reabre nada encima.
-          if (respuesta === 'cancelar') this._verDetalle(p);
-          return;
-        }
-        asistenciaNueva = respuesta;
-      }
-      p = { ...p, asistencia: asistenciaNueva };
-      // Reponer la ficha ANTES de abrir la ventana: _verDetalle es
-      // sincrónico y no gasta la activación del clic; el guardado sí, y por
-      // eso va después del window.open.
-      this._verDetalle(p);
+  // ---- Notificación por link ---------------------------------------------
+
+  _urlNotificacion(token) {
+    return `${location.origin}${location.pathname.replace(/[^/]*$/, '')}notificacion.html?t=${encodeURIComponent(token)}`;
+  },
+
+  async _cargarNotificaciones(p) {
+    const caja = document.getElementById('pd-notif-lista');
+    if (!caja) return;
+    this._notifProceso = p;
+
+    // Primero se van a buscar los resultados de los envíos que quedaron
+    // encolados: net.http_post no devuelve el resultado, aparece después. Si
+    // esto falla no importa -- se pinta con el estado que haya.
+    try {
+      await DB.refrescarEnviosProceso(p.id);
+    } catch (err) {
+      /* se pinta con lo que esté guardado */
     }
 
-    // El popup se abre en el mismo tick del clic; después de un await el
-    // navegador lo bloquea por no venir de una acción del usuario.
+    let lista;
+    try {
+      lista = await DB.getNotificacionesProceso(p.id);
+    } catch (err) {
+      // La ficha pudo cerrarse mientras llegaba la respuesta.
+      if (!document.getElementById('pd-notif-lista')) return;
+      document.getElementById('pd-notif-lista').innerHTML =
+        `<p class="form-msg error" style="margin:0.8rem 0 0">${pdEsc(pdMensajeError(err))}</p>`;
+      return;
+    }
+    if (!document.getElementById('pd-notif-lista')) return;
+    this._notifs = lista;
+    this._pintarNotificaciones();
+  },
+
+  // Lo que se muestra de cada notificación es su DESENLACE, no lo que se
+  // pidió: firmada, negada, abierta sin responder, o ni abierta. Decir
+  // "enviada" y nada más es justo lo que hoy no sirve de nada.
+  _pintarNotificaciones() {
+    const caja = document.getElementById('pd-notif-lista');
+    if (!caja) return;
+    const lista = this._notifs || [];
+
+    if (!lista.length) {
+      caja.innerHTML = '<p class="muted" style="margin:0.8rem 0 0">Todavía no se ha notificado nada por este medio.</p>';
+      return;
+    }
+
+    caja.innerHTML = lista.map((n) => {
+      const cual = n.documento === 'decision' ? 'Decisión' : 'Citación';
+      const tags = [];
+      let detalle;
+
+      if (n.firmada_at) {
+        tags.push('<span class="tag completo">Firmada</span>');
+        detalle = `Firmó el recibido el ${pdEsc(pdFechaHoraBogota(n.firmada_at))}.`;
+      } else if (n.rechazada_at) {
+        tags.push('<span class="tag pendiente">No quiso firmar</span>');
+        detalle = `El ${pdEsc(pdFechaHoraBogota(n.rechazada_at))} se negó a firmar.`
+          + (n.rechazo_motivo ? ` Dijo: «${pdEsc(n.rechazo_motivo)}»` : ' No dio motivo.')
+          + ' La notificación vale igual (Art. 106 num. 10 del RIT).';
+      } else if (n.anulada_at) {
+        tags.push('<span class="tag anulado-tag">Anulada</span>');
+        detalle = `El link se apagó el ${pdEsc(pdFechaHoraBogota(n.anulada_at))}`
+          + (n.anulada_por_email ? ` (${pdEsc(n.anulada_por_email)})` : '') + '.';
+      } else if (n.vencida) {
+        tags.push('<span class="tag anulado-tag">Vencida</span>');
+        detalle = 'El link venció sin que lo firmara. Si hace falta la constancia, hay que notificar otra vez o entregarlo en físico.';
+      } else if (n.primer_ingreso_at) {
+        tags.push('<span class="tag pendiente">Abierta, sin firmar</span>');
+        detalle = `Lo abrió el ${pdEsc(pdFechaHoraBogota(n.primer_ingreso_at))}`
+          + (n.ingresos > 1 ? ` y volvió ${n.ingresos - 1} ${n.ingresos - 1 === 1 ? 'vez' : 'veces'}` : '')
+          + ', pero todavía no ha firmado.';
+      } else {
+        tags.push('<span class="tag anulado-tag">Sin abrir</span>');
+        detalle = 'Todavía no ha abierto el link.';
+      }
+
+      const envio = this._etiquetaEnvio(n);
+      const viva = !n.firmada_at && !n.rechazada_at && !n.anulada_at && !n.vencida;
+
+      return `<div class="pd-notif">
+        <div class="pd-notif-cab">
+          <strong>${pdEsc(cual)}</strong>
+          <span class="pd-notif-fecha">${pdEsc(pdFechaHoraBogota(n.created_at))}</span>
+          ${tags.join('')}
+        </div>
+        <p class="pd-notif-detalle">${detalle}</p>
+        <p class="pd-notif-envio">${envio}</p>
+        <div class="pd-notif-acciones">
+          ${viva ? `<button type="button" class="btn-secondary btn-sm" data-pd-copiar="${pdEsc(n.token)}">Copiar el link</button>` : ''}
+          <button type="button" class="btn-secondary btn-sm" data-pd-ver-notif="${pdEsc(n.id)}">Ver lo que se le mandó</button>
+          ${viva ? `<button type="button" class="btn-secondary btn-sm" data-pd-anular="${pdEsc(n.id)}">Apagar el link</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+
+    caja.querySelectorAll('[data-pd-copiar]').forEach((b) => {
+      b.addEventListener('click', () => this._copiarLinkNotificacion(b.dataset.pdCopiar, b));
+    });
+    caja.querySelectorAll('[data-pd-anular]').forEach((b) => {
+      b.addEventListener('click', () => this._anularNotificacion(b.dataset.pdAnular));
+    });
+    caja.querySelectorAll('[data-pd-ver-notif]').forEach((b) => {
+      b.addEventListener('click', () => this._verDocumentoNotificado(b.dataset.pdVerNotif));
+    });
+  },
+
+  // Por dónde salió, y si salió. El celular viene tapado desde el servidor.
+  _etiquetaEnvio(n) {
+    if (!n.canal) return 'No quedó registro del envío. El link sirve igual: cópialo y mándalo.';
+    const donde = n.destino_tapado ? ` al ${pdEsc(n.destino_tapado)}` : '';
+    const fuente = n.destino_fuente === 'agenda' ? ' (el número que confirmó en el biométrico)'
+      : n.destino_fuente === 'hoja_de_vida' ? ' (el número de la hoja de vida, puede estar viejo)' : '';
+    if (n.envio_estado === 'aceptado') return `WhatsApp enviado${donde}${fuente}.`;
+    if (n.envio_estado === 'entregado') return `WhatsApp entregado${donde}${fuente}.`;
+    if (n.envio_estado === 'leido') return `WhatsApp leído${donde}${fuente}.`;
+    if (n.envio_estado === 'encolado') return `WhatsApp en camino${donde}${fuente}. Todavía no hay confirmación.`;
+    return `No se pudo enviar por WhatsApp${donde}: ${pdEsc(n.envio_error || 'sin detalle')} `
+      + 'Copia el link y mándalo tú.';
+  },
+
+  async _copiarLinkNotificacion(token, boton) {
+    const url = this._urlNotificacion(token);
+    const antes = boton.textContent;
+    try {
+      await navigator.clipboard.writeText(url);
+      boton.textContent = 'Copiado';
+    } catch (err) {
+      // Sin permiso de portapapeles (o en una pestaña sin foco) no se puede
+      // copiar: se muestra el link para copiarlo a mano, que es mejor que
+      // decir "no se pudo" y dejarlo sin salida.
+      window.prompt('Copia el link y mándalo por WhatsApp:', url);
+      boton.textContent = antes;
+      return;
+    }
+    setTimeout(() => { boton.textContent = antes; }, 1800);
+  },
+  // PD_DOCS tiene tres plantillas: la citación, el acta y la decisión (que
+  // llama "sancion"). En la base el documento notificado se llama por lo que
+  // es -- citacion o decision --, así que acá se traduce. Son dos nombres para
+  // lo mismo y no se unifican: el de la base es el del RIT, y el de PD_DOCS
+  // viene del programa anterior, donde ya hay 471 procesos escritos.
+  _PLANTILLA: { citacion: 'citacion', decision: 'sancion' },
+
+  // El tope del documento que se puede notificar. Una citación con las seis
+  // pruebas incrustadas pesa un par de megas; por encima de esto la persona
+  // estaría bajando un documento imposible por datos móviles, y la base lo
+  // rechaza. En ese caso se entrega en físico.
+  _TOPE_DOC: 6000000,
+
+  async _notificar(p, documento) {
+    const plantilla = this._PLANTILLA[documento];
+    if (!plantilla) return;
+    const cual = documento === 'decision' ? 'la decisión' : 'la citación';
+
+    if (documento === 'decision' && !String(p.tipo_decision || '').trim()) {
+      alert('Primero hay que registrar la decisión en el paso 3. Sin eso no hay documento que notificar.');
+      return;
+    }
+    // El acta y la decisión AFIRMAN que la persona compareció. Notificar una
+    // decisión sin saberlo mandaría un documento que afirma un hecho que
+    // nadie registró -- el mismo motivo por el que PD_DOCS se niega a armarlo.
+    if (documento === 'decision' && !String(p.asistencia || '').trim()) {
+      alert('Falta registrar si el trabajador compareció a la diligencia. '
+        + 'Genera primero el acta desde Documentos: ahí se pregunta y queda guardado.');
+      return;
+    }
+
+    const previa = (this._notifs || []).find((n) => n.documento === documento
+      && !n.firmada_at && !n.rechazada_at && !n.anulada_at && !n.vencida);
+
+    if (!confirm(`Se le va a notificar ${cual} a ${p.empleado_nombre || 'esta persona'} por WhatsApp.\n\n`
+      + 'El mensaje no cuenta de qué se trata: lleva un link que solo se abre con su cédula. '
+      + 'Ahí lee el documento y firma el recibido, y queda la hora del servidor.\n\n'
+      + 'El link dura 30 días.'
+      + (previa ? '\n\nOJO: ya hay un link de este mismo documento sin firmar. Se va a apagar y queda solo el nuevo.' : '')
+      + '\n\n¿Seguir?')) return;
+
+    Loading.show('Armando el documento…');
+    let titulo, html;
+    try {
+      const { cf, datos } = await this._armarDocumento(p, plantilla);
+      const armado = window.PD_DOCS.construir(plantilla, datos, cf);
+      titulo = armado.titulo;
+      html = window.PD_DOCS.documentoHTML(armado.titulo, armado.cuerpo, armado.showTitle, cf);
+    } catch (err) {
+      Loading.hide();
+      alert('No se pudo armar el documento: ' + (err.message || err));
+      return;
+    }
+
+    if (html.length > this._TOPE_DOC) {
+      Loading.hide();
+      alert(`El documento pesa ${pdPeso(html.length)} y no se puede mandar por este medio: `
+        + 'son demasiadas pruebas incrustadas. Entrégalo en físico, o quita alguna prueba '
+        + 'de las que no sean imprescindibles y vuelve a intentar.');
+      return;
+    }
+
+    Loading.setMessage('Notificando…');
+    let r;
+    try {
+      r = await DB.notificarProcesoDisciplinario(p.id, documento, titulo, html);
+    } catch (err) {
+      Loading.hide();
+      alert(/42501|permiso/i.test(String(err.message || err))
+        ? 'Tu cuenta no tiene permiso para notificar procesos disciplinarios. '
+          + 'Pídele a Gestión Humana que te lo habilite en Usuarios.'
+        : 'No se pudo notificar: ' + pdMensajeError(err));
+      return;
+    }
+    Loading.hide();
+
+    if (!r || !r.ok) {
+      const motivos = {
+        documento_invalido: 'Ese documento no se puede notificar por este medio.',
+        documento_vacio: 'El documento salió vacío. Avisa de esto antes de volver a intentar.',
+        proceso_no_existe: 'El proceso ya no existe. Recarga la pantalla.',
+        sin_cedula: 'Este proceso no tiene la cédula de la persona, y sin ella el link no se puede abrir.',
+      };
+      alert(motivos[r && r.motivo] || 'No se pudo notificar.');
+      return;
+    }
+
+    // Se informa lo que PASÓ, no lo que se pidió. Si WhatsApp no salió, lo
+    // que sirve es el link para mandarlo a mano -- no un "listo" que deje
+    // creyendo que la persona ya fue notificada.
+    const url = this._urlNotificacion(r.token);
+    if (r.enviado) {
+      alert('Listo: el mensaje salió por WhatsApp.\n\n'
+        + 'Mientras la persona no responda, el estado queda abajo, y ahí mismo está el link '
+        + 'por si hace falta reenviarlo a mano.');
+    } else {
+      const porque = {
+        wati_apagado: 'El envío automático por WhatsApp todavía no está encendido (falta la plantilla aprobada).',
+        sin_celular: 'Esta persona no tiene celular registrado, ni en la agenda del biométrico ni en la hoja de vida.',
+        sin_credenciales: 'No están las credenciales de WhatsApp.',
+      }[r.motivo_envio] || 'El envío automático falló.';
+      window.prompt(porque + ' La notificación SÍ quedó creada: copia este link y mándaselo tú '
+        + 'por WhatsApp o por donde lo tengas.', url);
+    }
+
+    await this._cargarNotificaciones(p);
+  },
+
+  async _anularNotificacion(id) {
+    if (!confirm('El link deja de abrirse y la persona ya no podrá firmar por ahí.\n\n'
+      + 'Lo que ya se mandó NO se deshace: queda el registro de que se notificó. '
+      + 'Esto se usa cuando el documento salió con un error y hay que mandar otro.\n\n'
+      + '¿Apagar el link?')) return;
+
+    let r;
+    try {
+      r = await DB.anularNotificacionProceso(id);
+    } catch (err) {
+      alert(/42501|permiso/i.test(String(err.message || err))
+        ? 'Tu cuenta no tiene permiso para apagar links de notificación.'
+        : 'No se pudo apagar: ' + pdMensajeError(err));
+      return;
+    }
+    if (!r || !r.ok) {
+      alert({
+        ya_firmada: 'No se puede apagar: la persona ya firmó el recibido. Esa firma es la constancia y no se borra.',
+        ya_anulada: 'Ese link ya estaba apagado.',
+        no_existe: 'Esa notificación ya no existe. Recarga la pantalla.',
+      }[r && r.motivo] || 'No se pudo apagar el link.');
+    }
+    // El proceso de la ficha abierta lo guarda _cargarNotificaciones: la lista
+    // se pinta sin él a la vista, y sin esto no habría a qué recargar.
+    if (this._notifProceso) await this._cargarNotificaciones(this._notifProceso);
+  },
+
+  // Lo que se le mandó, con su huella. Va en un iframe con sandbox y sin
+  // allow-scripts, igual que en la página del trabajador: el documento lleva
+  // texto que alguien escribió en un formulario, y no tiene por qué poder
+  // correr nada.
+  async _verDocumentoNotificado(id) {
     const ventana = window.open('', '_blank');
     if (!ventana) {
       alert('El navegador bloqueó la ventana emergente. Habilítala para este sitio e intenta de nuevo.');
       return;
     }
-    ventana.document.write('<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#445">Generando documento…</p>');
+    ventana.document.write('<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#445">Abriendo…</p>');
 
-    // Acá y no antes: guardar va a la red, y una ida a la red le consume al
-    // clic la activación con la que se abre la ventana. Si el guardado
-    // falla, el documento sale bien igual -- el dato lo acabó de dar la
-    // persona -- y la próxima vez se vuelve a preguntar.
-    if (asistenciaNueva) {
-      try {
-        await DB.guardarProcesoDisciplinario({ asistencia: asistenciaNueva }, p.id);
-        this._load();
-      } catch {
-        /* se imprime igual; lo que no quedó es el dato escrito */
-      }
+    let r;
+    try {
+      r = await DB.getNotificacionDocumento(id);
+    } catch (err) {
+      ventana.document.body.innerHTML =
+        `<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#a4262c">${pdEsc(pdMensajeError(err))}</p>`;
+      return;
+    }
+    if (!r || !r.ok) {
+      ventana.document.body.innerHTML =
+        '<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#a4262c">Esa notificación ya no existe.</p>';
+      return;
     }
 
+    const estado = r.firmada_at ? `Firmada el ${pdFechaHoraBogota(r.firmada_at)}`
+      : r.rechazada_at ? `Se negó a firmar el ${pdFechaHoraBogota(r.rechazada_at)}`
+        + (r.rechazo_motivo ? ` — «${r.rechazo_motivo}»` : '')
+      : 'Sin firmar';
+
+    ventana.document.open();
+    ventana.document.write([
+      '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">',
+      `<title>${pdEsc(r.titulo || 'Documento notificado')}</title>`,
+      '<style>body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#dde3ec}',
+      '.cab{padding:14px 18px;background:#fff;border-bottom:1px solid #cbd5e1;font-size:13px;color:#334155}',
+      '.cab strong{display:block;font-size:15px;color:#0f172a;margin-bottom:3px}',
+      '.cab code{font-size:11px;color:#64748b;word-break:break-all}',
+      'iframe{display:block;width:100%;height:calc(100vh - 92px);border:0;background:#fff}</style>',
+      '</head><body><div class="cab">',
+      `<strong>${pdEsc(r.titulo || 'Documento')} — ${pdEsc(estado)}</strong>`,
+      `Notificado a ${pdEsc(r.destinatario || '—')} el ${pdEsc(pdFechaHoraBogota(r.created_at))}.`,
+      `<br><code>Huella SHA-256 del documento: ${pdEsc(r.huella || '—')}</code>`,
+      '</div>',
+      `<iframe sandbox="allow-same-origin" srcdoc="${pdEsc(r.html || '')}"></iframe>`,
+      '</body></html>',
+    ].join(''));
+    ventana.document.close();
+  },
+  // Arma el documento: quién firma, el membrete, los datos del proceso y, en
+  // la citación, el anexo con las pruebas incrustadas.
+  //
+  // Está aparte de _generarDocumento porque ahora hay dos destinos para el
+  // mismo documento -- la ventana de impresión y la notificación por link --
+  // y lo que se notifica tiene que ser exactamente lo que se imprime. Con el
+  // armado duplicado, la primera corrección a una de las dos copias dejaría
+  // al trabajador firmando un documento distinto del que queda en la carpeta.
+  async _armarDocumento(p, tipo) {
     const firmante = this._firmante();
+    // La firma va incrustada como data URI y NO como enlace del bucket, por la
+    // misma razón que las evidencias (ver más abajo): el enlace firmado expira
+    // en una hora. Mientras el documento se imprimía de inmediato eso no se
+    // notaba; una notificación guarda el documento y se abre días después, y
+    // con el enlace quedaría firmada por un cuadro roto.
     let firmaImg = null;
     if (firmante?.firma_url) {
       try {
-        firmaImg = await DB.getSignedUrl('firmas', firmante.firma_url);
+        const urlFirma = await DB.getSignedUrl('firmas', firmante.firma_url);
+        firmaImg = await imagenComoDataUri(urlFirma, 1100, 0.9, 'image/png');
       } catch {
         firmaImg = null;   // sin firma guardada se deja el espacio en blanco
       }
@@ -2158,6 +2467,70 @@ Router.register('procesos-disciplinarios', {
         if (imagenes.length) Loading.hide();
       }
     }
+    return { cf, datos };
+  },
+  async _generarDocumento(p, tipo) {
+    // La citación YA NO sale de acá. El kit de Gestión Humana prohíbe
+    // producirla con HTML -- es lo que reportaron como "sale sin el formato
+    // correcto" -- y la hace la Edge Function, montando el cuerpo dentro de
+    // la hoja membrete (ver _citacionWord).
+    //
+    // Esto revienta en vez de imprimir: el camino de HTML sigue escrito más
+    // abajo porque el acta y la decisión lo usan, y un botón que vuelva a
+    // apuntar acá con 'citacion' sacaría otra vez el documento equivocado,
+    // sin que nadie lo note hasta que lo vea Gestión Humana.
+    if (tipo === 'citacion') {
+      throw new Error('La citación se genera con _citacionWord(): el formato '
+        + 'aprobado sale de la hoja membrete, no de HTML.');
+    }
+    let asistenciaNueva = null;
+    if (tipo !== 'citacion' && !String(p.asistencia || '').trim()) {
+      if (String(p.acta_descargos || '').trim()) {
+        // Hay acta con el cuestionario y las respuestas de la diligencia:
+        // eso ES la constancia de que compareció, no hace falta preguntar.
+        // Son 60 de los importados; se deja escrito lo que ya estaba dicho.
+        asistenciaNueva = 'si';
+      } else {
+        const respuesta = await this._pedirAsistencia(p);
+        if (respuesta !== 'si' && respuesta !== 'no') {
+          // "Cancelar" vuelve a la ficha que el modal tapó; cerrar con la ×
+          // o con el fondo se respeta como lo que es, un cerrar, y no se
+          // reabre nada encima.
+          if (respuesta === 'cancelar') this._verDetalle(p);
+          return;
+        }
+        asistenciaNueva = respuesta;
+      }
+      p = { ...p, asistencia: asistenciaNueva };
+      // Reponer la ficha ANTES de abrir la ventana: _verDetalle es
+      // sincrónico y no gasta la activación del clic; el guardado sí, y por
+      // eso va después del window.open.
+      this._verDetalle(p);
+    }
+
+    // El popup se abre en el mismo tick del clic; después de un await el
+    // navegador lo bloquea por no venir de una acción del usuario.
+    const ventana = window.open('', '_blank');
+    if (!ventana) {
+      alert('El navegador bloqueó la ventana emergente. Habilítala para este sitio e intenta de nuevo.');
+      return;
+    }
+    ventana.document.write('<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#445">Generando documento…</p>');
+
+    // Acá y no antes: guardar va a la red, y una ida a la red le consume al
+    // clic la activación con la que se abre la ventana. Si el guardado
+    // falla, el documento sale bien igual -- el dato lo acabó de dar la
+    // persona -- y la próxima vez se vuelve a preguntar.
+    if (asistenciaNueva) {
+      try {
+        await DB.guardarProcesoDisciplinario({ asistencia: asistenciaNueva }, p.id);
+        this._load();
+      } catch {
+        /* se imprime igual; lo que no quedó es el dato escrito */
+      }
+    }
+
+    const { cf, datos } = await this._armarDocumento(p, tipo);
 
     let armado;
     try {

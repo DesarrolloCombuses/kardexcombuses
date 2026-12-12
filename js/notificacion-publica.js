@@ -1,0 +1,409 @@
+// Link público para notificar un documento disciplinario. Lo abre la persona
+// desde su celular, sin usuario ni contraseña: lee el documento y firma el
+// recibido ahí mismo.
+//
+// EL DOCUMENTO VA EN UN IFRAME AISLADO, Y NO ES ADORNO
+// El HTML lo armó el ERP con los datos del expediente (el motivo, las normas,
+// las pruebas: texto que alguien escribió a mano en un formulario). Pegarlo
+// con innerHTML en esta página sería dejar que ese texto corra como código si
+// alguna vez se escapa del escape. En el iframe va con sandbox y SIN
+// allow-scripts, así que se ve y no se ejecuta. allow-same-origin está puesto
+// únicamente para poder medirle el alto -- sin él, el documento queda dentro
+// de una caja de altura fija y en un celular eso es un documento ilegible.
+// Las dos juntas (same-origin Y scripts) sí serían un agujero; esa
+// combinación no se usa acá.
+//
+// EL AJUSTE DE LETRA TAMPOCO CAMBIA EL DOCUMENTO
+// El documento trae el CSS con el que se imprime en papel (18 cm de ancho,
+// márgenes de hoja). En una pantalla de 390 px eso sale cortado, así que se
+// le añade una hoja de estilo DESPUÉS de cargarlo, desde el DOM, y no
+// metiéndola dentro del HTML: lo que se guardó y lo que tiene huella sigue
+// siendo exactamente el documento, y lo que cambia es cómo se ve -- lo mismo
+// que pasa entre una hoja impresa y la misma hoja en pantalla.
+//
+// Nada de lo que se comprueba acá es la seguridad: el servidor vuelve a
+// validar el token, la cédula y la doble firma.
+
+const NotificacionPublica = {
+  _token: null,
+  _cedula: null,
+  _firma: null,
+  _html: null,
+  _titulo: null,
+  _enviando: false,
+
+  async iniciar() {
+    document.getElementById('nt-year').textContent = new Date().getFullYear();
+    this._token = new URLSearchParams(window.location.search).get('t');
+
+    if (!this._token) {
+      return this._aviso('Link incompleto',
+        'Este link no trae el código del documento. Pídele a Gestión Humana que te lo reenvíe completo.');
+    }
+
+    let info;
+    try {
+      info = await DB.pdPublicaObtener(this._token);
+    } catch (err) {
+      return this._aviso('No pudimos abrir el documento',
+        'Revisa tu conexión e intenta de nuevo. Si sigue igual, avísale a Gestión Humana. (' + err.message + ')');
+    }
+
+    if (!info || !info.ok) {
+      if (info && info.motivo === 'vencida') {
+        return this._aviso('Este link ya venció',
+          'Los links de notificación duran 30 días. Pídele a Gestión Humana que te envíe uno nuevo '
+          + 'o que te entregue el documento en físico.');
+      }
+      if (info && info.motivo === 'anulada') {
+        return this._aviso('Este link ya no sirve',
+          'Gestión Humana lo reemplazó, probablemente porque corrigió el documento. '
+          + 'Busca el mensaje más reciente que te enviaron, o pídeles el nuevo.');
+      }
+      return this._aviso('Este link no es válido',
+        'Puede estar mal copiado. Revisa que lo hayas pegado completo, o pídele a Gestión Humana que te lo reenvíe.');
+    }
+
+    // Antes de la cédula solo se dice QUÉ clase de documento es. Ni de quién
+    // es, ni qué dice.
+    document.getElementById('nt-cedula-titulo').textContent = info.documento === 'decision'
+      ? 'Tienes una decisión de Gestión Humana'
+      : 'Tienes una citación de Gestión Humana';
+    this._mostrar('nt-paso-cedula');
+
+    document.getElementById('nt-form-cedula').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this._identificar();
+    });
+    document.getElementById('nt-form-firma').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this._firmar();
+    });
+    document.getElementById('nt-form-motivo').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this._noFirmar();
+    });
+    document.getElementById('nt-firma-limpiar').addEventListener('click', () => {
+      if (this._firma) this._firma.clear();
+    });
+    document.getElementById('nt-no-firmo').addEventListener('click', () => {
+      document.getElementById('nt-form-firma').classList.add('hidden');
+      document.getElementById('nt-form-motivo').classList.remove('hidden');
+      document.getElementById('nt-motivo-texto').focus();
+    });
+    document.getElementById('nt-motivo-volver').addEventListener('click', () => {
+      document.getElementById('nt-form-motivo').classList.add('hidden');
+      document.getElementById('nt-form-firma').classList.remove('hidden');
+    });
+    document.getElementById('nt-guardar-copia').addEventListener('click', () => this._guardarCopia());
+  },
+
+  _aviso(titulo, texto) {
+    document.getElementById('nt-aviso-titulo').textContent = titulo;
+    document.getElementById('nt-aviso-texto').textContent = texto;
+    this._mostrar('nt-aviso');
+  },
+
+  _mostrar(id) {
+    ['nt-cargando', 'nt-aviso', 'nt-paso-cedula', 'nt-paso-doc', 'nt-gracias']
+      .forEach((x) => document.getElementById(x).classList.toggle('hidden', x !== id));
+  },
+
+  async _identificar() {
+    const campo = document.getElementById('nt-cedula');
+    const msg = document.getElementById('nt-msg-cedula');
+    const cedula = campo.value.trim();
+    if (!cedula) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'Escribe tu número de cédula.';
+      return;
+    }
+
+    const boton = document.getElementById('nt-abrir');
+    boton.disabled = true;
+    msg.className = 'form-msg';
+    msg.textContent = 'Abriendo…';
+
+    let r;
+    try {
+      r = await DB.pdPublicaIdentificar(this._token, cedula);
+    } catch (err) {
+      boton.disabled = false;
+      msg.className = 'form-msg error';
+      msg.textContent = 'No pudimos consultar. Revisa tu conexión e intenta de nuevo.';
+      return;
+    }
+    boton.disabled = false;
+
+    if (!r || !r.ok) {
+      msg.className = 'form-msg error';
+      if (r && r.motivo === 'no_es_su_documento') {
+        // No se dice de quién es el documento ni si esa cédula existe en la
+        // empresa: solo que no es la del destinatario de ESTE documento.
+        msg.textContent = 'Ese número no corresponde a la persona a quien va dirigido este documento. '
+          + 'Revisa que lo hayas escrito bien.';
+      } else if (r && r.motivo === 'link_no_valido') {
+        return this._aviso('Este link ya no sirve',
+          'Venció o Gestión Humana lo reemplazó mientras lo abrías. Pídeles el nuevo.');
+      } else {
+        msg.textContent = 'Escribe tu número de cédula.';
+      }
+      return;
+    }
+
+    msg.textContent = '';
+    this._cedula = cedula;
+    this._html = r.html;
+    this._titulo = r.titulo || 'Documento';
+
+    document.getElementById('nt-doc-titulo').textContent = this._titulo;
+    document.getElementById('nt-yo').innerHTML =
+      `<strong>${this._esc(r.nombre || '')}</strong>`
+      + `<small>Cédula ${this._esc(cedula)}</small>`;
+
+    this._mostrar('nt-paso-doc');
+    this._pintarDocumento(r.html);
+
+    // Si ya firmó o ya se negó, se muestra el documento pero no se vuelve a
+    // pedir la firma: una firma que se puede repetir no prueba nada.
+    const ya = document.getElementById('nt-ya');
+    const bloque = document.getElementById('nt-bloque-firma');
+    if (r.firmada_at) {
+      ya.textContent = 'Ya firmaste el recibido de este documento el '
+        + this._fechaHora(r.firmada_at) + '. No hay que hacer nada más.';
+      ya.classList.remove('hidden');
+      bloque.classList.add('hidden');
+      return;
+    }
+    if (r.rechazada_at) {
+      ya.textContent = 'El ' + this._fechaHora(r.rechazada_at)
+        + ' dijiste que no querías firmar, y quedó anotado. '
+        + 'La notificación vale igual; el documento queda acá para que lo consultes.';
+      ya.classList.remove('hidden');
+      bloque.classList.add('hidden');
+      return;
+    }
+
+    ya.classList.add('hidden');
+    bloque.classList.remove('hidden');
+    document.getElementById('nt-form-motivo').classList.add('hidden');
+    document.getElementById('nt-form-firma').classList.remove('hidden');
+
+    // El lienzo se crea DESPUÉS de mostrar la tarjeta: un canvas
+    // dimensionado mientras su contenedor está en display:none queda de 0
+    // píxeles y la firma no se ve.
+    if (!this._firma) this._firma = new SignaturePad(document.getElementById('nt-firma-canvas'));
+    this._firma.resize();
+    this._firma.clear();
+  },
+
+  // Ver el encabezado de este archivo: sandbox sin allow-scripts.
+  _pintarDocumento(html) {
+    const marco = document.getElementById('nt-doc-marco');
+    marco.innerHTML = '';
+    const marcoIframe = document.createElement('iframe');
+    marcoIframe.setAttribute('sandbox', 'allow-same-origin');
+    marcoIframe.setAttribute('title', this._titulo || 'Documento');
+    marcoIframe.srcdoc = html;
+    marcoIframe.addEventListener('load', () => this._ajustarDocumento(marcoIframe));
+    marco.appendChild(marcoIframe);
+  },
+
+  _ajustarDocumento(marcoIframe) {
+    let doc;
+    try {
+      doc = marcoIframe.contentDocument;
+    } catch (err) {
+      doc = null;   // sin acceso se queda con el alto mínimo del CSS
+    }
+    if (!doc || !doc.body) return;
+
+    const estilo = doc.createElement('style');
+    estilo.textContent = [
+      'html,body{margin:0!important;padding:0!important;background:#fff}',
+      'body{font-size:12.5pt!important;line-height:1.5!important;padding:14px 13px 20px!important}',
+      '.doc-wrap{max-width:none!important;padding:0!important}',
+      'img{max-width:100%!important;height:auto!important}',
+      'table{width:100%!important;table-layout:fixed}',
+      'td,th{word-break:break-word}',
+      '*{max-width:100%!important}',
+    ].join('');
+    doc.head ? doc.head.appendChild(estilo) : doc.body.appendChild(estilo);
+
+    // Dos pasadas: la primera tras aplicar el estilo, la segunda cuando ya
+    // cargaron las imágenes (la firma del jefe, el membrete), que es lo que
+    // cambia el alto de verdad.
+    const medir = () => {
+      const alto = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight || 0);
+      if (alto > 0) marcoIframe.style.height = (alto + 8) + 'px';
+    };
+    medir();
+    setTimeout(medir, 350);
+    try {
+      Array.from(doc.images || []).forEach((img) => {
+        if (!img.complete) img.addEventListener('load', medir);
+      });
+    } catch (err) {
+      /* si no se pueden recorrer las imágenes, queda el alto de la primera medida */
+    }
+  },
+
+  // Que la persona se quede con el documento. Se descarga como archivo y no
+  // se abre en otra pestaña: un archivo descargado no ejecuta nada.
+  _guardarCopia() {
+    if (!this._html) return;
+    const nombre = (this._titulo || 'documento')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').toLowerCase() || 'documento';
+    const blob = new Blob([this._html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombre + '.html';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
+
+  async _firmar() {
+    if (this._enviando) return;
+    const msg = document.getElementById('nt-msg-firma');
+
+    if (!this._firma || this._firma.isEmpty()) {
+      msg.className = 'form-msg error';
+      msg.textContent = 'Falta tu firma: dibújala en el recuadro con el dedo.';
+      return;
+    }
+
+    this._enviando = true;
+    const boton = document.getElementById('nt-firmar');
+    boton.disabled = true;
+    msg.className = 'form-msg';
+    msg.textContent = 'Enviando…';
+
+    let r;
+    try {
+      r = await DB.pdPublicaFirmar(this._token, this._cedula,
+        this._firma.toDataURL(), this._dispositivo());
+    } catch (err) {
+      this._enviando = false;
+      boton.disabled = false;
+      msg.className = 'form-msg error';
+      msg.textContent = 'No pudimos guardar tu firma. Revisa tu conexión e intenta de nuevo.';
+      return;
+    }
+    this._enviando = false;
+    boton.disabled = false;
+
+    if (!r || !r.ok) {
+      if (r && r.motivo === 'ya_firmada') {
+        return this._gracias('Ya estaba firmado',
+          'Este documento ya tenía tu firma. No hay que hacer nada más.');
+      }
+      if (r && r.motivo === 'ya_rechazada') {
+        return this._gracias('Ya habías respondido',
+          'Quedó anotado que no quisiste firmar. La notificación vale igual.');
+      }
+      if (r && r.motivo === 'link_no_valido') {
+        return this._aviso('Este link ya no sirve',
+          'Venció o Gestión Humana lo reemplazó mientras firmabas. Avísales para que te manden el nuevo.');
+      }
+      msg.className = 'form-msg error';
+      msg.textContent = r && r.motivo === 'sin_firma'
+        ? 'Falta tu firma: dibújala en el recuadro con el dedo.'
+        : 'No pudimos guardar tu firma. Intenta de nuevo.';
+      return;
+    }
+
+    this._gracias('Firmado',
+      'Gracias, ' + String(r.nombre || '').split(' ').slice(-2).join(' ').trim()
+      + '. Quedó registrado que recibiste este documento. Puedes guardar una copia '
+      + 'volviendo a abrir el link con tu cédula.');
+  },
+
+  async _noFirmar() {
+    if (this._enviando) return;
+    const msg = document.getElementById('nt-msg-motivo');
+    const motivo = document.getElementById('nt-motivo-texto').value.trim();
+
+    this._enviando = true;
+    const boton = document.getElementById('nt-motivo-enviar');
+    boton.disabled = true;
+    msg.className = 'form-msg';
+    msg.textContent = 'Enviando…';
+
+    let r;
+    try {
+      r = await DB.pdPublicaNoFirmar(this._token, this._cedula, motivo || null, this._dispositivo());
+    } catch (err) {
+      this._enviando = false;
+      boton.disabled = false;
+      msg.className = 'form-msg error';
+      msg.textContent = 'No pudimos guardar tu respuesta. Revisa tu conexión e intenta de nuevo.';
+      return;
+    }
+    this._enviando = false;
+    boton.disabled = false;
+
+    if (!r || !r.ok) {
+      if (r && r.motivo === 'ya_firmada') {
+        return this._gracias('Ya estaba firmado',
+          'Este documento ya tenía tu firma, así que no se registró la negativa.');
+      }
+      if (r && r.motivo === 'ya_rechazada') {
+        return this._gracias('Ya habías respondido',
+          'Quedó anotado que no quisiste firmar.');
+      }
+      if (r && r.motivo === 'link_no_valido') {
+        return this._aviso('Este link ya no sirve',
+          'Venció o Gestión Humana lo reemplazó. Avísales.');
+      }
+      msg.className = 'form-msg error';
+      msg.textContent = 'No pudimos guardar tu respuesta. Intenta de nuevo.';
+      return;
+    }
+
+    this._gracias('Quedó anotado',
+      'Registramos que no quisiste firmar y lo que escribiste. La notificación vale igual: '
+      + 'el documento se entiende recibido, y tu razón queda en el expediente con tus palabras.');
+  },
+
+  _gracias(titulo, texto) {
+    document.getElementById('nt-gracias-titulo').textContent = titulo;
+    document.getElementById('nt-gracias-texto').textContent = texto;
+    this._mostrar('nt-gracias');
+  },
+
+  // Para la evidencia de la firma. No es identificación, es contexto: sirve
+  // para describir desde qué aparato se firmó.
+  _dispositivo() {
+    try {
+      return String(navigator.userAgent || '').slice(0, 290);
+    } catch (err) {
+      return 'desconocido';
+    }
+  },
+
+  _fechaHora(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return '—';
+    try {
+      return new Intl.DateTimeFormat('es-CO', {
+        timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: 'numeric', minute: '2-digit', hour12: true,
+      }).format(d).replace(',', '');
+    } catch (err) {
+      return d.toISOString().slice(0, 10);
+    }
+  },
+
+  _esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  },
+};
+
+document.addEventListener('DOMContentLoaded', () => NotificacionPublica.iniciar());

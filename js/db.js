@@ -3036,6 +3036,87 @@ const DB = {
     if (error) throw error;
   },
 
+  // ---- Notificar por link (WhatsApp / correo) ----
+  // El documento va armado desde acá: lo construye PD_DOCS con el texto que
+  // redactó el área jurídica, y el servidor lo guarda tal cual junto con su
+  // huella. La huella la calcula el servidor, no nosotros: una que mande el
+  // navegador no prueba nada.
+  async notificarProcesoDisciplinario(procesoId, documento, titulo, html) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_notificar', {
+        p_proceso_id: procesoId,
+        p_documento: documento,
+        p_documento_titulo: titulo,
+        p_documento_html: html,
+        p_creada_por_nombre: await this.getMyDisplayName().catch(() => null),
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async getNotificacionesProceso(procesoId) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_notificaciones_de', { p_proceso_id: procesoId });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getNotificacionDocumento(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_notificacion_documento', { p_id: id });
+    if (error) throw error;
+    return data;
+  },
+
+  async anularNotificacionProceso(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_notificacion_anular', { p_id: id });
+    if (error) throw error;
+    return data;
+  },
+
+  // net.http_post solo encola: el resultado del envío aparece después. Esto
+  // lo va a buscar. Se llama al abrir la ficha, que es cuando importa.
+  async refrescarEnviosProceso(procesoId) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_envios_refrescar', { p_proceso_id: procesoId });
+    if (error) throw error;
+    return data;
+  },
+
+  // ---- Lo que llama la página pública (notificacion.html) ----
+  async pdPublicaObtener(token) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_publica_obtener', { p_token: token });
+    if (error) throw error;
+    return data;
+  },
+
+  async pdPublicaIdentificar(token, cedula) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_publica_identificar', { p_token: token, p_cedula: cedula });
+    if (error) throw error;
+    return data;
+  },
+
+  async pdPublicaFirmar(token, cedula, firma, dispositivo) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_publica_firmar', {
+        p_token: token, p_cedula: cedula, p_firma: firma, p_dispositivo: dispositivo,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  async pdPublicaNoFirmar(token, cedula, motivo, dispositivo) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_publica_no_firmar', {
+        p_token: token, p_cedula: cedula, p_motivo: motivo, p_dispositivo: dispositivo,
+      });
+    if (error) throw error;
+    return data;
+  },
+
   // La carpeta del bucket es el id del proceso: acá sí existe antes de subir
   // (a diferencia de los informes, donde el id lo genera la función al
   // guardar), así que agrupar por proceso es lo natural.

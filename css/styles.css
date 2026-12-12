@@ -1719,6 +1719,21 @@ td.num.negativo { color: var(--danger-text); font-weight: 600; }
    estado más, y el punto de la pantalla es que salte a la vista. */
 .tag.novedad { background: var(--danger-bg); color: var(--danger-text); }
 
+/* Notificación por link de los documentos disciplinarios. Cada una se lee
+   como una tarjeta propia porque lo que importa no es que se mandó, sino qué
+   pasó después: la firmó, se negó, la abrió y no respondió, o ni la abrió. */
+.pd-notifs { display: grid; gap: 0.6rem; margin: 0.9rem 0 0; }
+.pd-notif {
+  border: 1px solid var(--slate-200); border-radius: var(--radius);
+  padding: 0.8rem 0.9rem; background: var(--slate-50, #f8fafc);
+}
+.pd-notif-cab { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.pd-notif-cab strong { font-size: 0.92rem; }
+.pd-notif-fecha { font-size: 0.78rem; color: var(--slate-500); }
+.pd-notif-detalle { margin: 0.45rem 0 0; font-size: 0.86rem; line-height: 1.45; color: var(--slate-700, #334155); }
+.pd-notif-envio { margin: 0.3rem 0 0; font-size: 0.8rem; color: var(--slate-500); }
+.pd-notif-acciones { display: flex; gap: 0.45rem; flex-wrap: wrap; margin: 0.65rem 0 0; }
+
 /* =====================================================================
    Informe de gestion -- la barra se pinta segun el estado del indicador
    contra su meta, no segun su tamano. Un 100%% de un indicador que no
