@@ -155,4 +155,10 @@
   // se traga sus propios errores. Una cuenta sin permiso para ver contratos
   // simplemente no ve nada (ver js/avisos-contratos.js).
   avContratosAvisarSiCorresponde();
+
+  // Y la franja de diligencias de descargos de hoy y manana, igual: al
+  // final, sin await, y tragandose sus propios errores. Quien no tenga
+  // permiso sobre el modulo disciplinario no ve nada (ver
+  // js/avisos-diligencias.js).
+  avDiligAvisarSiCorresponde();
 })();

@@ -2830,6 +2830,11 @@ const DB = {
     'recurso_ante', 'recurso_dias', 'firma_citacion', 'firma_descargos',
     'firma_decision', 'estado', 'responsable', 'asunto', 'creado_por_email',
     'informe_id', 'created_at', 'updated_at',
+    // `importado_en` dice si el proceso vino del archivo historico o nacio
+    // en Kardex. Lo usa el corte de medicion (ver js/agenda-diligencias.js):
+    // sin esta columna, los 467 importados levantarian avisos de plazo que
+    // ya nadie puede corregir.
+    'importado_en',
   ].join(', '),
 
   // Los campos largos que NO van en el listado. El acta de descargos es un
@@ -2852,6 +2857,31 @@ const DB = {
   // El listado. De las pruebas solo se trae el id, que es lo unico que usa
   // (el contador "N prueba(s)"); los nombres y las URL se piden al abrir.
   // El join de firmas que habia aca no lo usaba ninguna pantalla.
+  // La agenda de diligencias: solo lo que hace falta para el calendario y
+  // para la franja de aviso. Es una consulta aparte de getProcesosDisciplinarios()
+  // a proposito -- aquella trae las 478 filas con motivo, faltas y pruebas, y
+  // la franja del arranque no puede costar eso cada vez que alguien abre la
+  // app. Aca se piden columnas contadas y un rango de fechas.
+  //
+  // Sin permiso sobre el modulo la RLS devuelve cero filas o un 42501; las dos
+  // cosas se traducen en "no hay agenda", que es lo correcto: esta consulta
+  // la dispara el arranque, no un clic, y no puede sacar un error en pantalla
+  // a quien no tiene nada que ver con los disciplinarios.
+  async getAgendaDiligencias(desdeIso, hastaIso) {
+    let q = window.supabaseClient
+      .from('kardex_procesos_disciplinarios')
+      .select('id, fecha_citacion, hora_citacion, empleado_nombre, empleado_cedula,'
+        + ' empleado_cargo, empleado_area, celular, estado, asistencia, falta,'
+        + ' importado_en, created_at')
+      .not('fecha_citacion', 'is', null);
+    if (desdeIso) q = q.gte('fecha_citacion', desdeIso);
+    if (hastaIso) q = q.lte('fecha_citacion', hastaIso);
+    const { data, error } = await q
+      .order('fecha_citacion', { ascending: true })
+      .order('hora_citacion', { ascending: true, nullsFirst: false });
+    if (error) throw error;
+    return data || [];
+  },
   async getProcesosDisciplinarios() {
     const { data, error } = await window.supabaseClient
       .from('kardex_procesos_disciplinarios')

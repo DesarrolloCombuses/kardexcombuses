@@ -3357,3 +3357,162 @@ label.er-label { display: block; font-size: 0.89rem; }
   .fi-tabla th:nth-child(4), .fi-tabla td:nth-child(4) { width: auto; }
   .fi-tabla .fi-fecha { min-width: 0; width: auto; }
 }
+
+/* ============ AGENDA DE DILIGENCIAS ============
+   El calendario del mes con las diligencias de descargos en su dia y su
+   hora (ver js/views/agenda-diligencias.js). Las horas se pintan todas y no
+   un contador: el punto de la pantalla es ver de un vistazo que no haya dos
+   personas citadas a la misma hora. */
+/* Sin text-transform: capitalize -- eso pone mayuscula a CADA palabra y el
+   titulo salia "Diciembre De 2026". La mayuscula inicial la pone el JS. */
+.agv-mes-titulo {
+  min-width: 11rem;
+  text-align: center;
+  color: var(--slate-700);
+}
+
+.agv-resumen {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.agv-tarjeta {
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  background: var(--white);
+  box-shadow: var(--shadow-sm);
+}
+/* Un solo color fuerte, y es el de HOY: es lo unico que ya no se puede
+   reprogramar. Manana va en gris para que no compitan. */
+.agv-tarjeta[data-tono="hoy"] { border-left: 4px solid var(--blue-600); }
+.agv-tarjeta[data-tono="manana"] { border-left: 4px solid var(--slate-300); }
+
+.agv-tarjeta h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+  color: var(--slate-700);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.agv-conteo {
+  background: var(--slate-100);
+  color: var(--slate-600);
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.78rem;
+}
+
+.agv-horas { list-style: none; margin: 0; padding: 0; }
+.agv-horas li {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.22rem 0;
+  font-size: 0.88rem;
+  border-top: 1px solid var(--slate-100);
+}
+.agv-horas li:first-child { border-top: 0; }
+.agv-hora {
+  flex: 0 0 5.4rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--slate-900);
+  font-weight: 600;
+}
+.agv-quien { color: var(--slate-600); }
+.agv-vacio { margin: 0; color: var(--slate-500); font-size: 0.88rem; }
+
+/* --- la rejilla del mes --- */
+.agv-cal {
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--white);
+  margin-bottom: 1.25rem;
+}
+/* minmax(0, 1fr) y no 1fr: `1fr` es minmax(auto, 1fr), asi que una celda con
+   un nombre largo y nowrap se ensancha por encima de su septima parte y
+   descuadra la semana entera -- las columnas dejan de alinearse con los
+   nombres de los dias de arriba. Con minmax(0, ...) cada dia ocupa lo mismo
+   y el nombre que no cabe se corta con puntos suspensivos, que es lo que el
+   `text-overflow: ellipsis` de abajo estaba esperando poder hacer. */
+.agv-cal-cabecera,
+.agv-cal-semana { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.agv-cal-cabecera {
+  background: var(--slate-50);
+  border-bottom: 1px solid var(--slate-200);
+}
+.agv-cal-cabecera span {
+  padding: 0.4rem 0.5rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--slate-500);
+  text-align: center;
+}
+.agv-cal-dia {
+  min-height: 86px;
+  padding: 0.3rem 0.4rem;
+  border-top: 1px solid var(--slate-100);
+  border-left: 1px solid var(--slate-100);
+  font-size: 0.78rem;
+}
+.agv-cal-semana > .agv-cal-dia:first-child { border-left: 0; }
+.agv-cal-semana:first-child > .agv-cal-dia { border-top: 0; }
+.agv-cal-num { color: var(--slate-500); font-variant-numeric: tabular-nums; }
+/* Los dias del mes vecino se ven, pero apagados: estan para que la semana
+   quede completa, no para trabajar sobre ellos. */
+.agv-cal-fuera { background: var(--slate-50); }
+.agv-cal-fuera .agv-cal-num { color: var(--slate-400); }
+.agv-cal-hoy { background: var(--blue-50); }
+.agv-cal-hoy .agv-cal-num {
+  color: var(--blue-700);
+  font-weight: 700;
+}
+.agv-cal-con-citas { cursor: pointer; }
+.agv-cal-con-citas:hover { background: var(--slate-100); }
+.agv-cal-dia ul { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+/* La hora y el nombre apilados, no en la misma linea. En una celda que es la
+   septima parte del ancho, "7:30 a. m." mas el nombre no caben juntos: el
+   nombre se cortaba a la tercera letra ("ZAP", "HEN") y asi no sirve de nada.
+   Apilados, cada uno se queda con el ancho completo de la celda. */
+.agv-cal-dia li {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  padding: 0.12rem 0.3rem;
+  margin-bottom: 0.18rem;
+  border-radius: var(--radius-sm);
+  background: var(--blue-50);
+  color: var(--slate-700);
+  overflow: hidden;
+}
+.agv-cal-dia li b,
+.agv-cal-dia li span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agv-cal-dia li b { font-variant-numeric: tabular-nums; color: var(--blue-700); }
+
+.agv-dia-lista { list-style: none; margin: 0; padding: 0; }
+.agv-dia-lista li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--slate-100);
+}
+.agv-dia-lista li:first-child { border-top: 0; }
+.agv-dia-lista small { color: var(--slate-500); }
+
+/* En telefono el mes de siete columnas no cabe: cada dia se queda estrecho y
+   las horas se cortan. Se baja la altura y se deja el nombre en una linea --
+   el detalle completo esta a un toque, en el modal del dia. */
+@media (max-width: 720px) {
+  .agv-cal-dia { min-height: 62px; padding: 0.2rem 0.22rem; font-size: 0.68rem; }
+  .agv-cal-dia li { padding: 0.05rem 0.15rem; gap: 0.15rem; }
+  .agv-mes-titulo { min-width: 100%; order: -1; }
+}

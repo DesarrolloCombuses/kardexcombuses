@@ -408,6 +408,21 @@ function pdCorridosEntre(desdeIso, hastaIso) {
 // Avisa, no bloquea: el plazo puede estar justificado, por ejemplo cuando la
 // empresa se entero tarde de los hechos.
 function pdAvisosPlazos(p, hoyIso) {
+  // Lo anterior a que el modulo se empezara a usar de verdad no se mide:
+  // se da por cumplido (decision del 2026-12-13, ver agSeMide en
+  // js/agenda-diligencias.js). Son los 467 importados del archivo y las
+  // cuatro filas de prueba de octubre. Medirlos tenia la ficha en rojo
+  // permanente por plazos que ya nadie puede corregir, y un aviso que
+  // siempre esta encendido es un aviso que se deja de leer -- y entonces
+  // no sirve el dia que de verdad haya un proceso fuera de plazo.
+  //
+  // No los esconde: siguen en el listado, en el calendario y en los
+  // tableros. Lo unico que no hacen es levantar avisos de plazo.
+  // Sin guard `window.AgendaDiligencias &&` a proposito: js/agenda-diligencias.js
+  // se carga antes que esta vista, asi que esta. Con el guard, el dia que ese
+  // archivo no cargara la condicion se volveria falsa y la ficha avisaria nada
+  // -- callada -- sobre los 467 importados otra vez.
+  if (!AgendaDiligencias.seMide(p)) return [];
   const avisos = [];
   const hechos = p.fecha_hechos || '';
   const cit = p.fecha_citacion || '';
@@ -1857,7 +1872,10 @@ Router.register('procesos-disciplinarios', {
     const diasRaro = !!diasCrudo && diasCrudo !== diasOk;
     const diasIlegible = !!diasCrudo && !diasOk;
 
-    const hoyIso = new Date().toISOString().slice(0, 10);
+    // En hora local, no en UTC. `toISOString()` da el dia en UTC y Colombia
+    // va cinco horas atras: a las 7 de la noche ya devolvia el dia siguiente,
+    // y los plazos se contaban con un dia de mas durante toda la tarde-noche.
+    const hoyIso = AgendaDiligencias.hoyIso();
     const plazos = pdAvisosPlazos(p, hoyIso);
 
     return `

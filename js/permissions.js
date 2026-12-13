@@ -45,6 +45,7 @@ const GRUPO_EXTRA_VIEWS = {
     // numero sin dar los nombres. El servidor piensa igual
     // (kardex_pd_estadistica_puede_ver), no es solo un enlace visible.
     'procesos-disciplinarios-gh', 'procesos-disciplinarios-historico',
+    'agenda-diligencias',
   ],
 };
 
@@ -80,6 +81,12 @@ const VISTAS_EN_MARCHA_BLANCA = {};
 // vacía.
 const VISTA_USA_MODULO = {
   'tablero-gerencia': 'personal-rotacion',
+  // La agenda lee exactamente la misma tabla que el modulo de expedientes,
+  // solo que unas pocas columnas y por fecha. No es un permiso nuevo: quien
+  // puede ver un expediente puede ver a que hora esta citada esa persona, y
+  // al reves, darle la agenda a quien no puede ver el modulo le dejaria el
+  // enlace visible y la pantalla vacia (la RLS no se entera de los alias).
+  'agenda-diligencias': 'procesos-disciplinarios',
 };
 
 window.Permissions = {

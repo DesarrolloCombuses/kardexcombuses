@@ -180,6 +180,10 @@
               <svg viewBox="0 0 20 20" fill="none"><path d="M10 2.5l6.5 3v4.2c0 3.6-2.6 6.8-6.5 7.8-3.9-1-6.5-4.2-6.5-7.8V5.5l6.5-3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.5 10l1.8 1.8L13 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               Procesos disciplinarios
             </a>
+            <a href="#/agenda-diligencias" data-nav="agenda-diligencias">
+              <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4.5" width="14" height="13" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M3 8h14M7 2.5v4M13 2.5v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M10 11v2.6l1.8 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Agenda de diligencias
+            </a>
             <a href="#/usuarios" data-nav="usuarios">
               <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="7" r="3.2" stroke="currentColor" stroke-width="1.5"/><path d="M4 17c0-3.3 2.7-5.8 6-5.8s6 2.5 6 5.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.5 4.3a3 3 0 010 5.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
               Usuarios
@@ -311,6 +315,12 @@
            arrancar, y solo cuando hay algo YA vencido. Va fuera de <main>
            para que no dependa de la vista que esté abierta. -->
       <div id="aviso-contratos" class="aviso-contratos hidden"></div>
+
+      <!-- Aviso de diligencias de descargos de hoy y manana. Lo llena
+           js/avisos-diligencias.js al arrancar. Reusa el estilo de la franja
+           de contratos: son la misma cosa -- un plazo que no se puede perder
+           por no haber entrado a la pantalla. -->
+      <div id="aviso-diligencias" class="aviso-contratos hidden"></div>
 
       <main class="content">
 
@@ -3806,6 +3816,28 @@
         </section>
 
         <!-- ================= INFORMES: PROCESOS DISCIPLINARIOS GESTIÓN HUMANA ================= -->
+        <!-- ================= AGENDA DE DILIGENCIAS ================= -->
+        <section data-view="agenda-diligencias" class="view">
+          <p class="view-intro">Quiénes están citados a diligencia de descargos, qué día y a qué hora. Sale de la fecha y la hora de cada citación: no hay nada que llenar aparte.</p>
+
+          <div class="toolbar">
+            <button type="button" id="agv-mes-antes" class="btn-secondary">&lt; Mes anterior</button>
+            <strong id="agv-mes-titulo" class="agv-mes-titulo"></strong>
+            <button type="button" id="agv-mes-despues" class="btn-secondary">Mes siguiente &gt;</button>
+            <button type="button" id="agv-mes-hoy" class="btn-secondary">Hoy</button>
+            <button type="button" id="agv-recargar" class="btn-secondary">Recargar</button>
+            <button type="button" id="agv-ir-modulo" class="btn-secondary">Ir a Procesos disciplinarios</button>
+          </div>
+
+          <p class="form-msg" id="agv-msg"></p>
+
+          <div id="agv-resumen" class="agv-resumen"></div>
+
+          <div id="agv-calendario" class="agv-cal"></div>
+
+          <div id="agv-cuerpo"></div>
+        </section>
+
         <section data-view="procesos-disciplinarios-gh" class="view">
           <p class="view-intro">Procesos disciplinarios del periodo del informe de gestión. Abre en agosto–octubre; mueve las fechas para ver otro corte. Son solo conteos: los expedientes, con nombres y actas, viven en su propio módulo.</p>
 
@@ -4683,6 +4715,13 @@
        al JSON de la citacion. Van DESPUES de los catalogos del RIT: el
        mapeador lee window.RIT para armar la seccion de normas. -->
   <script src="js/fechas-proceso.js"></script>
+  <!-- Las reglas de la agenda de diligencias. Van ANTES de las vistas: las
+       usan js/views/procesos-disciplinarios.js (el corte de medicion) y
+       js/views/agenda-diligencias.js, y las dos las llaman sin guard
+       `window.AgendaDiligencias &&` -- un guard asi se vuelve falso el dia que
+       este archivo no cargue y los avisos de plazo volverian, callados, sobre
+       los 467 procesos importados. -->
+  <script src="js/agenda-diligencias.js"></script>
   <script src="js/datos-citacion.js"></script>
   <script src="js/citacion-word.js"></script>
   <script src="js/documentos-disciplinarios.js"></script>
@@ -4691,6 +4730,7 @@
   <script src="js/views/mantenimiento.js"></script>
   <script src="js/views/informe-gestion.js"></script>
   <script src="js/views/procesos-disciplinarios-stats.js"></script>
+  <script src="js/views/agenda-diligencias.js"></script>
   <script src="js/views/usuarios.js"></script>
   <script src="js/views/inventario.js"></script>
   <script src="js/views/inventario-historico.js"></script>
@@ -4706,6 +4746,7 @@
   <script src="js/fechas-ingreso.js"></script>
   <script src="js/contratos-alertas.js"></script>
   <script src="js/avisos-contratos.js"></script>
+  <script src="js/avisos-diligencias.js"></script>
   <script src="js/views/personal-alertas.js"></script>
   <script src="js/views/personal-conductores.js"></script>
   <script src="js/views/personal-perfil.js"></script>
