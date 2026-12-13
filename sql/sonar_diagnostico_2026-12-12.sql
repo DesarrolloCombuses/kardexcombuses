@@ -49,3 +49,9 @@ create policy kardex_sonar_diagnostico_insert on kardex_sonar_diagnostico
 -- `from public` NO le quita el acceso a anon: hay que nombrarla.
 revoke all on table kardex_sonar_diagnostico from public, anon;
 grant select, insert on table kardex_sonar_diagnostico to authenticated;
+
+-- Añadido el mismo día: cuando el alta rebota sin decir qué parámetro, la
+-- función prueba el envío quitando de a una cosa (ver la Edge Function). Esta
+-- columna dice cuál de esos intentos es cada fila; la primera que Sonar
+-- acepte señala el campo que estorbaba.
+alter table kardex_sonar_diagnostico add column if not exists variante text;
