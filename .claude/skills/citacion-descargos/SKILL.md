@@ -20,9 +20,10 @@ description: Genera la citación a diligencia de descargos de COMBUSES S.A. en W
 > **pregunta quién firma en vez de inventarlo**.
 >
 > El texto de los artículos del RIT sí está versionado, en
-> `js/catalogo-rit.js` (artículos 96, 98, 100, 108 y 112) y
-> `js/catalogo-faltas.js` (las 122 faltas del art. 108 con su escala). Sirven
-> para el paso 2 cuando no tengas el PDF a mano.
+> `js/catalogo-rit.js` (artículos 96, 98, 100, 101 y 112) y
+> `js/catalogo-faltas.js` (las 122 faltas del art. 108 con su escala, en
+> minúscula: las mayúsculas las pone el paso 2). Sirven para el paso 2
+> cuando no tengas el PDF a mano.
 
 ## Entradas
 - **Informe disciplinario** (.docx o .pdf, formato FO-GH-06): datos del trabajador, hechos y evidencias.
@@ -41,11 +42,17 @@ description: Genera la citación a diligencia de descargos de COMBUSES S.A. en W
    - Extrae el RIT con `pdftotext -layout assets/Reglamento_Interno_de_Trabajo.pdf rit.txt`.
    - Usa `referencias/criterios_numerales.md` como guía.
    - Copia el texto **literal** de cada numeral desde el RIT.
-   - Las faltas del art. 108 van en MAYÚSCULAS, como en el RIT.
+   - Las faltas del art. 108 se escriben en mayúscula sostenida, con guion
+     después del número (`36-`, no `36.`) y con punto final. Los demás
+     numerales van con punto después del número y el texto tal cual. Es lo
+     que hace `itemImpreso()` en `js/datos-citacion.js`.
    - Solo incluye numerales que los hechos soporten.
 
 3. **Calcular las fechas** según el art. 106 del RIT, en días hábiles de lunes a viernes sin festivos de Colombia:
-   - La citación debe entregarse dentro de los **4 días hábiles** siguientes a que la empresa conoce los hechos.
+   - La citación debe entregarse dentro de los **5 días hábiles** siguientes
+     a los hechos **o** de los **4** siguientes a que la empresa conoce los
+     hechos: son ramas alternativas, basta cumplir una. Si hay fecha de
+     conocimiento se mide contra ella; si no, contra los hechos.
    - Los descargos van **después** de los **5 días hábiles** que tiene el trabajador para aportar pruebas.
    - Ojo: el art. 106 num. 2 escribe ahí "(5) días", **sin** "hábiles", y sí lo dice en otros numerales. Se cuentan hábiles por decisión del 18/11/2026 —la citación de ese día ya lo prometió así y dar más tiempo es el error barato—, **pendiente de que jurídica lo confirme**. El módulo del ERP dice lo mismo: si cambia, hay que cambiarlo acá, en `js/documentos-disciplinarios.js` y en `pdAvisosPlazos` de `js/views/procesos-disciplinarios.js`.
    - Ejemplo: citación entregada un miércoles → descargos desde el jueves de la semana siguiente.
