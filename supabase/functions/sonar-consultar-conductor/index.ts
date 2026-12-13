@@ -248,6 +248,9 @@ interface ResultadoAlta {
   regId: string;
   httpStatus: number;
   raw: string;
+  // El mismo envío, con el usuario y la contraseña tapados: sirve para
+  // depurar sin sacar las credenciales de Sonar a ninguna parte.
+  enviadoSinClaves: string;
 }
 
 // Sonar responde HTTP 200 aunque rechace: el resultado real viene dentro del
@@ -274,9 +277,76 @@ async function sonarAlta(user: string, password: string, d: DatosAlta): Promise<
     regId: txt("regId"),
     httpStatus: resp.status,
     raw,
+    enviadoSinClaves: buildAltaEnvelope("***", "***", d),
   };
 }
 
+// ---------------------------------------------------------------------------
+// Apoyo para depurar el alta
+// ---------------------------------------------------------------------------
+// Sonar rechaza con "Parametros no válidos" y no dice qué parámetro. Como el
+// envío lo hace esta función, desde el ERP no se ve ni lo que se mandó ni lo
+// que contestó. Cuando el alta falla se guardan las dos cosas en
+// kardex_sonar_diagnostico, más el "molde": un conductor que YA existe en esa
+// misma flota, tal como lo devuelve Sonar, que es con lo que de verdad se
+// puede comparar campo por campo.
+//
+// Nada de esto guarda credenciales (van tapadas desde sonarAlta) y al molde
+// se le quitan la cédula y el nombre, que para comparar no hacen falta.
+
+function tapaDatosDelMolde(xml: string): string {
+  return xml
+    .replace(/<dr_cedula>[^<]*<\/dr_cedula>/g, "<dr_cedula>***</dr_cedula>")
+    .replace(/<dr_name>[^<]*<\/dr_name>/g, "<dr_name>***</dr_name>");
+}
+
+// Pide la lista de conductores de la flota sin filtrar por cédula y devuelve
+// el primer <Driver> completo. Se queda con uno solo a propósito: con el
+// molde de uno basta, y así no se arrastra media flota a la tabla.
+async function traeMolde(cuentaKey: string): Promise<string> {
+  const cuenta = SONAR_ACCOUNTS[cuentaKey];
+  const fleetId = Number(Deno.env.get(cuenta.fleetEnv)) || cuenta.fleetDefault;
+  const user = Deno.env.get(cuenta.userEnv);
+  const password = Deno.env.get(cuenta.passwordEnv);
+  if (!user || !password) return "(faltan las credenciales en el servidor)";
+  const envelope =
+    '<?xml version="1.0" encoding="utf-8"?>' +
+    '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
+    `<GET_Drivers_v2 xmlns="${NS_SONAR}">` +
+    `<User>${xmlEscape(user)}</User><Password>${xmlEscape(password)}</Password><FleetId>${fleetId}</FleetId>` +
+    "<DrvId></DrvId><DrvDoc></DrvDoc>" +
+    "</GET_Drivers_v2></soap:Body></soap:Envelope>";
+  try {
+    const resp = await fetch(SONAR_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: `"${SOAP_ACTION_GET_DRIVERS_V2}"` },
+      body: envelope,
+    });
+    const texto = await resp.text();
+    const uno = texto.match(/<Driver>[\s\S]*?<\/Driver>/);
+    if (!uno) return `(la flota ${fleetId} no devolvió ningún conductor; HTTP ${resp.status}) ` + texto.slice(0, 1500);
+    return tapaDatosDelMolde(uno[0]);
+  } catch (err) {
+    return "(no se pudo pedir el molde: " + String((err as Error)?.message || err) + ")";
+  }
+}
+
+// Nunca tumba el envío: si el diagnóstico no se puede guardar, el alta sigue
+// contando lo que pasó. Es apoyo, no parte del trámite.
+async function guardaDiagnostico(
+  supabase: unknown,
+  fila: Record<string, unknown>,
+): Promise<void> {
+  try {
+    const cliente = supabase as {
+      from: (t: string) => { insert: (v: unknown) => Promise<{ error: unknown }> };
+    };
+    const { error } = await cliente.from("kardex_sonar_diagnostico").insert(fila);
+    if (error) console.error("diagnostico no guardado", JSON.stringify(error));
+  } catch (err) {
+    console.error("diagnostico no guardado", String((err as Error)?.message || err));
+  }
+}
 // El texto que ve Gestión Humana. Cada caso dice además QUÉ HACER, porque el
 // único que puede actuar es quien está mirando la ficha.
 function armaMensaje(hallazgos: Hallazgo[], esperada: string | null, ruta: string): { ok: boolean; message: string } {
@@ -477,7 +547,7 @@ export default {
             });
           } catch (err) {
             alta = { ok: false, status: "", description: "Error de red: " + String((err as Error)?.message || err),
-                     errorCode: "", regId: "", httpStatus: 0, raw: "" };
+                     errorCode: "", regId: "", httpStatus: 0, raw: "", enviadoSinClaves: "" };
           }
 
           if (!alta.ok) {
@@ -487,6 +557,25 @@ export default {
               employee_id: employeeId, cuenta: esperada, fleetId,
               httpStatus: alta.httpStatus, raw: (alta.raw || "").slice(0, 2000),
             }));
+
+            // Queda por escrito qué se mandó y qué contestó, y al lado el
+            // molde de alguien que sí está en esa flota (ver arriba).
+            await guardaDiagnostico(ctx.supabase, {
+              employee_id: employeeId,
+              cuenta: esperada,
+              fleet_id: fleetId,
+              paso: "alta",
+              enviado: (alta.enviadoSinClaves || "").slice(0, 8000),
+              respuesta: (alta.raw || "").slice(0, 8000),
+              http_status: alta.httpStatus,
+            });
+            await guardaDiagnostico(ctx.supabase, {
+              employee_id: employeeId,
+              cuenta: esperada,
+              fleet_id: fleetId,
+              paso: "molde",
+              respuesta: (await traeMolde(esperada)).slice(0, 8000),
+            });
           } else {
             // No se da por bueno el "OK": se vuelve a leer Sonar, que es la
             // única prueba de que el conductor quedó en la flota.
