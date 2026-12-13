@@ -1662,6 +1662,7 @@ Router.register('procesos-disciplinarios', {
         <p class="muted" style="margin:0 0 0.7rem">En el acta la firma dice algo distinto: que lo que quedó escrito es lo que él declaró. La diligencia sigue siendo presencial — esto es para la constancia, o para cuando se fue sin firmar.</p>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
           <button type="button" class="btn-secondary" data-pd-notificar="citacion">Notificar la citación</button>
+          <button type="button" class="btn-secondary" data-pd-notificar="recordatorio"${p.fecha_citacion ? '' : ' disabled title="Primero ponle fecha a la citación"'}>Recordarle la cita</button>
           <button type="button" class="btn-secondary" data-pd-notificar="descargos"${p.asistencia ? '' : ' disabled title="Registra primero si compareció"'}>Firmar el acta de descargos</button>
           <button type="button" class="btn-secondary" data-pd-notificar="decision"${p.tipo_decision ? '' : ' disabled title="Registra primero la decisión"'}>Notificar la decisión</button>
         </div>
@@ -2208,7 +2209,7 @@ Router.register('procesos-disciplinarios', {
     }
 
     caja.innerHTML = lista.map((n) => {
-      const cual = { decision: 'Decisión', descargos: 'Acta de descargos' }[n.documento]
+      const cual = { decision: 'Decisión', descargos: 'Acta de descargos', recordatorio: 'Recordatorio de la cita' }[n.documento]
         || 'Citación';
       const tags = [];
       let detalle;
@@ -2303,7 +2304,7 @@ Router.register('procesos-disciplinarios', {
   // es -- citacion o decision --, así que acá se traduce. Son dos nombres para
   // lo mismo y no se unifican: el de la base es el del RIT, y el de PD_DOCS
   // viene del programa anterior, donde ya hay 471 procesos escritos.
-  _PLANTILLA: { citacion: 'citacion', descargos: 'acta', decision: 'sancion' },
+  _PLANTILLA: { citacion: 'citacion', descargos: 'acta', decision: 'sancion', recordatorio: 'recordatorio' },
 
   // El tope del documento que se puede notificar. Una citación con las seis
   // pruebas incrustadas pesa un par de megas; por encima de esto la persona
@@ -2314,8 +2315,31 @@ Router.register('procesos-disciplinarios', {
   async _notificar(p, documento) {
     const plantilla = this._PLANTILLA[documento];
     if (!plantilla) return;
-    const cual = { decision: 'la decisión', descargos: 'el acta de la diligencia de descargos' }[documento]
+    const cual = { decision: 'la decisión', descargos: 'el acta de la diligencia de descargos',
+      recordatorio: 'el recordatorio de su diligencia' }[documento]
       || 'la citación';
+
+    // Un recordatorio sin fecha de cita no recuerda nada: diria "su
+    // diligencia es el ____ a las ____". Y uno de una cita que ya paso
+    // manda a la persona a una reunion que no existe.
+    if (documento === 'recordatorio') {
+      const cita = String(p.fecha_citacion || '').slice(0, 10);
+      if (!cita) {
+        alert('Este proceso todavía no tiene fecha de citación. Ponle fecha y hora en el paso 1 '
+          + 'antes de mandar el recordatorio.');
+        return;
+      }
+      const hoy = AgendaDiligencias.hoyIso();
+      if (cita < hoy) {
+        alert(`La diligencia era el ${cita}, que ya pasó. Un recordatorio de una cita vencida `
+          + 'manda a la persona a una reunión que no existe. Si se reprogramó, cambia primero '
+          + 'la fecha en el paso 1.');
+        return;
+      }
+      if (!String(p.hora_citacion || '').trim()
+          && !confirm('Este proceso no tiene hora de citación, así que el recordatorio va a decir '
+            + '«a las ____». ¿Lo mandas igual?')) return;
+    }
 
     if (documento === 'decision' && !String(p.tipo_decision || '').trim()) {
       alert('Primero hay que registrar la decisión en el paso 3. Sin eso no hay documento que notificar.');
@@ -2352,9 +2376,11 @@ Router.register('procesos-disciplinarios', {
 
     if (!confirm(`Se le va a mandar ${cual} a ${p.empleado_nombre || 'esta persona'} por WhatsApp.\n\n`
       + 'El mensaje no cuenta de qué se trata: lleva un link que solo se abre con su cédula. '
-      + (documento === 'descargos'
-        ? 'Ahí lee el acta completa, pregunta por pregunta, y la firma. Su firma dice que eso es lo que declaró.'
-        : 'Ahí lee el documento y firma el recibido, y queda la hora del servidor.')
+      + ({
+        descargos: 'Ahí lee el acta completa, pregunta por pregunta, y la firma. Su firma dice que eso es lo que declaró.',
+        recordatorio: 'Ahí ve el día, la hora y dónde es la diligencia, y puede dejar constancia de que quedó enterado. '
+          + 'No repite los cargos ni reemplaza la citación.',
+      }[documento] || 'Ahí lee el documento y firma el recibido, y queda la hora del servidor.')
       + '\n\n'
       + 'El link dura 30 días.'
       + (previa ? '\n\nOJO: ya hay un link de este mismo documento sin firmar. Se va a apagar y queda solo el nuevo.' : '')

@@ -143,7 +143,10 @@
     // imprimir un documento que afirmaría un hecho que nadie puso. La vista
     // lo pregunta antes (_pedirAsistencia), así que acá no debería llegar.
     // La citación no afirma nada sobre la asistencia y pasa de largo.
-    if (tipo !== 'citacion' && !String(p.asistencia ?? '').trim()) {
+    // El recordatorio se manda ANTES de la diligencia, asi que por definicion
+    // no hay asistencia que registrar todavia; y tampoco afirma nada sobre
+    // ella -- dice cuando es la cita, no que la persona haya venido.
+    if (tipo !== 'citacion' && tipo !== 'recordatorio' && !String(p.asistencia ?? '').trim()) {
       throw new Error('Falta registrar si el trabajador compareció a la '
         + 'diligencia: sin ese dato el documento afirmaría que sí compareció.');
     }
@@ -245,6 +248,41 @@
       </div>
       ${anexo}`;
       showTitle = false;
+
+    } else if (tipo === 'recordatorio') {
+      // RECORDATORIO DE LA DILIGENCIA
+      //
+      // No es una segunda citacion y no repite los cargos: el motivo, los
+      // numerales y las pruebas ya van en la citacion, que es el documento
+      // que abre el proceso. Repetirlos aca significaria mandar el
+      // expediente otra vez por un canal mas, sin necesidad -- lo unico que
+      // esta nota tiene que resolver es que la persona sepa el dia, la hora
+      // y donde.
+      //
+      // El texto de lo que puede llevar y de lo que pasa si no viene va
+      // COPIADO de la citacion, palabra por palabra. Resumirlo con otras
+      // palabras seria que la empresa le diga dos cosas distintas sobre el
+      // mismo derecho, y la que vale es la de la citacion.
+      titulo = 'RECORDATORIO DE DILIGENCIA DE DESCARGOS';
+      // Propio: el `cargoTxt` de mas abajo vive dentro de la rama de la
+      // sancion, no en el ambito de construir().
+      const cargoRec = p.cargo || p.area || '';
+      cuerpo = `<p class="lugar2">${esc(cf.ciudad)}, ${hoy}</p>
+      <p>Señor(a)<br><strong>${esc(p.nombre)}</strong><br>C.C. ${esc(p.cc)}<br>Cargo: ${esc(cargoRec)}<br>Ciudad: ${esc(cf.ciudad)}</p>
+      <p><strong>ASUNTO: RECORDATORIO DE SU DILIGENCIA DE DESCARGOS</strong></p>
+      <p>Le recordamos que usted fue citado(a) a <strong>diligencia de descargos</strong>, la cual se llevará a cabo el <strong>${fechaConDia(p.fechaCitacion)}</strong> a las <strong>${esc(p.horaCitacion || '____')}</strong>, en las instalaciones de ${esc(cf.empresa)}, ante ${esc(cf.anteQuien || 'la Coordinación de Gestión Humana')}.</p>
+      <p>Esta comunicación <strong>no reemplaza la citación</strong> que ya le fue entregada ni modifica ninguno de sus términos: solo le recuerda la fecha y la hora.</p>
+      <p>Recuerde que puede presentarse a la diligencia con dos personas quienes actuarán como testigos de los descargos, los cuales tienen el fin único de observar el cumplimiento de las garantías constitucionales y legales en el proceso disciplinario que actualmente se tramita. Los mismos no tendrán ni voz ni voto en la diligencia, salvo que vayan a rendir testimonios como pruebas para su defensa.</p>
+      <p>La no comparecencia a los descargos constituye la renuncia a rendir las declaraciones sobre lo sucedido por parte del trabajador, entendiéndose así la renuncia a su derecho a la defensa.</p>
+      <p>Si por una causa justificada no puede presentarse en la fecha y hora señaladas, comuníquelo a ${esc(cf.anteQuien || 'la Coordinación de Gestión Humana')} <strong>antes</strong> de la diligencia.</p>
+      <div class="firmas-cit">
+        <div class="fc-col"><p>Atentamente,</p>
+          <div class="fc-sp">${cf.firmaImg ? `<img src="${cf.firmaImg}" alt="firma">` : ''}</div>
+          <p>NOMBRE: ${esc(quienFirma)}</p></div>
+        <div class="fc-col"><p>Enterado(a):</p><div class="fc-sp"></div>
+          <p>C.C: ${esc(p.cc || '____________')}<br>NOMBRE: ${esc(p.nombre || '____________')}<br>Fecha: ____________</p></div>
+      </div>`;
+      showTitle = true;
 
     } else if (tipo === 'acta') {
       const fechaDil = p.fechaActaDescargos || p.fechaDiligenciamiento || p.fechaCitacion;

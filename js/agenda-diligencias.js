@@ -104,6 +104,43 @@ function agSeMide(p) {
   return true;
 }
 
+// En qué va el recordatorio de la cita.
+//
+// Se mira el ÚLTIMO no anulado: mandar un recordatorio nuevo apaga el
+// anterior (lo hace kardex_pd_notificar), así que el que cuenta es el
+// vigente. Los estados, en el orden en que importan:
+//   'enterado'   la persona abrió el link y dejó constancia;
+//   'no_puede'   dijo que no va a poder, con su motivo;
+//   'visto'      lo abrió pero no contestó nada;
+//   'enviado'    tiene link vigente y no lo ha abierto;
+//   'vencido'    el link se venció sin que lo abriera;
+//   'sin_enviar' nunca se le mandó.
+//
+// 'visto' existe aparte de 'enviado' porque no son lo mismo para quien
+// prepara la diligencia: uno sabe que la persona vio el día, el otro no.
+function agRecordatorio(p) {
+  const todos = (p && p.recordatorios) || [];
+  const vivos = todos.filter((n) => n && !n.anulada_at);
+  if (!vivos.length) return { estado: 'sin_enviar' };
+  // El más reciente manda.
+  const n = vivos.slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+  if (n.firmada_at) return { estado: 'enterado', cuando: n.firmada_at };
+  if (n.rechazada_at) return { estado: 'no_puede', cuando: n.rechazada_at };
+  const vencido = n.token_expira_at && new Date(n.token_expira_at) < new Date();
+  if (n.primer_ingreso_at) return { estado: 'visto', cuando: n.primer_ingreso_at };
+  if (vencido) return { estado: 'vencido', cuando: n.token_expira_at };
+  return { estado: 'enviado', cuando: n.created_at };
+}
+
+const AG_RECORDATORIO_TEXTO = {
+  enterado: 'Quedó enterado',
+  no_puede: 'Dijo que no puede',
+  visto: 'Lo abrió, sin contestar',
+  enviado: 'Enviado, sin abrir',
+  vencido: 'El link se venció',
+  sin_enviar: 'Sin recordar',
+};
+
 // Normaliza una fila del listado a lo que la agenda necesita, y nada más.
 function agFila(p) {
   if (!p || !p.fecha_citacion) return null;
@@ -119,6 +156,7 @@ function agFila(p) {
     asistencia: p.asistencia || null,
     falta: String(p.falta || '').trim(),
     celular: String(p.celular || '').trim(),
+    recordatorio: agRecordatorio(p),
     seMide: agSeMide(p),
   };
 }
@@ -209,6 +247,8 @@ window.AgendaDiligencias = {
   hora: agHora,
   minutos: agMinutos,
   seMide: agSeMide,
+  recordatorio: agRecordatorio,
+  RECORDATORIO_TEXTO: AG_RECORDATORIO_TEXTO,
   fila: agFila,
   agendadas: agAgendadas,
   clasificar: agClasificar,

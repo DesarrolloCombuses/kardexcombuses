@@ -69,6 +69,7 @@ const NotificacionPublica = {
     document.getElementById('nt-cedula-titulo').textContent = {
       decision: 'Tienes una decisión de Gestión Humana',
       descargos: 'Tienes un acta para revisar y firmar',
+      recordatorio: 'Recordatorio de una cita con Gestión Humana',
     }[info.documento] || 'Tienes una citación de Gestión Humana';
     this._documento = info.documento || '';
     this._textoDeLaFirma();
@@ -116,6 +117,23 @@ const NotificacionPublica = {
     const aviso = document.getElementById('nt-aviso-legal');
     const boton = document.getElementById('nt-firmar-texto');
     if (!aviso || !boton) return;
+    // En el recordatorio la firma no es un recibido de la notificacion --
+    // esa ya se hizo con la citacion -- sino la constancia de que la persona
+    // vio el recordatorio. Llamarlo "recibido" aqui sugeriria que este
+    // documento es el que la notifica, y no lo es.
+    if (this._documento === 'recordatorio') {
+      aviso.innerHTML = 'Esto es solo un recordatorio de tu cita: <strong>no reemplaza la citación</strong> '
+        + 'que ya recibiste. Al firmar queda constancia de que viste el día y la hora. '
+        + 'Si no vas a poder asistir, dilo con el botón de abajo y escribe por qué.';
+      boton.textContent = 'Ya quedé enterado';
+      // En un recordatorio "no quiero firmar" no es lo que la persona va a
+      // querer decir: lo que tiene que poder decir es que no va a poder ir.
+      const noFirmo = document.getElementById('nt-no-firmo-texto');
+      const pregunta = document.getElementById('nt-motivo-pregunta');
+      if (noFirmo) noFirmo.textContent = 'No voy a poder asistir';
+      if (pregunta) pregunta.textContent = '¿Por qué no vas a poder asistir?';
+      return;
+    }
     if (this._documento === 'descargos') {
       aviso.innerHTML = 'Tu firma dice que <strong>lo que quedó escrito es lo que tú declaraste</strong> '
         + 'en la diligencia. No significa que estés de acuerdo con que la empresa te sancione. '
@@ -202,9 +220,10 @@ const NotificacionPublica = {
     const ya = document.getElementById('nt-ya');
     const bloque = document.getElementById('nt-bloque-firma');
     if (r.firmada_at) {
-      ya.textContent = (this._documento === 'descargos'
-        ? 'Ya firmaste esta acta el '
-        : 'Ya firmaste el recibido de este documento el ')
+      ya.textContent = ({
+        descargos: 'Ya firmaste esta acta el ',
+        recordatorio: 'Ya dijiste que quedaste enterado de la cita, el ',
+      }[this._documento] || 'Ya firmaste el recibido de este documento el ')
         + this._fechaHora(r.firmada_at) + '. No hay que hacer nada más.';
       ya.classList.remove('hidden');
       bloque.classList.add('hidden');
@@ -403,10 +422,18 @@ const NotificacionPublica = {
     // refleja lo que declaró, eso es una objecion al contenido y Gestion
     // Humana tiene que resolverla antes de decidir. Prometerle que "vale
     // igual" seria decirle que su objecion no cambia nada.
-    this._gracias('Quedó anotado', this._documento === 'descargos'
-      ? 'Registramos que no firmaste el acta y lo que escribiste. Tus palabras quedan en el '
-        + 'expediente, y Gestión Humana tiene que revisar lo que señalaste antes de decidir.'
-      : 'Registramos que no quisiste firmar y lo que escribiste. La notificación vale igual: '
+    // En el recordatorio no se le puede prometer que la cita se mueve: eso
+    // lo decide Gestion Humana. Decirle "quedo anotado" a secas lo dejaria
+    // creyendo que ya no tiene que ir, y la inasistencia tiene las
+    // consecuencias que dice la citacion.
+    this._gracias('Quedó anotado', {
+      descargos: 'Registramos que no firmaste el acta y lo que escribiste. Tus palabras quedan en el '
+        + 'expediente, y Gestión Humana tiene que revisar lo que señalaste antes de decidir.',
+      recordatorio: 'Registramos lo que escribiste y Gestión Humana lo va a ver. Ojo: esto NO '
+        + 'cambia por sí solo la fecha de la diligencia. Mientras no te avisen que se movió, '
+        + 'la cita sigue en pie el día y la hora que dice la citación.',
+    }[this._documento]
+      || 'Registramos que no quisiste firmar y lo que escribiste. La notificación vale igual: '
         + 'el documento se entiende recibido, y tu razón queda en el expediente con tus palabras.');
   },
 

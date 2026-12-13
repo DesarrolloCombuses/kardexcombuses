@@ -189,12 +189,12 @@ Router.register('agenda-diligencias', {
     // de nivel superior sí queda visible para los demás scripts clásicos, no
     // así en window). Se reusa a propósito: ese archivo dice que las etiquetas
     // de estado van en un solo sitio para que no puedan discrepar.
-    const tabla = (filas, columnaFecha) => {
+    const tabla = (filas, columnaFecha, conRecordatorio) => {
       if (!filas.length) return '';
       return `<div class="table-wrap"><table class="table">
         <thead><tr>
           <th>${columnaFecha}</th><th>Hora</th><th>Nombre</th><th>C.C.</th>
-          <th>Cargo</th><th>Falta</th><th>Estado</th>
+          <th>Cargo</th><th>Falta</th><th>Estado</th>${conRecordatorio ? '<th>Recordatorio</th>' : ''}
         </tr></thead>
         <tbody>${filas.map((f) => {
     const dias = AgendaDiligencias.diasHasta(hoy, f.fecha);
@@ -211,12 +211,16 @@ Router.register('agenda-diligencias', {
             <td>${agvEsc(f.cargo || '—')}</td>
             <td>${agvEsc(f.falta || '—')}</td>
             <td>${agvEsc(PD_ESTADOS[f.estado] ? PD_ESTADOS[f.estado].label : f.estado)}</td>
+            ${conRecordatorio ? `<td><span class="agv-rec" data-rec="${agvEsc(f.recordatorio.estado)}">${
+    agvEsc(AgendaDiligencias.RECORDATORIO_TEXTO[f.recordatorio.estado] || f.recordatorio.estado)}</span></td>` : ''}
           </tr>`;
   }).join('')}</tbody></table></div>`;
     };
 
-    const proximas = tabla(g.proximas, 'Fecha de la cita');
-    const pendientes = tabla(g.sinResolver, 'Se citó para');
+    // La columna de recordatorio solo en «Quienes vienen»: en una cita que ya
+    // paso, saber si se le recordo no cambia nada de lo que hay que hacer.
+    const proximas = tabla(g.proximas, 'Fecha de la cita', true);
+    const pendientes = tabla(g.sinResolver, 'Se citó para', false);
 
     document.getElementById('agv-cuerpo').innerHTML = `
       <div class="modal-section">
@@ -242,6 +246,7 @@ Router.register('agenda-diligencias', {
           <span>${agvEsc(f.nombre || 'Sin nombre')}${f.cargo ? ` — ${agvEsc(f.cargo)}` : ''}</span>
           ${f.falta ? `<small>${agvEsc(f.falta)}</small>` : ''}
           ${f.asistencia ? `<small>Asistencia: ${agvEsc(f.asistencia === 'si' ? 'sí se presentó' : 'no se presentó')}</small>` : ''}
+          <small>Recordatorio: ${agvEsc(AgendaDiligencias.RECORDATORIO_TEXTO[f.recordatorio.estado] || f.recordatorio.estado)}</small>
         </li>`).join('')}</ul>`
       : '<p class="agv-vacio">Ese día no hay ninguna diligencia citada.</p>';
 

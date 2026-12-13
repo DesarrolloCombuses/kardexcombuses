@@ -3516,3 +3516,21 @@ label.er-label { display: block; font-size: 0.89rem; }
   .agv-cal-dia li { padding: 0.05rem 0.15rem; gap: 0.15rem; }
   .agv-mes-titulo { min-width: 100%; order: -1; }
 }
+
+/* El estado del recordatorio en «Quienes vienen». Tres tonos y no seis: lo
+   unico que cambia lo que hay que hacer es si la persona contesto (verde),
+   si dijo que no puede (ambar, hay que decidir algo) o si todavia no se
+   sabe (gris). Pintar seis colores distintos seria pedirle a la vista que
+   recuerde una clave en vez de leer la palabra, que ya esta escrita. */
+.agv-rec {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  background: var(--slate-100);
+  color: var(--slate-600);
+}
+.agv-rec[data-rec="enterado"] { background: var(--success-bg); color: var(--success-text); }
+.agv-rec[data-rec="no_puede"] { background: #fdf0d8; color: #8a5a00; }
+.agv-rec[data-rec="vencido"] { background: var(--danger-bg); color: var(--danger-text); }

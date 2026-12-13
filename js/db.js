@@ -2870,9 +2870,16 @@ const DB = {
   async getAgendaDiligencias(desdeIso, hastaIso) {
     let q = window.supabaseClient
       .from('kardex_procesos_disciplinarios')
+      // Se traen tambien las notificaciones del proceso para saber si ya se
+      // le recordo la cita y que contesto. Se filtra por documento aca
+      // mismo y no en JS: sin el filtro vendrian tambien la citacion, el
+      // acta y la decision, que esta pantalla no usa.
       .select('id, fecha_citacion, hora_citacion, empleado_nombre, empleado_cedula,'
         + ' empleado_cargo, empleado_area, celular, estado, asistencia, falta,'
-        + ' importado_en, created_at')
+        + ' importado_en, created_at,'
+        + ' recordatorios:kardex_pd_notificaciones(firmada_at, rechazada_at, anulada_at,'
+        + ' token_expira_at, primer_ingreso_at, created_at)')
+      .eq('kardex_pd_notificaciones.documento', 'recordatorio')
       .not('fecha_citacion', 'is', null);
     if (desdeIso) q = q.gte('fecha_citacion', desdeIso);
     if (hastaIso) q = q.lte('fecha_citacion', hastaIso);
