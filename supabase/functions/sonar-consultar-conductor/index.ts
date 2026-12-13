@@ -27,6 +27,11 @@
 //   - hay un campo `dr_status` entre `dr_mId` y `dr_mIdValids` que no se
 //     mandaba; el orden de la secuencia importa.
 //
+// Y un tercero, que se descubrió después y es el que dejaba los rechazos
+// con "Parametros no válidos": `dr_email` valida el formato, le hace falta
+// una arroba. La base del conductor (`BASE 3`) se manda en `dr_address`,
+// que es texto libre -- ver el bloque del alta más abajo.
+//
 // Por qué busca en TODAS las cuentas y no solo en la de su ruta
 // -------------------------------------------------------------
 // Combuses tiene más de una cuenta en Sonar, cada una con su propia flota, y
@@ -377,7 +382,7 @@ export default {
 
     const { data: empleado, error: empErr } = await ctx.supabase
       .from("employees")
-      .select("id, cedula, nombre, cargo, ruta, base, telefono")
+      .select("id, cedula, nombre, cargo, ruta, base, telefono, email_personal")
       .eq("id", employeeId)
       .single();
     if (empErr || !empleado) {
@@ -428,10 +433,31 @@ export default {
             .select("lugar_residencia, barrio")
             .eq("employee_id", employeeId)
             .maybeSingle();
-          const direccion = [perfil?.lugar_residencia, perfil?.barrio].filter(Boolean).join(", ");
-          // Combuses no usa dr_email para un correo: lo usa para ver de un
-          // vistazo, dentro de Sonar, a qué base pertenece el conductor.
-          const dr_email = empleado.base ? `BASE ${String(empleado.base).trim().toUpperCase()}` : "";
+          const residencia = [perfil?.lugar_residencia, perfil?.barrio].filter(Boolean).join(", ");
+
+          // La base va en dr_address, NO en dr_email
+          // ------------------------------------------
+          // A Combuses le interesa ver, dentro de Sonar, a qué base
+          // pertenece cada conductor, y para eso se venía usando dr_email
+          // (`BASE 3`). Pero dr_email es el único campo del contrato con
+          // formato obligatorio: el servicio le exige una arroba, y un
+          // texto como "BASE 3" es justo lo que hacía rebotar el alta con
+          // "Parametros no válidos". Ningún alta pasó nunca por ahí desde
+          // que el endpoint correcto empezó a responder.
+          //
+          // dr_address es texto libre, así que la base se escribe ahí, que
+          // es donde se ve igual de bien. La residencia queda de respaldo
+          // para quien no tiene base, para no mandar la dirección vacía.
+          const baseTexto = empleado.base
+            ? `BASE ${String(empleado.base).trim().toUpperCase()}`
+            : "";
+          const direccion = baseTexto || residencia;
+
+          // Y en dr_email, un correo de verdad -- solo si lo parece. No se
+          // inventa ninguno: si el empleado no tiene, va vacío, que es lo
+          // que el servicio acepta para un campo opcional.
+          const correo = String(empleado.email_personal || "").trim();
+          const dr_email = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(correo) ? correo : "";
           const telefono = String(empleado.telefono || "");
 
           let alta: ResultadoAlta;
