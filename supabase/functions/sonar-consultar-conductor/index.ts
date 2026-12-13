@@ -295,6 +295,8 @@ const RECORTES: Record<string, string> = {
   id_menos_uno: "el id en -1 en vez de 0",
   nombre_corto: "solo el primer nombre",
   minimo_con_movil: "lo mínimo más el vehículo",
+  ws_completo: "el otro usuario de Sonar",
+  ws_sin_valids: "el otro usuario de Sonar y sin la lista de vehículos",
   sin_valids: "la lista de vehículos autorizados",
   sin_base_ni_correo: "la base ni el correo",
   sin_telefono: "la base, el correo ni el teléfono",
@@ -330,10 +332,18 @@ const nlDoble = "\n\n";
 // cuenta: las flotas (GET_FleetList) y los móviles (GET_MobileList). Un alta
 // puede estar rebotando por nombrar algo que allá no existe, y eso no se
 // adivina desde aquí.
-async function pideLista(cuentaKey: string, operacion: string, params: string): Promise<string> {
+async function pideLista(
+  cuentaKey: string,
+  operacion: string,
+  params: string,
+  // Para comparar permisos: el proyecto tiene otro par de credenciales
+  // (SONAR_WS_USER/SONAR_WS_PASSWORD) cuyo uso no estaba documentado, y
+  // puede ser el que sí tiene las funciones de escritura.
+  credenciales?: { user: string; password: string },
+): Promise<string> {
   const cuenta = SONAR_ACCOUNTS[cuentaKey];
-  const user = Deno.env.get(cuenta.userEnv);
-  const password = Deno.env.get(cuenta.passwordEnv);
+  const user = credenciales?.user ?? Deno.env.get(cuenta.userEnv);
+  const password = credenciales?.password ?? Deno.env.get(cuenta.passwordEnv);
   if (!user || !password) return "(faltan las credenciales en el servidor)";
   const envelope =
     '<?xml version="1.0" encoding="utf-8"?>' +
@@ -628,7 +638,24 @@ export default {
           const movil = (moviles.match(/<mId>([^<]+)<\/mId>/) || [])[1] || "";
           const primerNombre = (empleado.nombre || "").trim().split(/\s+/)[0] || "CONDUCTOR";
 
-          const intentos: { variante: string; datos: DatosAlta }[] = [
+          // El otro par de credenciales, si está configurado.
+          const wsUser = Deno.env.get("SONAR_WS_USER") || "";
+          const wsPassword = Deno.env.get("SONAR_WS_PASSWORD") || "";
+          const conWs = wsUser && wsPassword ? { user: wsUser, password: wsPassword } : null;
+          if (conWs) {
+            await guardaDiagnostico(ctx.supabase, {
+              employee_id: employeeId, cuenta: esperada, fleet_id: fleetId, paso: "lectura",
+              variante: "GET_FleetList_con_WS",
+              respuesta: (await pideLista(esperada, "GET_FleetList", "<AccountId></AccountId>", conWs)).slice(0, 8000),
+            });
+          }
+
+          type Intento = {
+            variante: string;
+            datos: DatosAlta;
+            credenciales?: { user: string; password: string };
+          };
+          const intentos: Intento[] = [
             ...(movil
               ? [
                 { variante: "con_movil", datos: { ...datosBase, dr_mId: movil, dr_mIdValids: [movil] } },
@@ -647,6 +674,13 @@ export default {
                 sinValids: !movil,
               },
             },
+            // Y por último, lo mismo pero con el otro par de credenciales.
+            ...(conWs
+              ? [
+                { variante: "ws_completo", datos: { ...datosBase }, credenciales: conWs },
+                { variante: "ws_sin_valids", datos: { ...datosBase, sinValids: true }, credenciales: conWs },
+              ]
+              : []),
           ];
 
           let alta: ResultadoAlta = {
@@ -656,7 +690,11 @@ export default {
           let varianteQuePaso = "";
           for (const intento of intentos) {
             try {
-              alta = await sonarAlta(user, password, intento.datos);
+              alta = await sonarAlta(
+                intento.credenciales?.user ?? user,
+                intento.credenciales?.password ?? password,
+                intento.datos,
+              );
             } catch (err) {
               alta = { ok: false, status: "", description: "Error de red: " + String((err as Error)?.message || err),
                        errorCode: "", regId: "", httpStatus: 0, raw: "", enviadoSinClaves: "" };
