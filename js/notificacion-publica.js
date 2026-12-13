@@ -66,9 +66,12 @@ const NotificacionPublica = {
 
     // Antes de la cédula solo se dice QUÉ clase de documento es. Ni de quién
     // es, ni qué dice.
-    document.getElementById('nt-cedula-titulo').textContent = info.documento === 'decision'
-      ? 'Tienes una decisión de Gestión Humana'
-      : 'Tienes una citación de Gestión Humana';
+    document.getElementById('nt-cedula-titulo').textContent = {
+      decision: 'Tienes una decisión de Gestión Humana',
+      descargos: 'Tienes un acta para revisar y firmar',
+    }[info.documento] || 'Tienes una citación de Gestión Humana';
+    this._documento = info.documento || '';
+    this._textoDeLaFirma();
     this._mostrar('nt-paso-cedula');
 
     document.getElementById('nt-form-cedula').addEventListener('submit', (e) => {
@@ -96,6 +99,36 @@ const NotificacionPublica = {
       document.getElementById('nt-form-firma').classList.remove('hidden');
     });
     document.getElementById('nt-guardar-copia').addEventListener('click', () => this._guardarCopia());
+  },
+
+  // QUE DICE LA FIRMA, QUE NO ES LO MISMO EN LOS TRES DOCUMENTOS
+  //
+  // En la citación y en la decisión la firma es un recibido: el RIT (art.
+  // 106 num. 10) solo pide constancia de que le llegó. En el acta de
+  // descargos la firma dice otra cosa -- que lo escrito es lo que declaró --
+  // y de eso depende que el acta sirva de prueba. Decirle "firma el
+  // recibido" sobre un acta sería pedirle que firme una cosa llamándola
+  // otra, y es justo lo que después sirve para tumbar la sanción.
+  //
+  // El texto es de este archivo, no de la base: nada de lo que escriba
+  // Gestión Humana llega a este innerHTML.
+  _textoDeLaFirma() {
+    const aviso = document.getElementById('nt-aviso-legal');
+    const boton = document.getElementById('nt-firmar-texto');
+    if (!aviso || !boton) return;
+    if (this._documento === 'descargos') {
+      aviso.innerHTML = 'Tu firma dice que <strong>lo que quedó escrito es lo que tú declaraste</strong> '
+        + 'en la diligencia. No significa que estés de acuerdo con que la empresa te sancione. '
+        + 'Si algo no es lo que dijiste, <strong>no lo firmes</strong>: usa el botón de abajo y escribe '
+        + 'qué está mal. Queda escrito y Gestión Humana tiene que revisarlo.';
+      boton.textContent = 'Firmar el acta';
+      return;
+    }
+    aviso.innerHTML = 'Tu firma solo dice que <strong>recibiste</strong> este documento y que lo '
+      + 'leíste. No significa que estés de acuerdo con lo que dice. Si no quieres '
+      + 'firmar, puedes decirlo con el botón de abajo: la notificación vale igual '
+      + 'y queda escrito que te negaste y por qué.';
+    boton.textContent = 'Firmar el recibido';
   },
 
   _aviso(titulo, texto) {
@@ -169,7 +202,9 @@ const NotificacionPublica = {
     const ya = document.getElementById('nt-ya');
     const bloque = document.getElementById('nt-bloque-firma');
     if (r.firmada_at) {
-      ya.textContent = 'Ya firmaste el recibido de este documento el '
+      ya.textContent = (this._documento === 'descargos'
+        ? 'Ya firmaste esta acta el '
+        : 'Ya firmaste el recibido de este documento el ')
         + this._fechaHora(r.firmada_at) + '. No hay que hacer nada más.';
       ya.classList.remove('hidden');
       bloque.classList.add('hidden');
@@ -364,9 +399,15 @@ const NotificacionPublica = {
       return;
     }
 
-    this._gracias('Quedó anotado',
-      'Registramos que no quisiste firmar y lo que escribiste. La notificación vale igual: '
-      + 'el documento se entiende recibido, y tu razón queda en el expediente con tus palabras.');
+    // En el acta la negativa no es un "vale igual": si dice que el acta no
+    // refleja lo que declaró, eso es una objecion al contenido y Gestion
+    // Humana tiene que resolverla antes de decidir. Prometerle que "vale
+    // igual" seria decirle que su objecion no cambia nada.
+    this._gracias('Quedó anotado', this._documento === 'descargos'
+      ? 'Registramos que no firmaste el acta y lo que escribiste. Tus palabras quedan en el '
+        + 'expediente, y Gestión Humana tiene que revisar lo que señalaste antes de decidir.'
+      : 'Registramos que no quisiste firmar y lo que escribiste. La notificación vale igual: '
+        + 'el documento se entiende recibido, y tu razón queda en el expediente con tus palabras.');
   },
 
   _gracias(titulo, texto) {

@@ -137,7 +137,9 @@
       <div class="nt-estado-firmado hidden" id="nt-ya"></div>
 
       <div id="nt-bloque-firma">
-        <div class="nt-aviso-legal">
+        <!-- El texto lo pone notificacion-publica.js: en el acta de
+             descargos la firma dice algo distinto de "recibí". -->
+        <div class="nt-aviso-legal" id="nt-aviso-legal">
           Tu firma solo dice que <strong>recibiste</strong> este documento y que lo
           leíste. No significa que estés de acuerdo con lo que dice. Si no quieres
           firmar, puedes decirlo con el botón de abajo: la notificación vale igual
@@ -152,7 +154,7 @@
               <button type="button" class="btn-secondary" id="nt-firma-limpiar">Borrar firma</button>
             </div>
           </div>
-          <button type="submit" class="btn-block" id="nt-firmar"><span>Firmar el recibido</span></button>
+          <button type="submit" class="btn-block" id="nt-firmar"><span id="nt-firmar-texto">Firmar el recibido</span></button>
           <button type="button" class="btn-secondary btn-block" id="nt-no-firmo">No quiero firmar</button>
           <p id="nt-msg-firma" class="form-msg"></p>
         </form>

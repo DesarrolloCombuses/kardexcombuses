@@ -130,6 +130,80 @@ function pdDecisionDeEscala(texto) {
   return null;
 }
 
+// Las preguntas con que se abre y se cierra una diligencia de descargos.
+//
+// No son del RIT: son la practica de Gestion Humana, leida de los 298
+// cuestionarios ya escritos. Se ofrecen de un clic porque son las mismas
+// siempre y escribirlas a mano cada vez es como se terminan omitiendo --
+// y la que de verdad importa es la ultima: sin preguntarle si quiere
+// agregar algo, el acta no muestra que se le dio la ultima palabra.
+const PD_PREGUNTAS_APERTURA = [
+  'Manifieste sus generales de ley: nombre completo, numero de cedula, edad, cargo que desempena y antiguedad en la empresa.',
+  '¿Conoce el motivo por el cual fue citado a esta diligencia de descargos?',
+  'Manifieste de manera libre y espontanea su version sobre los hechos por los cuales fue citado.',
+];
+
+const PD_PREGUNTAS_CIERRE = [
+  '¿Tiene pruebas que aportar para su defensa? Indique cuales y como las allega.',
+  '¿Desea agregar algo mas a la presente diligencia?',
+];
+
+// Intenta partir un acta de texto libre en preguntas y respuestas.
+//
+// Los 298 cuestionarios viejos usan cuatro convenciones distintas: 137
+// marcan la respuesta con "R/", 93 escriben "RESPUESTA", 43 "PREGUNTA" y
+// 103 no marcan nada. Por eso esto NO se corre solo sobre la base: parte el
+// texto, lo muestra, y se guarda unicamente si quien lo lee lo aprueba. Una
+// respuesta debajo de la pregunta equivocada en un acta firmada es peor que
+// el texto corrido que ya esta.
+//
+// Devuelve null cuando no reconoce al menos dos preguntas: con una sola no
+// hay nada que partir y vale mas dejar el texto quieto.
+function pdPartirActa(texto) {
+  const lineas = String(texto || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lineas.length) return null;
+  const esRespuesta = (l) => /^(r\s*\/|r\s*:|rta\.?\s*:?|respuesta\s*:?)/i.test(l);
+  const esPregunta = (l) => /^(pregunta\s*(n[°o]?\s*)?\d*\s*[:.\-)]?|p\s*\/|p\s*:)/i.test(l)
+    || /^\d+\s*[.)\-]\s*[¿\w]/.test(l)
+    || /\?\s*$/.test(l);
+  const limpiar = (l) => l
+    .replace(/^(pregunta\s*(n[°o]?\s*)?\d*\s*[:.\-)]?|p\s*\/|p\s*:)\s*/i, '')
+    .replace(/^(r\s*\/|r\s*:|rta\.?\s*:?|respuesta\s*:?)\s*/i, '')
+    // El numero de la pregunta se quita: el acta las vuelve a numerar y
+    // si no, imprime "PREGUNTA 1: 1. ¿Donde estaba?".
+    .replace(/^\d+\s*[.)\-]\s*/, '')
+    .trim();
+  const filas = [];
+  let suelto = [];
+  lineas.forEach((l) => {
+    if (esRespuesta(l)) {
+      const txt = limpiar(l);
+      if (filas.length) {
+        filas[filas.length - 1].respuesta = [filas[filas.length - 1].respuesta, txt].filter(Boolean).join(' ');
+      } else if (txt) {
+        filas.push({ pregunta: '(sin pregunta en el texto original)', respuesta: txt });
+      }
+      return;
+    }
+    if (esPregunta(l)) {
+      filas.push({ pregunta: limpiar(l), respuesta: '' });
+      return;
+    }
+    // Linea sin marca: es la continuacion de la ultima respuesta si ya hay
+    // una pregunta abierta, y si no, texto de encabezado que se guarda
+    // aparte para no perderlo.
+    if (filas.length) {
+      const u = filas[filas.length - 1];
+      u.respuesta = [u.respuesta, l].filter(Boolean).join(' ');
+    } else {
+      suelto.push(l);
+    }
+  });
+  const conPregunta = filas.filter((f) => f.pregunta && !/^\(sin pregunta/.test(f.pregunta));
+  if (conPregunta.length < 2) return null;
+  return { filas, suelto: suelto.join(' ') };
+}
+
 // Número de la falta dentro del Art. 108. `falta` se guarda como texto
 // ("12. No reportar las novedades…") porque así venía del programa anterior.
 function pdNumeroFalta(texto) {
@@ -1565,9 +1639,15 @@ Router.register('procesos-disciplinarios', {
 
       <div class="modal-section">
         <h3 class="modal-section-title">Notificación por link</h3>
-        <p class="muted" style="margin:0 0 0.7rem">Al celular le llega un mensaje que no cuenta de qué se trata, con un link. Lo abre con su cédula, lee el documento y firma el recibido ahí mismo. Queda la hora del servidor, el aparato y la huella del documento exacto que vio.</p>
+        <p class="muted" style="margin:0 0 0.7rem">Al celular le llega un mensaje que no cuenta de qué se trata, con un link. Lo abre con su cédula, lee el documento y firma ahí mismo. Queda la hora del servidor, el aparato y la huella del documento exacto que vio.</p>
+        <!-- Firmar el acta por link NO es rendir descargos por link: la
+             diligencia del Art. 106 es presencial y la conduce quien la
+             dirige. Esto sirve para la constancia de que lo escrito es lo
+             que declaró, y para la firma cuando se fue sin firmar. -->
+        <p class="muted" style="margin:0 0 0.7rem">En el acta la firma dice algo distinto: que lo que quedó escrito es lo que él declaró. La diligencia sigue siendo presencial — esto es para la constancia, o para cuando se fue sin firmar.</p>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
           <button type="button" class="btn-secondary" data-pd-notificar="citacion">Notificar la citación</button>
+          <button type="button" class="btn-secondary" data-pd-notificar="descargos"${p.asistencia ? '' : ' disabled title="Registra primero si compareció"'}>Firmar el acta de descargos</button>
           <button type="button" class="btn-secondary" data-pd-notificar="decision"${p.tipo_decision ? '' : ' disabled title="Registra primero la decisión"'}>Notificar la decisión</button>
         </div>
         <div id="pd-notif-lista" class="pd-notifs"><p class="muted" style="margin:0.8rem 0 0">Cargando…</p></div>
@@ -1682,6 +1762,7 @@ Router.register('procesos-disciplinarios', {
     document.getElementById('pd-editar').addEventListener('click', () => this._editar(p));
     document.getElementById('pd-borrar').addEventListener('click', () => this._borrar(p));
     document.getElementById('pd-paso-descargos').addEventListener('submit', (e) => this._guardarDescargos(e, p));
+    this._montarPreguntas(p);
     document.getElementById('pd-paso-decision').addEventListener('submit', (e) => this._guardarDecision(e, p));
     document.getElementById('pd-decision-tipo').addEventListener('change', () => {
       this._toggleSuspension();
@@ -1798,7 +1879,29 @@ Router.register('procesos-disciplinarios', {
             <label>Hora de cierre<input type="time" id="pd-hora-fin" value="${pdHora(p.hora_descargos_fin)}" /></label>
           </div>
           <label>Quién dirige la diligencia<input type="text" id="pd-dirige" value="${pdEsc(p.dirige_descargos || '')}" /></label>
-          <label>Cuestionario de descargos (preguntas y respuestas)<textarea id="pd-acta" rows="7" placeholder="Pregunta…&#10;R/ …">${pdEsc(p.acta_descargos || '')}</textarea></label>
+          <!-- El cuestionario, pregunta por pregunta. Lo pinta
+               _pintarPreguntas() desde this._preguntas, no desde el DOM:
+               añadir o mover una fila repinta la lista, y leer los valores
+               del DOM antes de repintar es lo que evita perder lo que se
+               está escribiendo. -->
+          <div class="pd-cuest">
+            <span class="er-label">Cuestionario de descargos</span>
+            <p class="pd-pista" style="margin:0.1rem 0 0.6rem">Una pregunta por cada hecho: el Art. 106 num. 2 del RIT da derecho a ser oído sobre todos, y con un solo párrafo no hay cómo mostrar que se preguntó por cada uno.</p>
+            <div id="pd-preguntas"></div>
+            <div class="pd-cuest-botones">
+              <button type="button" class="btn-secondary" id="pd-preg-add">Añadir pregunta</button>
+              <button type="button" class="btn-secondary" id="pd-preg-arranque">Poner las de apertura y cierre</button>
+              <button type="button" class="btn-secondary" id="pd-preg-faltas">Una por cada falta</button>
+            </div>
+            <details class="pd-cuest-libre"${(p.acta_descargos || '').trim() && !(p.preguntas || []).length ? ' open' : ''}>
+              <summary>Texto libre del acta${(p.acta_descargos || '').trim() ? ' — este proceso tiene uno escrito' : ''}</summary>
+              <textarea id="pd-acta" rows="7" placeholder="Pregunta…&#10;R/ …">${pdEsc(p.acta_descargos || '')}</textarea>
+              <div class="pd-cuest-botones">
+                <button type="button" class="btn-secondary" id="pd-preg-partir">Partirlo en preguntas y respuestas</button>
+              </div>
+              <p class="form-msg" id="pd-msg-partir">Si arriba hay preguntas, el acta se imprime con ellas y este texto no sale. Se conserva igual: es el acta de los procesos que vienen del programa anterior.</p>
+            </details>
+          </div>
           <div><button type="submit" class="btn-secondary">Guardar descargos</button><p id="pd-msg-descargos" class="form-msg"></p></div>
         </form>
       </div>
@@ -1970,6 +2073,13 @@ Router.register('procesos-disciplinarios', {
       horaActaDescargos: pdHora(p.hora_descargos_inicio),
       horaDiligenciamiento: pdHora(p.hora_descargos_fin),
       acta: p.acta_descargos || '',
+      // El cuestionario estructurado. La plantilla lo prefiere sobre `acta`
+      // cuando viene con algo; los 298 procesos que solo tienen texto libre
+      // llegan con la lista vacía y se imprimen igual que siempre.
+      preguntas: (p.preguntas || [])
+        .slice()
+        .sort((a, b) => (a.orden || 0) - (b.orden || 0))
+        .map((q) => ({ pregunta: q.pregunta || '', respuesta: q.respuesta || '' })),
       disciplinario: p.dirige_descargos || '',
       tipoDecision: p.tipo_decision || '',
       antecedentes: p.antecedentes || '',
@@ -2080,7 +2190,8 @@ Router.register('procesos-disciplinarios', {
     }
 
     caja.innerHTML = lista.map((n) => {
-      const cual = n.documento === 'decision' ? 'Decisión' : 'Citación';
+      const cual = { decision: 'Decisión', descargos: 'Acta de descargos' }[n.documento]
+        || 'Citación';
       const tags = [];
       let detalle;
 
@@ -2174,7 +2285,7 @@ Router.register('procesos-disciplinarios', {
   // es -- citacion o decision --, así que acá se traduce. Son dos nombres para
   // lo mismo y no se unifican: el de la base es el del RIT, y el de PD_DOCS
   // viene del programa anterior, donde ya hay 471 procesos escritos.
-  _PLANTILLA: { citacion: 'citacion', decision: 'sancion' },
+  _PLANTILLA: { citacion: 'citacion', descargos: 'acta', decision: 'sancion' },
 
   // El tope del documento que se puede notificar. Una citación con las seis
   // pruebas incrustadas pesa un par de megas; por encima de esto la persona
@@ -2185,10 +2296,28 @@ Router.register('procesos-disciplinarios', {
   async _notificar(p, documento) {
     const plantilla = this._PLANTILLA[documento];
     if (!plantilla) return;
-    const cual = documento === 'decision' ? 'la decisión' : 'la citación';
+    const cual = { decision: 'la decisión', descargos: 'el acta de la diligencia de descargos' }[documento]
+      || 'la citación';
 
     if (documento === 'decision' && !String(p.tipo_decision || '').trim()) {
       alert('Primero hay que registrar la decisión en el paso 3. Sin eso no hay documento que notificar.');
+      return;
+    }
+    // El acta AFIRMA que la persona compareció (o que no lo hizo). Mandarla
+    // a firmar sin eso registrado seria pedirle que firme un documento que
+    // afirma un hecho que nadie anotó.
+    if (documento === 'descargos' && !String(p.asistencia || '').trim()) {
+      alert('Falta registrar si el trabajador compareció a la diligencia. '
+        + 'Está en el paso 2, en «¿Compareció?».');
+      return;
+    }
+    // Un acta de comparecencia sin cuestionario es una hoja que dice que la
+    // diligencia se hizo y no muestra ni una pregunta. Firmarla no prueba
+    // nada y deja escrito que no se le preguntó nada.
+    if (documento === 'descargos' && p.asistencia === 'si'
+        && !(p.preguntas || []).length && !String(p.acta_descargos || '').trim()) {
+      alert('El acta no tiene ni una pregunta escrita. Llena el cuestionario del paso 2 '
+        + 'antes de mandarla a firmar: un acta en blanco firmada deja escrito que no se le preguntó nada.');
       return;
     }
     // El acta y la decisión AFIRMAN que la persona compareció. Notificar una
@@ -2203,9 +2332,12 @@ Router.register('procesos-disciplinarios', {
     const previa = (this._notifs || []).find((n) => n.documento === documento
       && !n.firmada_at && !n.rechazada_at && !n.anulada_at && !n.vencida);
 
-    if (!confirm(`Se le va a notificar ${cual} a ${p.empleado_nombre || 'esta persona'} por WhatsApp.\n\n`
+    if (!confirm(`Se le va a mandar ${cual} a ${p.empleado_nombre || 'esta persona'} por WhatsApp.\n\n`
       + 'El mensaje no cuenta de qué se trata: lleva un link que solo se abre con su cédula. '
-      + 'Ahí lee el documento y firma el recibido, y queda la hora del servidor.\n\n'
+      + (documento === 'descargos'
+        ? 'Ahí lee el acta completa, pregunta por pregunta, y la firma. Su firma dice que eso es lo que declaró.'
+        : 'Ahí lee el documento y firma el recibido, y queda la hora del servidor.')
+      + '\n\n'
       + 'El link dura 30 días.'
       + (previa ? '\n\nOJO: ya hay un link de este mismo documento sin firmar. Se va a apagar y queda solo el nuevo.' : '')
       + '\n\n¿Seguir?')) return;
@@ -3020,7 +3152,11 @@ Router.register('procesos-disciplinarios', {
 
   // ---- Guardar los pasos -------------------------------------------------
 
-  async _guardarPaso(e, p, campos, msgId, estadoSugerido) {
+  // `extra` es trabajo que va en el mismo clic y en otra tabla (hoy, el
+  // cuestionario de descargos). Se corre DESPUES de guardar la fila: si
+  // falla, lo de la fila ya quedó y el mensaje tiene que decir qué parte
+  // no se guardó, no un "no se pudo" que deja sin saber qué hay en la base.
+  async _guardarPaso(e, p, campos, msgId, extra) {
     e.preventDefault();
     const msg = document.getElementById(msgId);
     msg.textContent = '';
@@ -3028,6 +3164,16 @@ Router.register('procesos-disciplinarios', {
     Loading.show('Guardando…');
     try {
       await DB.guardarProcesoDisciplinario(campos, p.id);
+      if (extra) {
+        try {
+          await extra();
+        } catch (err) {
+          msg.textContent = 'Se guardaron las fechas, pero el cuestionario no: '
+            + pdMensajeError(err) + ' Vuelve a darle a Guardar.';
+          msg.className = 'form-msg error';
+          return;
+        }
+      }
       await this._load();
       msg.textContent = 'Guardado.';
       msg.className = 'form-msg success';
@@ -3040,8 +3186,187 @@ Router.register('procesos-disciplinarios', {
     }
   },
 
+  // ---- El cuestionario de descargos, pregunta por pregunta -------------
+  //
+  // La fuente es this._preguntas, no el DOM. Toda operacion que cambie la
+  // lista (añadir, mover, quitar) lee primero el DOM con _leerPreguntas()
+  // y luego repinta: sin eso, mover la fila 3 borra lo que se estaba
+  // escribiendo en la 1.
+  _montarPreguntas(p) {
+    this._preguntas = (p.preguntas || [])
+      .slice()
+      .sort((a, b) => (a.orden || 0) - (b.orden || 0))
+      .map((q) => ({ pregunta: q.pregunta || '', respuesta: q.respuesta || '' }));
+    this._pintarPreguntas();
+    document.getElementById('pd-preg-add').addEventListener('click', () => {
+      this._leerPreguntas();
+      this._preguntas.push({ pregunta: '', respuesta: '' });
+      this._pintarPreguntas(this._preguntas.length - 1);
+    });
+    document.getElementById('pd-preg-arranque').addEventListener('click', () => this._preguntasDeArranque());
+    document.getElementById('pd-preg-faltas').addEventListener('click', () => this._preguntasPorFalta(p));
+    const partir = document.getElementById('pd-preg-partir');
+    if (partir) partir.addEventListener('click', () => this._partirActa());
+  },
+
+  _leerPreguntas() {
+    const filas = Array.from(document.querySelectorAll('#pd-preguntas .pd-preg'));
+    if (!filas.length) { this._preguntas = this._preguntas || []; return; }
+    this._preguntas = filas.map((f) => ({
+      pregunta: f.querySelector('.pd-preg-q').value,
+      respuesta: f.querySelector('.pd-preg-r').value,
+    }));
+  },
+
+  // `foco` es el indice de la fila cuya pregunta recibe el cursor. Se usa al
+  // añadir: una fila nueva sin cursor adentro obliga a buscarla con el raton
+  // justo cuando se esta escribiendo a toda prisa en una diligencia.
+  _pintarPreguntas(foco) {
+    const caja = document.getElementById('pd-preguntas');
+    if (!caja) return;
+    const qs = this._preguntas || [];
+    if (!qs.length) {
+      caja.innerHTML = '<p class="muted" style="margin:0 0 0.4rem">Todavía no hay preguntas. '
+        + 'Las de apertura y cierre son las mismas de siempre: ponlas de un clic y añade las de los hechos.</p>';
+      return;
+    }
+    caja.innerHTML = qs.map((q, i) => `
+      <div class="pd-preg" data-i="${i}">
+        <div class="pd-preg-num">${i + 1}</div>
+        <div class="pd-preg-campos">
+          <textarea class="pd-preg-q" rows="2" placeholder="¿Qué se le pregunta?">${pdEsc(q.pregunta || '')}</textarea>
+          <div class="pd-preg-rta">
+            <span class="pd-preg-marca">R/</span>
+            <textarea class="pd-preg-r" rows="3" placeholder="Lo que contestó, en sus palabras">${pdEsc(q.respuesta || '')}</textarea>
+          </div>
+        </div>
+        <div class="pd-preg-botones">
+          ${i > 0 ? `<button type="button" class="btn-secondary" data-preg-subir="${i}" title="Subirla">↑</button>` : ''}
+          ${i < qs.length - 1 ? `<button type="button" class="btn-secondary" data-preg-bajar="${i}" title="Bajarla">↓</button>` : ''}
+          <button type="button" class="btn-secondary" data-preg-quitar="${i}" style="color:var(--danger-text)" title="Quitarla">✕</button>
+        </div>
+      </div>`).join('');
+    caja.querySelectorAll('[data-preg-subir]').forEach((b) => {
+      b.addEventListener('click', () => this._moverPregunta(Number(b.dataset.pregSubir), -1));
+    });
+    caja.querySelectorAll('[data-preg-bajar]').forEach((b) => {
+      b.addEventListener('click', () => this._moverPregunta(Number(b.dataset.pregBajar), 1));
+    });
+    caja.querySelectorAll('[data-preg-quitar]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this._leerPreguntas();
+        const i = Number(b.dataset.pregQuitar);
+        const q = this._preguntas[i];
+        // Solo se pregunta si hay algo escrito que se perderia. Confirmar el
+        // borrado de una fila vacia es ruido.
+        const tiene = String(q && (q.pregunta || q.respuesta) || '').trim();
+        if (tiene && !confirm('¿Quitar la pregunta ' + (i + 1) + ' y lo que contestó?')) return;
+        this._preguntas.splice(i, 1);
+        this._pintarPreguntas();
+      });
+    });
+    if (Number.isInteger(foco)) {
+      const campo = caja.querySelector(`.pd-preg[data-i="${foco}"] .pd-preg-q`);
+      if (campo) campo.focus();
+    }
+  },
+
+  _moverPregunta(i, d) {
+    this._leerPreguntas();
+    const j = i + d;
+    const qs = this._preguntas;
+    if (j < 0 || j >= qs.length) return;
+    [qs[i], qs[j]] = [qs[j], qs[i]];
+    this._pintarPreguntas();
+  },
+
+  // Las de siempre: las de apertura arriba y las de cierre al final. Se
+  // salta las que ya esten puestas -- darle dos veces al boton no deja el
+  // cuestionario con las generales de ley repetidas.
+  _preguntasDeArranque() {
+    this._leerPreguntas();
+    const yaEsta = (txt) => (this._preguntas || [])
+      .some((q) => pdNorm(q.pregunta) === pdNorm(txt));
+    const apertura = PD_PREGUNTAS_APERTURA.filter((x) => !yaEsta(x)).map((x) => ({ pregunta: x, respuesta: '' }));
+    const cierre = PD_PREGUNTAS_CIERRE.filter((x) => !yaEsta(x)).map((x) => ({ pregunta: x, respuesta: '' }));
+    if (!apertura.length && !cierre.length) {
+      const msg = document.getElementById('pd-msg-descargos');
+      msg.textContent = 'Las de apertura y cierre ya están puestas.';
+      msg.className = 'form-msg';
+      return;
+    }
+    this._preguntas = [...apertura, ...this._preguntas, ...cierre];
+    this._pintarPreguntas();
+  },
+
+  // Una pregunta por cada falta del Art. 108 que tenga el proceso, con el
+  // texto de la falta adentro. Es lo que hace que el acta muestre que se
+  // pregunto por TODOS los hechos y no solo por el principal.
+  _preguntasPorFalta(p) {
+    this._leerPreguntas();
+    const msg = document.getElementById('pd-msg-descargos');
+    const nums = Array.from(pdFaltasDe(p)).sort((a, b) => a - b);
+    if (!nums.length) {
+      msg.textContent = 'Este proceso no tiene faltas del Art. 108 marcadas, así que no hay de dónde sacarlas.';
+      msg.className = 'form-msg error';
+      return;
+    }
+    const faltas = window.CATALOGO_FALTAS || [];
+    const nuevas = [];
+    nums.forEach((n) => {
+      const f = faltas.find((x) => x.n === n);
+      const txt = 'Sobre la presunta falta N° ' + n + (f ? ' («' + f.d + '»)' : '')
+        + ', ¿qué tiene usted que manifestar?';
+      if (!(this._preguntas || []).some((q) => pdNorm(q.pregunta) === pdNorm(txt))) {
+        nuevas.push({ pregunta: txt, respuesta: '' });
+      }
+    });
+    if (!nuevas.length) {
+      msg.textContent = 'Ya hay una pregunta por cada falta del proceso.';
+      msg.className = 'form-msg';
+      return;
+    }
+    // Van antes de las de cierre: preguntarle si quiere agregar algo y
+    // despues seguir preguntando por los hechos no es una diligencia.
+    const iCierre = (this._preguntas || [])
+      .findIndex((q) => PD_PREGUNTAS_CIERRE.some((c) => pdNorm(c) === pdNorm(q.pregunta)));
+    if (iCierre < 0) this._preguntas = [...this._preguntas, ...nuevas];
+    else this._preguntas.splice(iCierre, 0, ...nuevas);
+    msg.textContent = 'Se añadieron ' + nuevas.length + ' pregunta(s), una por falta. Revisa la redacción antes de guardar.';
+    msg.className = 'form-msg success';
+    this._pintarPreguntas();
+  },
+
+  // Partir el acta vieja. No guarda nada: deja las filas en pantalla para
+  // que quien las lee las corrija, y se guardan con el boton de siempre.
+  _partirActa() {
+    const msg = document.getElementById('pd-msg-partir');
+    const texto = document.getElementById('pd-acta').value;
+    this._leerPreguntas();
+    if ((this._preguntas || []).some((q) => String(q.pregunta || '').trim())
+        && !confirm('Arriba ya hay preguntas escritas y se van a reemplazar por lo que salga del texto. ¿Seguir?')) return;
+    const r = pdPartirActa(texto);
+    if (!r) {
+      msg.textContent = 'No se reconocieron al menos dos preguntas en el texto. '
+        + 'Este acta no marca las preguntas de una forma que el programa pueda separar: '
+        + 'déjala como está, o escribe las preguntas arriba a mano.';
+      msg.className = 'form-msg error';
+      return;
+    }
+    this._preguntas = r.filas.map((f) => ({ pregunta: f.pregunta, respuesta: f.respuesta }));
+    this._pintarPreguntas();
+    msg.textContent = 'Quedaron ' + r.filas.length + ' pregunta(s). REVÍSALAS una por una antes de guardar: '
+      + 'el texto viejo no marca siempre dónde empieza cada respuesta.'
+      + (r.suelto ? ' Lo que había antes de la primera pregunta no se repartió, y sigue en el texto libre.' : '');
+    msg.className = 'form-msg success';
+  },
+
   _guardarDescargos(e, p) {
     const asistencia = document.getElementById('pd-asistencia').value || null;
+    // El cuestionario va en su propia tabla y se guarda en el mismo clic:
+    // dos botones de guardar en un mismo paso es como se queda a medias.
+    this._leerPreguntas();
+    const preguntas = (this._preguntas || []).filter((q) => String(q.pregunta || '').trim());
     return this._guardarPaso(e, p, {
       asistencia,
       fecha_descargos: document.getElementById('pd-fecha-descargos').value || null,
@@ -3051,7 +3376,7 @@ Router.register('procesos-disciplinarios', {
       acta_descargos: document.getElementById('pd-acta').value.trim() || null,
       // Si ya se hizo la diligencia, el proceso deja de estar "en citación".
       ...(asistencia && p.estado === 'citacion' ? { estado: 'descargos' } : {}),
-    }, 'pd-msg-descargos');
+    }, 'pd-msg-descargos', () => DB.guardarPreguntasProceso(p.id, preguntas));
   },
 
   _guardarDecision(e, p) {

@@ -2121,6 +2121,55 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
    titulo. Sin esto, con cuatro faltas nadie sabe cual es cual. */
 .pd-hecho-falta { font-size: 0.8rem; color: var(--slate-500); }
 
+/* ---- El cuestionario de descargos, pregunta por pregunta -----------
+   Se escribe EN VIVO mientras la persona contesta, así que la fila tiene
+   que ser ancha y la respuesta más alta que la pregunta: lo que se teclea
+   a toda prisa es la respuesta. La marca «R/» a la izquierda es la misma
+   que queda impresa en el acta, para que lo que se ve en pantalla y lo que
+   sale en papel se puedan comparar de un golpe de vista. */
+.pd-cuest { margin: 1rem 0 0.4rem; }
+.pd-cuest-botones { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.pd-cuest-libre { margin-top: 1rem; }
+.pd-cuest-libre > summary {
+  cursor: pointer; color: var(--slate-600); font-size: 0.85rem;
+  padding: 0.3rem 0; user-select: none;
+}
+.pd-cuest-libre textarea { width: 100%; margin-top: 0.4rem; }
+
+.pd-preg {
+  display: grid;
+  grid-template-columns: 1.6rem 1fr auto;
+  gap: 0.5rem;
+  align-items: start;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--slate-200);
+}
+.pd-preg:first-child { border-top: 0; }
+.pd-preg-num {
+  font-weight: 700; color: var(--blue-700); padding-top: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.pd-preg-campos { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.pd-preg-campos textarea { width: 100%; margin: 0; }
+.pd-preg-q { font-weight: 600; }
+.pd-preg-rta { display: flex; gap: 0.45rem; align-items: flex-start; min-width: 0; }
+.pd-preg-marca {
+  flex: 0 0 auto; font-weight: 700; color: var(--slate-500);
+  padding-top: 0.55rem; font-size: 0.85rem;
+}
+.pd-preg-botones { display: flex; flex-direction: column; gap: 0.3rem; }
+.pd-preg-botones button {
+  padding: 0.2rem 0.45rem; font-size: 0.8rem; line-height: 1.2;
+  min-height: 0; width: auto;
+}
+
+/* En un celular la columna de botones a la derecha deja la respuesta en una
+   tira de dos palabras de ancho. Los botones se van debajo. */
+@media (max-width: 560px) {
+  .pd-preg { grid-template-columns: 1.6rem 1fr; }
+  .pd-preg-botones { grid-column: 2; flex-direction: row; justify-content: flex-end; }
+}
+
 /* Paso a paso de la citación. Los <strong> de cada paso son el nombre literal
    del campo en pantalla, para que se pueda seguir mirando el formulario. */
 /* La falta del Art. 108 en el informe disciplinario: en la lista del buscador

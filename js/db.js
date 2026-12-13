@@ -2876,7 +2876,8 @@ const DB = {
         + ', pruebas:kardex_procesos_disc_pruebas(id, archivo_url, archivo_nombre, descripcion, orden, created_at)'
         + ', faltas:kardex_procesos_disc_faltas(id, falta_num, orden)'
         + ', normas_sel:kardex_procesos_disc_normas(id, articulo, num, orden)'
-        + ', hechos:kardex_procesos_disc_hechos(id, orden, titulo, texto, falta_num)')
+        + ', hechos:kardex_procesos_disc_hechos(id, orden, titulo, texto, falta_num)'
+        + ', preguntas:kardex_procesos_disc_preguntas(id, orden, pregunta, respuesta)')
       .eq('id', id)
       .single();
     if (error) throw error;
@@ -3028,6 +3029,39 @@ const DB = {
     if (error) throw error;
   },
 
+  // El cuestionario de la diligencia: la pregunta y lo que contestó, en
+  // orden. Mismo criterio que los hechos y los numerales: se borran y se
+  // vuelven a insertar.
+  //
+  // `acta_descargos` NO se toca. Un proceso sin preguntas acá imprime el
+  // texto libre tal cual, que es lo que tienen los 298 ya escritos.
+  //
+  // Una pregunta sin respuesta SÍ se guarda: el cuestionario se puede
+  // preparar antes de la diligencia. Lo que no se guarda es una fila sin
+  // pregunta, que es una fila vacía que alguien añadió y no llenó.
+  async guardarPreguntasProceso(procesoId, preguntas) {
+    const { data: sessionData } = await window.supabaseClient.auth.getSession();
+    const email = sessionData?.session?.user?.email || null;
+    const { error: errBorrar } = await window.supabaseClient
+      .from('kardex_procesos_disc_preguntas')
+      .delete()
+      .eq('proceso_id', procesoId);
+    if (errBorrar) throw errBorrar;
+    const filas = (preguntas || [])
+      .filter((q) => q && String(q.pregunta || '').trim())
+      .map((q, i) => ({
+        proceso_id: procesoId,
+        orden: i,
+        pregunta: String(q.pregunta).trim(),
+        respuesta: String(q.respuesta || '').trim() || null,
+        creado_por_email: email,
+      }));
+    if (!filas.length) return;
+    const { error } = await window.supabaseClient
+      .from('kardex_procesos_disc_preguntas')
+      .insert(filas);
+    if (error) throw error;
+  },
   async borrarProcesoDisciplinario(id) {
     const { error } = await window.supabaseClient
       .from('kardex_procesos_disciplinarios')

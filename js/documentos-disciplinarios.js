@@ -91,6 +91,13 @@
   .dd-datos td{padding:3px 6px;font-size:10pt}
   .dd-cuest{text-align:center;margin:14px 0 8px}
   .dd-qa{white-space:pre-wrap;font-size:10pt;line-height:1.45;text-align:justify}
+  /* El cuestionario estructurado: la pregunta en negrita y la respuesta
+     sangrada debajo, que es como se lee un acta en papel. */
+  .dd-par{margin:0 0 9px;text-align:justify;font-size:10pt;line-height:1.45}
+  .dd-par .dd-p{font-weight:700}
+  .dd-par .dd-r{display:block;margin-top:2px;padding-left:16px}
+  .dd-par .dd-r-marca{font-weight:700}
+  .dd-vacia{color:#000;border-bottom:1px solid #000;display:inline-block;min-width:60%}
   .firma{margin-top:30px;page-break-inside:avoid}
   .firma .firma-linea{height:56px;width:7.5cm;border-bottom:1px solid #000;margin:6px 0 4px;display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
   .firma .firma-linea img{max-height:54px;max-width:96%}
@@ -290,6 +297,27 @@
         const textoActa = String(p.acta || p.textoActa || '');
         const yaCierra = /da\s+por\s+terminada/i.test(textoActa);
         const yaFirma = /para\s+constancia\s+se\s+firma/i.test(textoActa);
+        // El cuestionario: pregunta en negrita, respuesta sangrada debajo.
+        //
+        // Si el proceso trae preguntas estructuradas se imprimen esas; si
+        // no, el texto libre tal cual, que es lo que tienen los 298
+        // cuestionarios del programa anterior. Nunca las dos cosas: el
+        // mismo contenido dos veces en un acta es una contradiccion que
+        // despues hay que explicar.
+        //
+        // Una pregunta sin respuesta sale con la linea en blanco, no se
+        // esconde: en el acta de una diligencia, una pregunta que no se
+        // contesto es un hecho, y borrarla seria cambiar lo que paso.
+        const qa = (p.preguntas || []).filter((q) => q && String(q.pregunta || '').trim());
+        const cuestionario = qa.length
+          ? qa.map((q, i) => `<p class="dd-par"><span class="dd-p">PREGUNTA ${i + 1}: `
+              + `${esc(String(q.pregunta).trim())}</span>`
+              + '<span class="dd-r"><span class="dd-r-marca">RESPUESTA:</span> '
+              + (String(q.respuesta || '').trim()
+                ? esc(String(q.respuesta).trim()).replace(/\n/g, '<br>')
+                : '<span class="dd-vacia">&nbsp;</span>')
+              + '</span></p>').join('')
+          : `<div class="dd-qa">${textoActa ? esc(textoActa).replace(/\n/g, '<br>') : '<br><br><br><br><br><br>'}</div>`;
         const horaIni = p.horaActaDescargos || p.horaCitacion || '____';
         const horaFin = p.horaDiligenciamiento || '____';
         const interno = p.interno ? ` del interno ${esc(p.interno)}` : '';
@@ -304,7 +332,7 @@
         <p>El (la) trabajador(a) <strong>${esc(p.nombre)}</strong> fue citado(a) con el fin de rendir descargos por los hechos reportados relacionados con que el día ${p.fechaHechos ? `<strong>${fechaLarga(p.fechaHechos)}</strong>` : '____________'}, durante su jornada laboral como ${esc(p.cargo || p.area)}${interno}${ruta}, presuntamente: ${esc(p.motivo || '____________')}</p>
         <p>En la fecha y hora antes anotada y previa convocatoria que se hizo por escrito al trabajador para diligencia de descargos con fecha de citación del <strong>${fechaLarga(p.fechaCitacion)}</strong>, misma en la que también se le dieron a conocer las posibles faltas disciplinarias, comparece a las oficinas de la empresa el trabajador antes mencionado, con el propósito de presentar descargos o las presuntas justificaciones que pueda tener con relación a los cargos que le endilga la empresa; a tal efecto, comparece a esta diligencia en representación de la empresa, ${esc(cf.cargoFirma || cf.responsable || 'la Coordinación de Procesos Disciplinarios')}, y el trabajador antes anotado. Se invita al trabajador a que de manera libre y espontánea manifieste voluntariamente los descargos o justificaciones que pueda tener con relación a las presuntas faltas disciplinarias a que se alude y a que sea veraz en sus explicaciones:</p>
         <p class="dd-cuest"><strong>CUESTIONARIO DE DESCARGOS</strong></p>
-        <div class="dd-qa">${textoActa ? esc(textoActa).replace(/\n/g, '<br>') : '<br><br><br><br><br><br>'}</div>
+        ${cuestionario}
         ${yaCierra ? '' : `<p>Siendo las <strong>${esc(horaFin)}</strong>, se da por terminada la presente diligencia y se le informa al trabajador que dentro del término legal la empresa le dará a conocer cualquier pronunciamiento con relación a los cargos y a los descargos que ha presentado.</p>`}
         ${yaFirma ? '' : '<p>Para constancia se firma por los intervinientes,</p>'}
         <div class="firmas2" style="margin-top:40px">
