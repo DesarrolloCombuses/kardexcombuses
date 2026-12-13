@@ -55,3 +55,11 @@ grant select, insert on table kardex_sonar_diagnostico to authenticated;
 -- columna dice cuál de esos intentos es cada fila; la primera que Sonar
 -- acepte señala el campo que estorbaba.
 alter table kardex_sonar_diagnostico add column if not exists variante text;
+
+-- Tercera clase de fila: 'lectura'. Antes de insistir con el alta, la función
+-- le pregunta a Sonar qué flotas y qué móviles tiene de verdad esa cuenta
+-- (GET_FleetList / GET_MobileList, las dos de solo lectura), porque un alta
+-- puede estar rebotando por referirse a algo que allá no existe.
+alter table kardex_sonar_diagnostico drop constraint if exists kardex_sonar_diagnostico_paso_check;
+alter table kardex_sonar_diagnostico add constraint kardex_sonar_diagnostico_paso_check
+  check (paso in ('alta', 'molde', 'lectura'));

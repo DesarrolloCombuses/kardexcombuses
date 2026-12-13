@@ -289,6 +289,12 @@ async function sonarAlta(user: string, password: string, d: DatosAlta): Promise<
 
 // Cómo se cuenta, en la ficha, qué hubo que quitar para que Sonar aceptara.
 const RECORTES: Record<string, string> = {
+  con_movil: "un vehículo asignado, que antes iba en blanco",
+  solo_valids: "un vehículo en la lista de autorizados",
+  status_numero: "el estado escrito como número",
+  id_menos_uno: "el id en -1 en vez de 0",
+  nombre_corto: "solo el primer nombre",
+  minimo_con_movil: "lo mínimo más el vehículo",
   sin_valids: "la lista de vehículos autorizados",
   sin_base_ni_correo: "la base ni el correo",
   sin_telefono: "la base, el correo ni el teléfono",
@@ -318,6 +324,38 @@ function tapaDatosDelMolde(xml: string): string {
 // Pide la lista de conductores de la flota sin filtrar por cédula y devuelve
 // el primer <Driver> completo. Se queda con uno solo a propósito: con el
 // molde de uno basta, y así no se arrastra media flota a la tabla.
+const nlDoble = "\n\n";
+
+// Consulta de solo lectura, para preguntarle a Sonar qué tiene de verdad esa
+// cuenta: las flotas (GET_FleetList) y los móviles (GET_MobileList). Un alta
+// puede estar rebotando por nombrar algo que allá no existe, y eso no se
+// adivina desde aquí.
+async function pideLista(cuentaKey: string, operacion: string, params: string): Promise<string> {
+  const cuenta = SONAR_ACCOUNTS[cuentaKey];
+  const user = Deno.env.get(cuenta.userEnv);
+  const password = Deno.env.get(cuenta.passwordEnv);
+  if (!user || !password) return "(faltan las credenciales en el servidor)";
+  const envelope =
+    '<?xml version="1.0" encoding="utf-8"?>' +
+    '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
+    `<${operacion} xmlns="${NS_SONAR}">` +
+    `<User>${xmlEscape(user)}</User><Password>${xmlEscape(password)}</Password>${params}` +
+    `</${operacion}></soap:Body></soap:Envelope>`;
+  try {
+    const resp = await fetch(SONAR_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/xml; charset=utf-8",
+        SOAPAction: `"${NS_SONAR}ServiceSoap/${operacion}"`,
+      },
+      body: envelope,
+    });
+    return `HTTP ${resp.status}` + nlDoble + (await resp.text());
+  } catch (err) {
+    return "(no se pudo consultar: " + String((err as Error)?.message || err) + ")";
+  }
+}
+
 async function traeMolde(cuentaKey: string): Promise<string> {
   const cuenta = SONAR_ACCOUNTS[cuentaKey];
   const fleetId = Number(Deno.env.get(cuenta.fleetEnv)) || cuenta.fleetDefault;
@@ -568,27 +606,45 @@ export default {
             dr_status: "ENABLED",
             dr_mIdValids: [],
           };
+          // Antes de insistir, se le pregunta a Sonar qué tiene esa cuenta.
+          // Las seis primeras formas (completo, sin la lista de vehículos, sin
+          // base ni correo, sin teléfono, deshabilitado y mínimo) ya se
+          // probaron y las seis rebotaron igual, así que el campo que estorba
+          // no es ninguno de los que se recortaron: toca mirar los tres que
+          // nunca cambiaron -- el móvil, el dr_Id y el nombre.
+          const flotas = await pideLista(esperada, "GET_FleetList", "<AccountId></AccountId>");
+          const moviles = await pideLista(esperada, "GET_MobileList", `<FleetId>${fleetId}</FleetId>`);
+          await guardaDiagnostico(ctx.supabase, {
+            employee_id: employeeId, cuenta: esperada, fleet_id: fleetId,
+            paso: "lectura", variante: "GET_FleetList", respuesta: flotas.slice(0, 8000),
+          });
+          await guardaDiagnostico(ctx.supabase, {
+            employee_id: employeeId, cuenta: esperada, fleet_id: fleetId,
+            paso: "lectura", variante: "GET_MobileList", respuesta: moviles.slice(0, 8000),
+          });
+
+          // El primer móvil de la flota, si la lista trajo alguno. Sirve para
+          // probar el alta con un móvil que de verdad existe allá.
+          const movil = (moviles.match(/<mId>([^<]+)<\/mId>/) || [])[1] || "";
+          const primerNombre = (empleado.nombre || "").trim().split(/\s+/)[0] || "CONDUCTOR";
+
           const intentos: { variante: string; datos: DatosAlta }[] = [
-            { variante: "completo", datos: { ...datosBase } },
-            { variante: "sin_valids", datos: { ...datosBase, sinValids: true } },
+            ...(movil
+              ? [
+                { variante: "con_movil", datos: { ...datosBase, dr_mId: movil, dr_mIdValids: [movil] } },
+                { variante: "solo_valids", datos: { ...datosBase, dr_mIdValids: [movil] } },
+              ]
+              : []),
+            { variante: "status_numero", datos: { ...datosBase, sinValids: true, dr_status: "1" } },
+            { variante: "id_menos_uno", datos: { ...datosBase, sinValids: true, dr_Id: -1 } },
+            { variante: "nombre_corto", datos: { ...datosBase, sinValids: true, dr_name: primerNombre } },
             {
-              variante: "sin_base_ni_correo",
-              datos: { ...datosBase, sinValids: true, dr_address: "", dr_email: "" },
-            },
-            {
-              variante: "sin_telefono",
-              datos: { ...datosBase, sinValids: true, dr_address: "", dr_email: "", dr_phone: "", dr_cellphone: "" },
-            },
-            {
-              variante: "deshabilitado",
-              datos: { ...datosBase, sinValids: true, dr_address: "", dr_email: "", dr_phone: "", dr_cellphone: "", dr_status: "DISABLED" },
-            },
-            {
-              variante: "minimo",
+              variante: "minimo_con_movil",
               datos: {
-                dr_Id: 0, dr_cedula: cedula, dr_IdFleet: fleetId, dr_name: empleado.nombre || "",
-                dr_address: "", dr_phone: "", dr_cellphone: "", dr_email: "", dr_mId: "",
-                dr_status: "", dr_mIdValids: [], sinValids: true,
+                dr_Id: 0, dr_cedula: cedula, dr_IdFleet: fleetId, dr_name: primerNombre,
+                dr_address: "", dr_phone: "", dr_cellphone: "", dr_email: "",
+                dr_mId: movil, dr_status: "ENABLED", dr_mIdValids: movil ? [movil] : [],
+                sinValids: !movil,
               },
             },
           ];
