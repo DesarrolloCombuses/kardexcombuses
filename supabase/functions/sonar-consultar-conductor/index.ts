@@ -210,10 +210,6 @@ interface DatosAlta {
   dr_mId: string;
   dr_status: string;
   dr_mIdValids: string[];
-  // true = el elemento dr_mIdValids no se manda en absoluto. El WSDL lo
-  // declara opcional, y un conductor que ya existe en Sonar no lo trae
-  // en la respuesta: puede que mandarlo vacío sea parte del rechazo.
-  sinValids?: boolean;
 }
 
 // El orden de los elementos NO es decorativo: el WSDL los declara como una
@@ -222,11 +218,9 @@ interface DatosAlta {
 function buildAltaEnvelope(user: string, password: string, d: DatosAlta): string {
   // Los <string> van SIN xmlns propio: heredan el del servicio, que es lo
   // que pide el ArrayOfString del WSDL.
-  const valids = d.sinValids
-    ? ""
-    : d.dr_mIdValids.length
-      ? `<dr_mIdValids>${d.dr_mIdValids.map((v) => `<string>${xmlEscape(v)}</string>`).join("")}</dr_mIdValids>`
-      : "<dr_mIdValids />";
+  const valids = d.dr_mIdValids.length
+    ? `<dr_mIdValids>${d.dr_mIdValids.map((v) => `<string>${xmlEscape(v)}</string>`).join("")}</dr_mIdValids>`
+    : "<dr_mIdValids />";
   return '<?xml version="1.0" encoding="utf-8"?>'
     + '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>'
     + `<SET_InsertDriver xmlns="${NS_SONAR}">`
@@ -287,23 +281,6 @@ async function sonarAlta(user: string, password: string, d: DatosAlta): Promise<
   };
 }
 
-// Cómo se cuenta, en la ficha, qué hubo que quitar para que Sonar aceptara.
-const RECORTES: Record<string, string> = {
-  con_movil: "un vehículo asignado, que antes iba en blanco",
-  solo_valids: "un vehículo en la lista de autorizados",
-  status_numero: "el estado escrito como número",
-  id_menos_uno: "el id en -1 en vez de 0",
-  nombre_corto: "solo el primer nombre",
-  minimo_con_movil: "lo mínimo más el vehículo",
-  ws_completo: "el otro usuario de Sonar",
-  ws_sin_valids: "el otro usuario de Sonar y sin la lista de vehículos",
-  sin_valids: "la lista de vehículos autorizados",
-  sin_base_ni_correo: "la base ni el correo",
-  sin_telefono: "la base, el correo ni el teléfono",
-  deshabilitado: "la base, el correo ni el teléfono, y además deshabilitado",
-  minimo: "nada más que la cédula, la flota y el nombre",
-};
-
 // ---------------------------------------------------------------------------
 // Apoyo para depurar el alta
 // ---------------------------------------------------------------------------
@@ -326,46 +303,6 @@ function tapaDatosDelMolde(xml: string): string {
 // Pide la lista de conductores de la flota sin filtrar por cédula y devuelve
 // el primer <Driver> completo. Se queda con uno solo a propósito: con el
 // molde de uno basta, y así no se arrastra media flota a la tabla.
-const nlDoble = "\n\n";
-
-// Consulta de solo lectura, para preguntarle a Sonar qué tiene de verdad esa
-// cuenta: las flotas (GET_FleetList) y los móviles (GET_MobileList). Un alta
-// puede estar rebotando por nombrar algo que allá no existe, y eso no se
-// adivina desde aquí.
-async function pideLista(
-  cuentaKey: string,
-  operacion: string,
-  params: string,
-  // Para comparar permisos: el proyecto tiene otro par de credenciales
-  // (SONAR_WS_USER/SONAR_WS_PASSWORD) cuyo uso no estaba documentado, y
-  // puede ser el que sí tiene las funciones de escritura.
-  credenciales?: { user: string; password: string },
-): Promise<string> {
-  const cuenta = SONAR_ACCOUNTS[cuentaKey];
-  const user = credenciales?.user ?? Deno.env.get(cuenta.userEnv);
-  const password = credenciales?.password ?? Deno.env.get(cuenta.passwordEnv);
-  if (!user || !password) return "(faltan las credenciales en el servidor)";
-  const envelope =
-    '<?xml version="1.0" encoding="utf-8"?>' +
-    '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>' +
-    `<${operacion} xmlns="${NS_SONAR}">` +
-    `<User>${xmlEscape(user)}</User><Password>${xmlEscape(password)}</Password>${params}` +
-    `</${operacion}></soap:Body></soap:Envelope>`;
-  try {
-    const resp = await fetch(SONAR_ENDPOINT, {
-      method: "POST",
-      headers: {
-        "Content-Type": "text/xml; charset=utf-8",
-        SOAPAction: `"${NS_SONAR}ServiceSoap/${operacion}"`,
-      },
-      body: envelope,
-    });
-    return `HTTP ${resp.status}` + nlDoble + (await resp.text());
-  } catch (err) {
-    return "(no se pudo consultar: " + String((err as Error)?.message || err) + ")";
-  }
-}
-
 async function traeMolde(cuentaKey: string): Promise<string> {
   const cuenta = SONAR_ACCOUNTS[cuentaKey];
   const fleetId = Number(Deno.env.get(cuenta.fleetEnv)) || cuenta.fleetDefault;
@@ -616,85 +553,23 @@ export default {
             dr_status: "ENABLED",
             dr_mIdValids: [],
           };
-          // Antes de insistir, se le pregunta a Sonar qué tiene esa cuenta.
-          // Las seis primeras formas (completo, sin la lista de vehículos, sin
-          // base ni correo, sin teléfono, deshabilitado y mínimo) ya se
-          // probaron y las seis rebotaron igual, así que el campo que estorba
-          // no es ninguno de los que se recortaron: toca mirar los tres que
-          // nunca cambiaron -- el móvil, el dr_Id y el nombre.
-          const flotas = await pideLista(esperada, "GET_FleetList", "<AccountId></AccountId>");
-          const moviles = await pideLista(esperada, "GET_MobileList", `<FleetId>${fleetId}</FleetId>`);
-          await guardaDiagnostico(ctx.supabase, {
-            employee_id: employeeId, cuenta: esperada, fleet_id: fleetId,
-            paso: "lectura", variante: "GET_FleetList", respuesta: flotas.slice(0, 8000),
-          });
-          await guardaDiagnostico(ctx.supabase, {
-            employee_id: employeeId, cuenta: esperada, fleet_id: fleetId,
-            paso: "lectura", variante: "GET_MobileList", respuesta: moviles.slice(0, 8000),
-          });
-
-          // El primer móvil de la flota, si la lista trajo alguno. Sirve para
-          // probar el alta con un móvil que de verdad existe allá.
-          const movil = (moviles.match(/<mId>([^<]+)<\/mId>/) || [])[1] || "";
-          const primerNombre = (empleado.nombre || "").trim().split(/\s+/)[0] || "CONDUCTOR";
-
-          // El otro par de credenciales, si está configurado.
-          const wsUser = Deno.env.get("SONAR_WS_USER") || "";
-          const wsPassword = Deno.env.get("SONAR_WS_PASSWORD") || "";
-          const conWs = wsUser && wsPassword ? { user: wsUser, password: wsPassword } : null;
-          if (conWs) {
-            await guardaDiagnostico(ctx.supabase, {
-              employee_id: employeeId, cuenta: esperada, fleet_id: fleetId, paso: "lectura",
-              variante: "GET_FleetList_con_WS",
-              respuesta: (await pideLista(esperada, "GET_FleetList", "<AccountId></AccountId>", conWs)).slice(0, 8000),
-            });
-          }
-
-          type Intento = {
-            variante: string;
-            datos: DatosAlta;
-            credenciales?: { user: string; password: string };
-          };
-          const intentos: Intento[] = [
-            ...(movil
-              ? [
-                { variante: "con_movil", datos: { ...datosBase, dr_mId: movil, dr_mIdValids: [movil] } },
-                { variante: "solo_valids", datos: { ...datosBase, dr_mIdValids: [movil] } },
-              ]
-              : []),
-            { variante: "status_numero", datos: { ...datosBase, sinValids: true, dr_status: "1" } },
-            { variante: "id_menos_uno", datos: { ...datosBase, sinValids: true, dr_Id: -1 } },
-            { variante: "nombre_corto", datos: { ...datosBase, sinValids: true, dr_name: primerNombre } },
-            {
-              variante: "minimo_con_movil",
-              datos: {
-                dr_Id: 0, dr_cedula: cedula, dr_IdFleet: fleetId, dr_name: primerNombre,
-                dr_address: "", dr_phone: "", dr_cellphone: "", dr_email: "",
-                dr_mId: movil, dr_status: "ENABLED", dr_mIdValids: movil ? [movil] : [],
-                sinValids: !movil,
-              },
-            },
-            // Y por último, lo mismo pero con el otro par de credenciales.
-            ...(conWs
-              ? [
-                { variante: "ws_completo", datos: { ...datosBase }, credenciales: conWs },
-                { variante: "ws_sin_valids", datos: { ...datosBase, sinValids: true }, credenciales: conWs },
-              ]
-              : []),
+          // Un solo envío. Hubo una tanda de pruebas (12 de septiembre a
+          // diciembre: con y sin base, correo, teléfono, móvil, con el estado
+          // de tres formas, con dr_Id en 0 y en -1, con el nombre corto, y con
+          // los dos usuarios de API que tiene Combuses) y las doce rebotaron
+          // con el mismo error. Repetirlas en cada clic solo sirve para
+          // castigar al servicio: el detalle está en el historial de git.
+          const intentos: { variante: string; datos: DatosAlta }[] = [
+            { variante: "completo", datos: datosBase },
           ];
 
           let alta: ResultadoAlta = {
             ok: false, status: "", description: "no se intentó", errorCode: "",
             regId: "", httpStatus: 0, raw: "", enviadoSinClaves: "",
           };
-          let varianteQuePaso = "";
           for (const intento of intentos) {
             try {
-              alta = await sonarAlta(
-                intento.credenciales?.user ?? user,
-                intento.credenciales?.password ?? password,
-                intento.datos,
-              );
+              alta = await sonarAlta(user, password, intento.datos);
             } catch (err) {
               alta = { ok: false, status: "", description: "Error de red: " + String((err as Error)?.message || err),
                        errorCode: "", regId: "", httpStatus: 0, raw: "", enviadoSinClaves: "" };
@@ -709,16 +584,25 @@ export default {
               respuesta: (alta.raw || "").slice(0, 8000),
               http_status: alta.httpStatus,
             });
-            if (alta.ok) { varianteQuePaso = intento.variante; break; }
+            if (alta.ok) break;
           }
 
           if (!alta.ok) {
             // Se nombra cuántas formas se probaron: si falla hasta la más
             // pelada, el problema no es un campo nuestro y hay que hablar con
             // Sonar, no seguir recortando datos.
-            message = `Sonar rechazó el registro de las ${intentos.length} formas que se probaron: `
-              + `${alta.description || alta.status || `HTTP ${alta.httpStatus}`}`
-              + (alta.errorCode && alta.errorCode !== "0" ? ` (código ${alta.errorCode})` : "");
+            // "Parametros no válidos" (255) es el mismo código con el que el
+            // servicio contesta las funciones que la cuenta no tiene
+            // habilitadas -- GET_FleetList, por ejemplo, responde "El usuario no
+            // tiene acceso a esta función" con ese mismo 255. Así que cuando sale
+            // ese error se dice qué hacer, en vez de dejar a quien mira la ficha
+            // pensando que le faltó llenar algo.
+            const pareceFaltaDePermiso = /parametros no v/i.test(alta.description || "");
+            message = `Sonar rechazó el registro: ${alta.description || alta.status || `HTTP ${alta.httpStatus}`}`
+              + (alta.errorCode && alta.errorCode !== "0" ? ` (código ${alta.errorCode})` : "")
+              + (pareceFaltaDePermiso
+                ? ". No es un dato del empleado: el alta por webservice no está habilitada para la cuenta de Combuses, está pedida a Sonar. Mientras tanto hay que crearlo en la plataforma de Sonar."
+                : "");
             console.error("sonar alta rechazada", JSON.stringify({
               employee_id: employeeId, cuenta: esperada, fleetId,
               httpStatus: alta.httpStatus, raw: (alta.raw || "").slice(0, 2000),
@@ -744,14 +628,9 @@ export default {
             if (comprobado && comprobado.encontrado) {
               registrado = true;
               ok = comprobado.dr_status === "ENABLED";
-              // Si hubo que quitar algo para que Sonar lo aceptara, se dice:
-              // ese dato queda pendiente de completar en la plataforma.
-              const recorte = varianteQuePaso && varianteQuePaso !== "completo"
-                ? ` (se mandó sin ${RECORTES[varianteQuePaso] || varianteQuePaso}, que es lo que Sonar no aceptaba)`
-                : "";
               message = ok
-                ? `Registrado en Sonar: flota ${comprobado.fleetId}, id ${comprobado.dr_Id}, habilitado${recorte}.`
-                : `Registrado en Sonar (flota ${comprobado.fleetId}, id ${comprobado.dr_Id}) pero quedó ${comprobado.dr_status || "sin estado"}${recorte}: hay que habilitarlo en la plataforma.`;
+                ? `Registrado en Sonar: flota ${comprobado.fleetId}, id ${comprobado.dr_Id}, habilitado.`
+                : `Registrado en Sonar (flota ${comprobado.fleetId}, id ${comprobado.dr_Id}) pero quedó ${comprobado.dr_status || "sin estado"}: hay que habilitarlo en la plataforma.`;
             } else {
               message = `Sonar respondió OK${regId ? ` (id ${regId})` : ""}, pero al volver a consultar el conductor no aparece en la flota. Revíselo en la plataforma de Sonar.`;
             }
