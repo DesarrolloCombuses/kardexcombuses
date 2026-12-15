@@ -3587,7 +3587,10 @@ Router.register('procesos-disciplinarios', {
     if (!this._editandoId && !employeeId) return fallar('Busca y selecciona al empleado.');
     if (!motivo) return fallar('Describe los hechos — es el cuerpo de la citación.');
     if (!fechaCitacion) return fallar('La fecha de citación es obligatoria.');
-    const hoy = new Date().toISOString().slice(0, 10);
+    // El día de hoy en Colombia. `new Date().toISOString()` da el día en UTC,
+    // que desde las 7 p. m. ya es el de mañana: con ese valor, «no puede ser
+    // futura» dejaba pasar la fecha de mañana toda la noche.
+    const hoy = FechasProceso.hoy();
     if (fechaHechos && fechaHechos > hoy) return fallar('La fecha de los hechos no puede ser futura.');
     if (fechaHechos && fechaCitacion < fechaHechos) {
       return fallar('No se puede citar a descargos antes de que ocurran los hechos — revisa las dos fechas.');
@@ -3595,6 +3598,37 @@ Router.register('procesos-disciplinarios', {
     if (fechaConoc && fechaConoc > hoy) return fallar('La empresa no puede haberse enterado en una fecha futura.');
     if (fechaConoc && fechaHechos && fechaConoc < fechaHechos) {
       return fallar('La empresa no pudo enterarse antes de que ocurrieran los hechos — revisa las dos fechas.');
+    }
+
+    // --- Plazo del Art. 106: la diligencia no puede quedar antes de que al
+    //     trabajador se le venzan los cinco días hábiles para aportar
+    //     pruebas. Hasta ahora esto solo se avisaba al GENERAR la citación
+    //     desde el ERP; si la carta se hacía por fuera, nadie decía nada, y
+    //     así entraron siete citaciones de diciembre fuera de plazo.
+    //
+    //     Avisa y deja seguir, igual que el generador: hay citaciones ya
+    //     entregadas que toca registrar tal como salieron, y quien decide el
+    //     proceso es Gestión Humana, no el programa.
+    //
+    //     Solo se avisa si la diligencia todavía no ha pasado. Advertir sobre
+    //     una fecha vencida no evita nada y vuelve ruido el aviso.
+    //
+    //     El plazo se cuenta desde hoy porque hoy es cuando se abre el
+    //     proceso, que es el día en que la citación sale. Si se está
+    //     registrando una citación entregada antes, la cuenta sale larga —
+    //     otra razón para preguntar en vez de bloquear.
+    if (fechaCitacion >= hoy) {
+      const desdeCuando = fechaConoc || fechaHechos;
+      const pz = desdeCuando ? FechasProceso.plazos(desdeCuando, hoy) : null;
+      if (pz && fechaCitacion < pz.primer_dia_descargos) {
+        const seguir = confirm(`La diligencia quedaría el ${pdFecha(fechaCitacion)}, antes `
+          + 'de que al trabajador se le venzan los cinco días hábiles para aportar '
+          + 'pruebas que le da el Art. 106 del RIT.\n\n'
+          + `Si la citación se entrega hoy, el primer día posible es el ${pz.primer_dia_descargos_texto}.\n\n`
+          + 'Citar antes de ese plazo es lo que después tumba la sanción.\n\n'
+          + '¿Guardar de todos modos?');
+        if (!seguir) return;
+      }
     }
 
     // La PRIMERA de la lista es la principal, y es la que va a la columna
