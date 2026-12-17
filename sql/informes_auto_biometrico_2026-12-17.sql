@@ -607,7 +607,7 @@ begin
        fecha_hechos, fecha_entrega, lugar_hechos, tipo_novedad,
        descripcion_hechos, evidencia, observaciones,
        creado_por_email, creado_por_nombre,
-       origen, origen_clave, origen_datos)
+       origen, origen_clave, origen_datos, gestion_estado)
     values
       (e.id, e.nombre, e.cedula, e.area, e.cargo,
        r.fecha_hechos, greatest(v_ahora::date, r.fecha_hechos), nullif(v_lugar, ''),
@@ -617,7 +617,9 @@ begin
        'biometrico', r.clave,
        d || jsonb_build_object('tipo', r.tipo,
                                'generado', to_char(v_ahora, 'YYYY-MM-DD"T"HH24:MI'),
-                               'fotos', v_fotos))
+                               'fotos', v_fotos),
+       -- Lo gestiona el biometrico (sql/informes_auto_gestion_2026-12-17.sql).
+       'pendiente')
     on conflict (origen_clave) where origen_clave is not null do nothing
     returning id into v_id;
 
