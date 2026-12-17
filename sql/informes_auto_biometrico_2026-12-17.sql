@@ -57,6 +57,8 @@
 -- APAGAR:  select cron.unschedule('kardex-informes-auto-biometrico');
 -- PROBAR SIN CREAR NADA (por ejemplo, la semana del 10 al 16 de diciembre):
 --   select public.kardex_informes_auto_biometrico(true, '2026-12-17 07:00', '2026-12-10');
+-- GENERAR EL DE UNA PERSONA (sirve tambien antes del corte):
+--   select public.kardex_informes_auto_biometrico(false, null, '2026-12-16', '<cedula>');
 -- ============================================================================
 
 begin;
@@ -236,11 +238,20 @@ revoke all on function public.kardex_informes_auto_biometrico_casos(date, date, 
 -- 3. Crear los informes (o simular)
 -- ---------------------------------------------------------------------------
 -- p_simular = true: no escribe nada, devuelve lo que crearia con el texto.
--- p_desde: solo para simular desde antes del corte; en real se rechaza.
+-- p_desde: en real, antes del corte solo se acepta junto con p_dni.
+-- p_dni: limita la corrida a una persona. Es el camino para generar a mano el
+--   informe de un caso puntual anterior al corte (asi se hizo el primero, el
+--   17-dic, con una salida sin marcar del 16), sin abrir la puerta a crear
+--   de golpe todo lo de antes.
+-- La firma cambio (se agrego p_dni): se borra la anterior para que no queden
+-- dos versiones y la llamada del cron no sea ambigua.
+drop function if exists public.kardex_informes_auto_biometrico(boolean, timestamp, date);
+
 create or replace function public.kardex_informes_auto_biometrico(
   p_simular boolean default false,
   p_ahora timestamp default null,
-  p_desde date default null)
+  p_desde date default null,
+  p_dni text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -272,8 +283,8 @@ declare
   v_lista jsonb := '[]'::jsonb;
   v_id uuid;
 begin
-  if p_desde is not null and p_desde < c_corte and not p_simular then
-    raise exception 'Antes del % solo se puede simular.', to_char(c_corte, 'DD/MM/YYYY')
+  if p_desde is not null and p_desde < c_corte and not p_simular and p_dni is null then
+    raise exception 'Antes del % solo se puede simular, o generar el de una persona (p_dni).', to_char(c_corte, 'DD/MM/YYYY')
       using errcode = '22023';
   end if;
   v_desde := coalesce(p_desde, greatest(c_corte, v_ahora::date - c_dias));
@@ -283,8 +294,9 @@ begin
   end if;
 
   for r in
-    select * from public.kardex_informes_auto_biometrico_casos(v_desde, v_hasta, v_ahora)
-     order by fecha_hechos, tipo, dni
+    select * from public.kardex_informes_auto_biometrico_casos(v_desde, v_hasta, v_ahora) x
+     where p_dni is null or x.dni = regexp_replace(p_dni, '[^0-9]', '', 'g')
+     order by x.fecha_hechos, x.tipo, x.dni
   loop
     d := r.datos;
 
@@ -436,7 +448,7 @@ begin
 end;
 $$;
 
-revoke all on function public.kardex_informes_auto_biometrico(boolean, timestamp, date)
+revoke all on function public.kardex_informes_auto_biometrico(boolean, timestamp, date, text)
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
