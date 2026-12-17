@@ -2721,7 +2721,7 @@ const DB = {
     if (!cedula) return [];
     const { data, error } = await window.supabaseClient
       .from('kardex_informes_disciplinarios')
-      .select('id, fecha_hechos, tipo_novedad, descripcion_hechos, revisado_en, created_at')
+      .select('id, fecha_hechos, tipo_novedad, descripcion_hechos, revisado_en, created_at, origen')
       .eq('empleado_cedula', cedula)
       .order('fecha_hechos', { ascending: false });
     if (error) throw error;

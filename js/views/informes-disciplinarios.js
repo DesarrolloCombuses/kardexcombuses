@@ -569,6 +569,7 @@ Router.register('informes-disciplinarios', {
             <div class="person-meta"><span>${meta}</span></div>
           </div>
           ${n >= 2 ? `<span class="tag pendiente">${n} informes</span>` : ''}
+          ${i.origen === 'biometrico' ? '<span class="tag automatico" title="Lo generó el biométrico de asistencia">Automático</span>' : ''}
           ${this._procesoDelInforme(i) ? '<span class="tag completo">Con proceso</span>' : ''}
           <span class="tag ${i.revisado_en ? 'completo' : 'descartado'}">${i.revisado_en ? 'Revisado' : 'Sin revisar'}</span>
           <button type="button" class="btn-secondary" data-detalle="${i.id}">Ver detalle</button>
@@ -595,6 +596,36 @@ Router.register('informes-disciplinarios', {
 
   // ---- Detalle ----------------------------------------------------------
 
+  // Informe que generó solo el biométrico de asistencia (ver
+  // sql/informes_auto_biometrico_2026-12-17.sql). Lo que tiene que verificar
+  // quien revisa se dice AQUÍ, en pantalla, y no en "observaciones": ese
+  // campo se imprime en el FO-GH-06 que firma el trabajador, y una
+  // instrucción interna no tiene nada que hacer en ese papel.
+  _avisoAutomaticoHtml(informe) {
+    if (informe.origen !== 'biometrico') return '';
+    const d = informe.origen_datos || {};
+    const puntos = [
+      'Antes de abrir proceso, confirme con la base si hubo cambio de turno, permiso, '
+        + 'novedad sin registrar o una falla del sistema.',
+    ];
+    if (d.tipo === 'sin_entrada' && Array.isArray(d.marcas) && d.marcas.length === 0) {
+      puntos.push('No tiene ninguna marca alrededor del turno. Si no se presentó a laborar, '
+        + 'la falta es la 4 (inasistencia) y no la 119: corrija el tipo de novedad antes '
+        + 'de abrir el proceso.');
+    }
+    if (d.subtipo === 'cierre_declarado' && /falla/i.test(d.cierre_motivo || '')) {
+      puntos.push('Al cerrar el turno se declaró una falla de la aplicación o del equipo: '
+        + 'verifíquela antes de abrir el proceso.');
+    }
+    puntos.push('Si no procede, márquelo como revisado sin abrir proceso, o bórrelo: '
+      + 'el sistema no lo vuelve a crear.');
+    return `
+      <div class="dis-aviso-auto">
+        <strong>Generado automáticamente por el biométrico de asistencia</strong>
+        <ul>${puntos.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>
+      </div>`;
+  },
+
   _verDetalle(informe) {
     const archivos = informe.archivos || [];
     document.getElementById('modal-body').innerHTML = `
@@ -605,6 +636,8 @@ Router.register('informes-disciplinarios', {
           <div class="detalle-sub">CC ${escapeHtml(informe.empleado_cedula)} · ${escapeHtml(informe.empleado_cargo || 'Sin cargo')} · ${escapeHtml(informe.empleado_area || 'Sin área')}</div>
         </div>
       </div>
+
+      ${this._avisoAutomaticoHtml(informe)}
 
       <div class="detalle-facts">
         <div class="detalle-fact"><div class="detalle-fact-value">${escapeHtml(informe.tipo_novedad || '—')}</div><div class="detalle-fact-label">Tipo de novedad</div></div>

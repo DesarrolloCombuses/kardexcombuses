@@ -3046,7 +3046,7 @@ Router.register('empleados', {
           <div class="detalle-list-item">
             <span class="lc-item-texto">
               <span class="detalle-list-item-main">${formatFecha(i.fecha_hechos)} — ${escapeHtml(texto)}</span>
-              <span class="detalle-list-item-sub">${i.revisado_en ? 'Revisado' : 'Sin revisar'}${yaTiene ? ' · ya abrió proceso' : ''}</span>
+              <span class="detalle-list-item-sub">${i.revisado_en ? 'Revisado' : 'Sin revisar'}${i.origen === 'biometrico' ? ' · automático (biométrico)' : ''}${yaTiene ? ' · ya abrió proceso' : ''}</span>
             </span>
             <button type="button" class="btn-secondary" data-disc-informe="${i.id}">Abrir</button>
             ${!yaTiene && empleado.activo && this._puedeVerVista('procesos-disciplinarios')

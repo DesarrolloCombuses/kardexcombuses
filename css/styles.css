@@ -1004,6 +1004,8 @@ tbody tr:hover { background: var(--slate-50); }
 .tag.completo { background: var(--success-bg); color: var(--success-text); }
 .tag.pendiente { background: #fef3e0; color: #8a5a04; }
 .tag.descartado { background: var(--danger-bg); color: var(--danger-text); }
+/* Informe que generó solo el biométrico de asistencia. */
+.tag.automatico { background: var(--blue-50); color: var(--blue-700); }
 
 .pp-banner { padding: 0.75rem 1rem; border-radius: var(--radius-sm); font-size: 0.88rem; font-weight: 600; margin-bottom: 1.1rem; }
 .pp-banner.pendiente { background: #fef3e0; color: #8a5a04; }
@@ -2017,6 +2019,21 @@ tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
   box-shadow: inset 0 0 0 1px var(--blue-600);
 }
 .detalle-fact.pd-vez-actual .detalle-fact-label { color: var(--blue-700); }
+
+/* Lo que debe verificar quien revisa un informe automático del biométrico.
+   Va en pantalla y no en "observaciones", que se imprime en el FO-GH-06. */
+.dis-aviso-auto {
+  background: #fef3e0;
+  color: #8a5a04;
+  border: 1px solid #f3d9a8;
+  border-radius: 8px;
+  padding: 0.65rem 0.8rem;
+  margin: 0.8rem 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+.dis-aviso-auto ul { margin: 0.35rem 0 0; padding-left: 1.1rem; }
+.dis-aviso-auto li + li { margin-top: 0.25rem; }
 
 /* Avisos de los plazos del Art. 106 del RIT dentro de la ficha del proceso.
    Van en rojo porque un plazo vencido no se arregla despues: se discute. */

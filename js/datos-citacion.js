@@ -281,8 +281,16 @@ const DatosCitacion = (() => {
 
     const areaOrigen = opciones.origenArea
       || tituloCase(opciones.informe?.empleado_area || p.empleado_area || '');
+    // Un informe que generó solo el biométrico de asistencia no lo remitió
+    // ningún área: decir "remitido por el área X" (que además es el área del
+    // propio trabajador) sería afirmar algo que no pasó. Ver
+    // sql/informes_auto_biometrico_2026-12-17.sql.
+    const informeAuto = opciones.informe?.origen === 'biometrico';
     let origenInforme;
-    if (opciones.informe) {
+    if (informeAuto) {
+      origenInforme = 'mediante informe técnico disciplinario (formato FO-GH-06) '
+        + 'generado por el sistema biométrico de asistencia';
+    } else if (opciones.informe) {
       origenInforme = 'mediante informe técnico disciplinario (formato FO-GH-06)'
         + (areaOrigen ? ` remitido por el área ${areaOrigen}` : '');
       avisos.push('El área que remite el informe no se registra en el ERP: se '
@@ -336,7 +344,9 @@ const DatosCitacion = (() => {
       pruebas.push({
         prueba_id: null,
         texto: 'Informe técnico disciplinario, formato FO-GH-06'
-          + (areaOrigen ? `, remitido por el área ${areaOrigen}` : '') + '.',
+          + (informeAuto
+            ? ', generado por el sistema biométrico de asistencia'
+            : (areaOrigen ? `, remitido por el área ${areaOrigen}` : '')) + '.',
       });
     }
     const adjuntas = (p.pruebas || []).slice()

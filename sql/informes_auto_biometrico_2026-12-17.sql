@@ -44,6 +44,16 @@
 --   * Hechos anteriores al corte (2026-12-17): "de aqui en adelante". Lo de
 --     antes ya estaria fuera del plazo del art. 106 del RIT.
 --
+-- EVIDENCIA Y CONEXION CON EL MODULO (ajustado el 2026-12-17, misma fecha)
+--   * Los hechos van limpios porque pasan a la citacion; observaciones vacio
+--     porque se imprime en la hoja que firma el trabajador (ver seccion 4).
+--   * Las fotos de las marcas se COPIAN al bucket de los informes (seccion 3):
+--     la purga del biometrico borra el original a los 15-25 dias.
+--   * kardex_informes_auto_registro guarda cada hecho ya informado: borrar un
+--     informe improcedente no lo hace renacer.
+--   * Al trabajador NO se le avisa: marcar es obligacion del Reglamento
+--     Interno de Trabajo (decision del usuario).
+--
 -- CUANDO
 -- Todos los dias a las 07:00 de Colombia, mirando los ultimos 5 dias (no solo
 -- ayer): un cierre declarado se hace el dia que la persona vuelve, que puede
@@ -82,6 +92,29 @@ comment on column public.kardex_informes_disciplinarios.origen_datos is
 create unique index if not exists uq_informes_disc_origen_clave
   on public.kardex_informes_disciplinarios (origen_clave)
   where origen_clave is not null;
+
+-- El registro de hechos ya convertidos en informe. Es la llave contra
+-- duplicados y NO tiene llave foranea al informe a proposito: si SST borra un
+-- informe por improcedente, la fila de aca se queda y el hecho no se vuelve a
+-- crear en la corrida del dia siguiente (la ventana mira 5 dias atras).
+create table if not exists public.kardex_informes_auto_registro (
+  clave text primary key,
+  informe_id uuid,
+  tipo text not null,
+  dni text not null,
+  fecha_hechos date not null,
+  creado_en timestamptz not null default now()
+);
+
+alter table public.kardex_informes_auto_registro enable row level security;
+revoke all on public.kardex_informes_auto_registro from anon, authenticated;
+
+insert into public.kardex_informes_auto_registro (clave, informe_id, tipo, dni, fecha_hechos, creado_en)
+select i.origen_clave, i.id, coalesce(i.origen_datos ->> 'tipo', split_part(i.origen_clave, '|', 1)),
+       i.empleado_cedula, i.fecha_hechos, i.created_at
+  from public.kardex_informes_disciplinarios i
+ where i.origen_clave is not null
+on conflict (clave) do nothing;
 
 -- ---------------------------------------------------------------------------
 -- 2. Deteccion: que hechos hay entre dos fechas, vistos desde un momento
@@ -235,7 +268,39 @@ revoke all on function public.kardex_informes_auto_biometrico_casos(date, date, 
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- 3. Crear los informes (o simular)
+-- 3. Copiar una foto del biometrico al bucket de los informes
+-- ---------------------------------------------------------------------------
+-- La purga diaria del biometrico (purgar_fotos_vencidas) borra cada foto a
+-- los 15-25 dias, y un proceso disciplinario dura mas que eso. Por eso la
+-- foto no se ENLAZA: se COPIA a informes-disciplinarios/<employee_id>/, que
+-- es donde el Kardex guarda la evidencia que se sube a mano. Asi el detalle,
+-- el PDF del FO-GH-06 y la citacion la encuentran sin saber que existe el
+-- biometrico, y el original se puede purgar tranquilo.
+--
+-- Va por la API de Storage (pg_net, asincrono) con la service_role key de
+-- Vault, igual que la purga. pg_net despacha la peticion al confirmar la
+-- transaccion: si la transaccion se deshace, no se copia nada.
+create or replace function public.kardex_informes_auto_copiar_foto(
+  p_origen text, p_destino text, p_key text)
+returns bigint
+language sql
+security definer
+set search_path = public
+as $$
+  select net.http_post(
+    url := 'https://cbplebkmxrkaafqdhiyi.supabase.co/storage/v1/object/copy',
+    headers := jsonb_build_object('Authorization', 'Bearer ' || p_key,
+                                  'Content-Type', 'application/json'),
+    body := jsonb_build_object('bucketId', 'asistencia-fotos', 'sourceKey', p_origen,
+                               'destinationBucket', 'informes-disciplinarios',
+                               'destinationKey', p_destino));
+$$;
+
+revoke all on function public.kardex_informes_auto_copiar_foto(text, text, text)
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. Crear los informes (o simular)
 -- ---------------------------------------------------------------------------
 -- p_simular = true: no escribe nada, devuelve lo que crearia con el texto.
 -- p_desde: en real, antes del corte solo se acepta junto con p_dni.
@@ -243,8 +308,25 @@ revoke all on function public.kardex_informes_auto_biometrico_casos(date, date, 
 --   informe de un caso puntual anterior al corte (asi se hizo el primero, el
 --   17-dic, con una salida sin marcar del 16), sin abrir la puerta a crear
 --   de golpe todo lo de antes.
--- La firma cambio (se agrego p_dni): se borra la anterior para que no queden
--- dos versiones y la llamada del cron no sea ambigua.
+--
+-- COMO SE CONECTA CON EL RESTO DEL MODULO DISCIPLINARIO (revisado el
+-- 2026-12-17 contra js/views/informes-disciplinarios.js,
+-- procesos-disciplinarios.js, empleados.js y js/datos-citacion.js):
+--   * descripcion_hechos lleva SOLO los hechos. Al abrir el proceso desde el
+--     informe, ese texto pasa tal cual al motivo, que es el cuerpo de la
+--     citacion: nada de "informe generado automaticamente" ni de la falta
+--     (la falta viaja aparte, por tipo_novedad, y marca los numerales).
+--   * observaciones queda VACIO: el FO-GH-06 lo imprime en la hoja que firma
+--     el trabajador. Las instrucciones para quien revisa las pinta el modulo
+--     en pantalla, leyendo origen/origen_datos, y no salen en el papel.
+--   * fecha_entrega = dia en que se genera. La citacion la usa como fecha en
+--     que "se entero la empresa" (plazo de 4 dias habiles del art. 106).
+--   * tipo_novedad va como "N. texto" del catalogo: pdFaltaDeTipoNovedad()
+--     saca el numero y el proceso arranca con la falta y su escala.
+--   * La evidencia lista las marcas alrededor de los hechos y adjunta las
+--     fotos (seccion 3), que el PDF incrusta.
+--   * El hecho queda en kardex_informes_auto_registro: si SST borra el
+--     informe por improcedente, no vuelve a aparecer al dia siguiente.
 drop function if exists public.kardex_informes_auto_biometrico(boolean, timestamp, date);
 
 create or replace function public.kardex_informes_auto_biometrico(
@@ -263,13 +345,20 @@ declare
   c_f119  constant text := '119. No realizar el registro biométrico o hacerlo en forma indebida';
   c_f1    constant text := '1. Retardo injustificado en el inicio de labores';
   c_quien constant text := 'biometrico.automatico@kardex.local';
-  c_quien_nombre constant text := 'Biométrico (informe automático)';
+  -- En minuscula y con articulo a proposito: el Kardex lo pone a mitad de
+  -- frase ("Registrado por ...", y en la citacion "reportados por ...").
+  c_quien_nombre constant text := 'el sistema biométrico de asistencia';
   v_ahora timestamp := coalesce(p_ahora, now() at time zone 'America/Bogota');
   v_hasta date := v_ahora::date - 1;
   v_desde date;
   r record;
   e record;
   d jsonb;
+  f jsonb;
+  v_cid uuid;
+  v_ids uuid[];
+  v_ini timestamp;
+  v_fin timestamp;
   v_quien text;
   v_turno text;
   v_hecho text;
@@ -277,8 +366,12 @@ declare
   v_evid text;
   v_lugar text;
   v_marcas text;
+  v_fotos jsonb;
+  v_key text;
   v_creados integer := 0;
   v_existian integer := 0;
+  v_fotos_pedidas integer := 0;
+  v_reintentos integer := 0;
   v_sin_kardex text[] := '{}';
   v_lista jsonb := '[]'::jsonb;
   v_id uuid;
@@ -288,9 +381,35 @@ begin
       using errcode = '22023';
   end if;
   v_desde := coalesce(p_desde, greatest(c_corte, v_ahora::date - c_dias));
+
+  if not p_simular then
+    select decrypted_secret into v_key
+      from vault.decrypted_secrets where name = 'service_role_key' limit 1;
+
+    -- Fotos pedidas en corridas anteriores que no llegaron al bucket (pg_net
+    -- no reintenta solo). Se vuelven a pedir mientras el original exista.
+    if v_key is not null then
+      for f in
+        select x.foto
+          from public.kardex_informes_disciplinarios i
+         cross join lateral jsonb_array_elements(coalesce(i.origen_datos -> 'fotos', '[]'::jsonb)) x(foto)
+         where i.origen = 'biometrico'
+           and i.created_at between now() - interval '5 days' and now() - interval '5 minutes'
+           and not exists (select 1 from storage.objects o
+                            where o.bucket_id = 'informes-disciplinarios' and o.name = x.foto ->> 'destino')
+           and exists (select 1 from storage.objects o
+                        where o.bucket_id = 'asistencia-fotos' and o.name = x.foto ->> 'origen')
+      loop
+        perform public.kardex_informes_auto_copiar_foto(f ->> 'origen', f ->> 'destino', v_key);
+        v_reintentos := v_reintentos + 1;
+      end loop;
+    end if;
+  end if;
+
   if v_desde > v_hasta then
     return jsonb_build_object('ok', true, 'simulado', p_simular, 'desde', v_desde,
-                              'hasta', v_hasta, 'creados', 0, 'nota', 'Nada que revisar todavía.');
+                              'hasta', v_hasta, 'creados', 0, 'fotos_reintentadas', v_reintentos,
+                              'nota', 'Nada que revisar todavía.');
   end if;
 
   for r in
@@ -300,7 +419,10 @@ begin
   loop
     d := r.datos;
 
-    if exists (select 1 from public.kardex_informes_disciplinarios i where i.origen_clave = r.clave) then
+    -- El registro manda, no la tabla de informes: un informe borrado por
+    -- improcedente deja su clave aca y el hecho no se vuelve a crear.
+    if exists (select 1 from public.kardex_informes_auto_registro g where g.clave = r.clave)
+       or exists (select 1 from public.kardex_informes_disciplinarios i where i.origen_clave = r.clave) then
       v_existian := v_existian + 1;
       continue;
     end if;
@@ -317,6 +439,8 @@ begin
       continue;
     end if;
 
+    select c.id into v_cid from public.colaboradores c where c.dni = r.dni limit 1;
+
     -- Redaccion neutra a proposito: la ficha no dice si es hombre o mujer, y
     -- "El colaborador" delante del nombre de una mujer, en un documento que
     -- se firma, no deberia salir.
@@ -324,90 +448,156 @@ begin
                       upper(e.nombre), e.cedula,
                       coalesce(', cargo ' || lower(nullif(trim(e.cargo), '')), ''));
 
+    -- ---- Hechos -----------------------------------------------------------
     if r.tipo in ('sin_entrada', 'retardo') then
+      v_ini := (d ->> 'prog_entrada')::timestamp;
+      v_fin := coalesce((d ->> 'prog_salida')::timestamp, v_ini + interval '10 hours');
       v_turno := format('tenía programado el turno %s del día %s, de %s a %s horas%s%s%s',
-                        d->>'turno', to_char(r.fecha_hechos, 'DD/MM/YYYY'),
-                        to_char((d->>'prog_entrada')::timestamp, 'HH24:MI'),
-                        coalesce(to_char((d->>'prog_salida')::timestamp, 'HH24:MI'), '—'),
-                        coalesce(', en el vehículo ' || (d->>'bus'), ''),
-                        coalesce(', punto ' || (d->>'puesto'), ''),
-                        coalesce(' (' || (d->>'base') || ')', ''));
-      v_lugar := concat_ws(' · ', d->>'base', d->>'puesto');
+                        d ->> 'turno', to_char(r.fecha_hechos, 'DD/MM/YYYY'),
+                        to_char(v_ini, 'HH24:MI'),
+                        coalesce(to_char((d ->> 'prog_salida')::timestamp, 'HH24:MI'), '—'),
+                        coalesce(', en el vehículo ' || (d ->> 'bus'), ''),
+                        coalesce(', punto ' || (d ->> 'puesto'), ''),
+                        coalesce(' (' || (d ->> 'base') || ')', ''));
+      v_lugar := concat_ws(' · ', d ->> 'base', d ->> 'puesto');
+    else
+      v_ini := (d ->> 'entrada')::timestamp;
+      v_fin := coalesce((d ->> 'siguiente')::timestamp, v_ahora);
+      v_lugar := concat_ws(' · ', d ->> 'base', d ->> 'punto');
     end if;
 
     if r.tipo = 'sin_entrada' then
-      if jsonb_array_length(d->'marcas') = 0 then
+      if jsonb_array_length(d -> 'marcas') = 0 then
         v_hecho := format(
-          'El sistema biométrico no tiene registrada la marca de entrada de ese turno, ni ninguna otra marca entre las %s del %s y las %s del %s. '
-          || 'Si no se presentó a laborar, el hecho corresponde a inasistencia (artículo 108, numeral 4) y no a la omisión del registro.',
-          to_char((d->>'prog_entrada')::timestamp - interval '6 hours', 'HH24:MI'),
-          to_char((d->>'prog_entrada')::timestamp - interval '6 hours', 'DD/MM/YYYY'),
-          to_char(coalesce((d->>'prog_salida')::timestamp, (d->>'prog_entrada')::timestamp + interval '10 hours') + interval '6 hours', 'HH24:MI'),
-          to_char(coalesce((d->>'prog_salida')::timestamp, (d->>'prog_entrada')::timestamp + interval '10 hours') + interval '6 hours', 'DD/MM/YYYY'));
+          'El sistema biométrico de asistencia no tiene registrada la marca de entrada de ese turno, ni ninguna otra marca entre las %s del %s y las %s del %s.',
+          to_char(v_ini - interval '6 hours', 'HH24:MI'), to_char(v_ini - interval '6 hours', 'DD/MM/YYYY'),
+          to_char(v_fin + interval '6 hours', 'HH24:MI'), to_char(v_fin + interval '6 hours', 'DD/MM/YYYY'));
       else
-        select string_agg(format('%s del %s a las %s', m->>'sentido',
-                                 to_char((m->>'ts')::timestamp, 'DD/MM/YYYY'),
-                                 to_char((m->>'ts')::timestamp, 'HH24:MI')), '; ')
+        select string_agg(format('%s del %s a las %s', m ->> 'sentido',
+                                 to_char((m ->> 'ts')::timestamp, 'DD/MM/YYYY'),
+                                 to_char((m ->> 'ts')::timestamp, 'HH24:MI')), '; ')
           into v_marcas
-          from jsonb_array_elements(d->'marcas') m;
+          from jsonb_array_elements(d -> 'marcas') m;
         v_hecho := format(
-          'El sistema biométrico no tiene registrada la marca de entrada de ese turno. '
+          'El sistema biométrico de asistencia no tiene registrada la marca de entrada de ese turno. '
           || 'Las marcas registradas más cercanas al turno son: %s.', v_marcas);
       end if;
-      v_desc := format(E'%s, %s.\n\n%s\n\nEsta situación constituye un posible incumplimiento del Reglamento Interno de Trabajo, artículo 108, numeral 119: «No realizar el registro biométrico o hacerlo en forma indebida».',
-                       v_quien, v_turno, v_hecho);
+      v_desc := format(E'%s, %s.\n\n%s', v_quien, v_turno, v_hecho);
 
     elsif r.tipo = 'retardo' then
-      v_desc := format(E'%s, %s.\n\nEl sistema biométrico registra su marca de entrada a las %s del %s, es decir, %s minutos después de la hora programada de inicio de labores.\n\nEsta situación constituye un posible incumplimiento del Reglamento Interno de Trabajo, artículo 108, numeral 1: «Retardo injustificado en el inicio de labores».',
+      v_desc := format(E'%s, %s.\n\nEl sistema biométrico de asistencia registra su marca de entrada a las %s del %s, es decir, %s minutos después de la hora programada de inicio de labores.',
                        v_quien, v_turno,
-                       to_char((d->>'entrada')::timestamp, 'HH24:MI'),
-                       to_char((d->>'entrada')::timestamp, 'DD/MM/YYYY'),
-                       d->>'minutos');
+                       to_char((d ->> 'entrada')::timestamp, 'HH24:MI'),
+                       to_char((d ->> 'entrada')::timestamp, 'DD/MM/YYYY'),
+                       d ->> 'minutos');
 
     else  -- sin_salida
-      v_lugar := concat_ws(' · ', d->>'base', d->>'punto');
-      v_hecho := case d->>'subtipo'
+      v_hecho := case d ->> 'subtipo'
         when 'cierre_declarado' then format(
           'No marcó la salida al terminar la jornada. El turno se cerró el %s a las %s mediante un cierre declarado%s, en el que se indicó como hora de salida las %s del %s y como motivo: «%s».',
-          to_char((d->>'cierre_en')::timestamp, 'DD/MM/YYYY'),
-          to_char((d->>'cierre_en')::timestamp, 'HH24:MI'),
-          coalesce(' registrado por ' || nullif(trim(d->>'cierre_por'), ''), ''),
-          to_char((d->>'siguiente')::timestamp, 'HH24:MI'),
-          to_char((d->>'siguiente')::timestamp, 'DD/MM/YYYY'),
-          coalesce(nullif(trim(d->>'cierre_motivo'), ''), 'sin motivo'))
+          to_char((d ->> 'cierre_en')::timestamp, 'DD/MM/YYYY'),
+          to_char((d ->> 'cierre_en')::timestamp, 'HH24:MI'),
+          coalesce(' registrado por ' || nullif(trim(d ->> 'cierre_por'), ''), ''),
+          to_char((d ->> 'siguiente')::timestamp, 'HH24:MI'),
+          to_char((d ->> 'siguiente')::timestamp, 'DD/MM/YYYY'),
+          coalesce(nullif(trim(d ->> 'cierre_motivo'), ''), 'sin motivo'))
         when 'salida_tardia' then format(
           'La siguiente marca de salida quedó registrada el %s a las %s, %s horas después de la entrada, lo que indica que la salida no se marcó al terminar la jornada.',
-          to_char((d->>'siguiente')::timestamp, 'DD/MM/YYYY'),
-          to_char((d->>'siguiente')::timestamp, 'HH24:MI'),
-          replace(d->>'horas', '.', ','))
+          to_char((d ->> 'siguiente')::timestamp, 'DD/MM/YYYY'),
+          to_char((d ->> 'siguiente')::timestamp, 'HH24:MI'),
+          replace(d ->> 'horas', '.', ','))
         when 'entrada_sin_salida' then format(
           'No registró la salida de esa jornada: la siguiente marca es una nueva entrada, el %s a las %s.',
-          to_char((d->>'siguiente')::timestamp, 'DD/MM/YYYY'),
-          to_char((d->>'siguiente')::timestamp, 'HH24:MI'))
+          to_char((d ->> 'siguiente')::timestamp, 'DD/MM/YYYY'),
+          to_char((d ->> 'siguiente')::timestamp, 'HH24:MI'))
         else format(
-          'A la fecha de este informe (%s a las %s) no ha marcado la salida: el turno lleva %s horas abierto.',
+          'Al %s a las %s, cuando se generó este informe, no había marcado la salida: el turno llevaba %s horas abierto.',
           to_char(v_ahora, 'DD/MM/YYYY'), to_char(v_ahora, 'HH24:MI'),
-          replace(d->>'horas', '.', ','))
+          replace(d ->> 'horas', '.', ','))
       end;
-      v_desc := format(E'%s, registró su marca de entrada el día %s a las %s horas%s%s.\n\n%s\n\nEsta situación constituye un posible incumplimiento del Reglamento Interno de Trabajo, artículo 108, numeral 119: «No realizar el registro biométrico o hacerlo en forma indebida».',
+      v_desc := format(E'%s, registró en el sistema biométrico de asistencia su marca de entrada el día %s a las %s horas%s%s.\n\n%s',
                        v_quien,
-                       to_char((d->>'entrada')::timestamp, 'DD/MM/YYYY'),
-                       to_char((d->>'entrada')::timestamp, 'HH24:MI'),
-                       coalesce(', en el vehículo ' || (d->>'bus'), ''),
-                       coalesce(' (' || nullif(concat_ws(', ', d->>'base', d->>'punto'), '') || ')', ''),
+                       to_char(v_ini, 'DD/MM/YYYY'), to_char(v_ini, 'HH24:MI'),
+                       coalesce(', en el vehículo ' || (d ->> 'bus'), ''),
+                       coalesce(' (' || nullif(concat_ws(', ', d ->> 'base', d ->> 'punto'), '') || ')', ''),
                        v_hecho);
     end if;
 
-    v_desc := E'Informe generado automáticamente por el sistema biométrico de asistencia, a partir de la programación de turnos y de las marcas registradas.\n\n' || v_desc;
-    v_evid := 'Registros del sistema biométrico de asistencia (cada marca guarda la fotografía y la ubicación del equipo)'
-              || case when r.tipo = 'sin_salida' then '.' else ' y programación de turnos del ' || to_char(r.fecha_hechos, 'DD/MM/YYYY') || '.' end;
+    -- ---- Evidencia: las marcas alrededor de los hechos ----------------------
+    -- Desde 12 h antes hasta 6 h despues: alcanza para ver la jornada anterior
+    -- (si la persona suele marcar bien, se nota) sin volverse una sabana.
+    select string_agg(format('- %s a las %s: %s%s%s',
+                             to_char(m.ts, 'DD/MM/YYYY'), to_char(m.ts, 'HH24:MI'), m.sentido,
+                             case m.origen
+                               when 'movil' then ', desde el celular'
+                               when 'admin_form' then ', en el equipo de la base'
+                               when 'web' then ', desde la página web'
+                               when 'manual' then ', registrada por el administrador'
+                               when 'cierre_declarado' then ', cierre declarado el '
+                                    || to_char(m.creada, 'DD/MM/YYYY') || ' a las ' || to_char(m.creada, 'HH24:MI')
+                               else '' end,
+                             coalesce(' (' || nullif(concat_ws(', ', m.base,
+                                        case when m.bus is not null then 'bus ' || m.bus end), '') || ')', '')),
+                      E'\n' order by m.ts)
+      into v_marcas
+      from (select (a.fecha + a.hora) as ts, a.sentido, a.origen,
+                   a.created_at at time zone 'America/Bogota' as creada,
+                   nullif(public.afiliados_base_canonica(a.base_operativa), '') as base,
+                   nullif(trim(a.vehiculo_reporte), '') as bus
+              from public.asistencias a
+             where a.colaborador_id = v_cid
+               and a.fecha between (v_ini - interval '12 hours')::date and (v_fin + interval '6 hours')::date
+               and (a.fecha + a.hora) between v_ini - interval '12 hours' and v_fin + interval '6 hours'
+               and a.created_at <= (v_ahora at time zone 'America/Bogota')
+             order by a.fecha, a.hora
+             limit 12) m;
+
+    -- Fotos: las de las marcas que prueban el hecho, maximo tres.
+    v_ids := case r.tipo
+      when 'sin_salida' then array[(d ->> 'entrada_id')::uuid, (d ->> 'siguiente_id')::uuid]
+      when 'retardo' then array[(d ->> 'entrada_id')::uuid]
+      else array(select (m ->> 'id')::uuid from jsonb_array_elements(d -> 'marcas') m limit 3)
+    end;
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'asistencia_id', a.id,
+             'origen', a.foto_path,
+             'destino', e.id::text || '/biometrico-' || a.id::text || '.' || a.ext,
+             'nombre', 'Biométrico - ' || a.sentido || ' ' || to_char(a.ts, 'DD-MM-YYYY HH24.MI') || '.' || a.ext)
+             order by a.ts), '[]'::jsonb)
+      into v_fotos
+      from (select x.id, x.sentido, x.foto_path, (x.fecha + x.hora) as ts,
+                   lower(coalesce(substring(x.foto_path from '\.([A-Za-z0-9]+)$'), 'jpg')) as ext
+              from public.asistencias x
+             where x.id = any (v_ids) and x.foto_path is not null
+             order by x.fecha, x.hora
+             limit 3) a;
+
+    v_evid := 'Registros del sistema biométrico de asistencia de Combuses: cada marca guarda la hora, una fotografía y la ubicación del equipo.'
+      || case when r.tipo <> 'sin_salida' then
+           format(E'\n\nProgramación de turnos del %s: turno %s, de %s a %s horas%s%s%s.',
+                  to_char(r.fecha_hechos, 'DD/MM/YYYY'), d ->> 'turno',
+                  to_char(v_ini, 'HH24:MI'),
+                  coalesce(to_char((d ->> 'prog_salida')::timestamp, 'HH24:MI'), '—'),
+                  coalesce(', vehículo ' || (d ->> 'bus'), ''),
+                  coalesce(', punto ' || (d ->> 'puesto'), ''),
+                  coalesce(' (' || (d ->> 'base') || ')', ''))
+         else '' end
+      || E'\n\nMarcas registradas alrededor de los hechos:\n'
+      || coalesce(v_marcas, format('- Ninguna entre el %s a las %s y el %s a las %s.',
+                                   to_char(v_ini - interval '12 hours', 'DD/MM/YYYY'), to_char(v_ini - interval '12 hours', 'HH24:MI'),
+                                   to_char(v_fin + interval '6 hours', 'DD/MM/YYYY'), to_char(v_fin + interval '6 hours', 'HH24:MI')))
+      || case jsonb_array_length(v_fotos)
+           when 0 then ''
+           when 1 then E'\n\nSe adjunta la fotografía que tomó el biométrico al marcar.'
+           else format(E'\n\nSe adjuntan las %s fotografías que tomó el biométrico al marcar.', jsonb_array_length(v_fotos))
+         end;
 
     if p_simular then
       v_lista := v_lista || jsonb_build_object(
-        'tipo', r.tipo, 'subtipo', d->>'subtipo', 'fecha', r.fecha_hechos,
+        'tipo', r.tipo, 'subtipo', d ->> 'subtipo', 'fecha', r.fecha_hechos,
         'nombre', e.nombre, 'cargo', e.cargo, 'lugar', nullif(v_lugar, ''),
         'falta', case when r.tipo = 'retardo' then c_f1 else c_f119 end,
-        'descripcion', v_desc);
+        'descripcion', v_desc, 'evidencia', v_evid, 'fotos', jsonb_array_length(v_fotos));
       v_creados := v_creados + 1;
       continue;
     end if;
@@ -422,19 +612,36 @@ begin
       (e.id, e.nombre, e.cedula, e.area, e.cargo,
        r.fecha_hechos, greatest(v_ahora::date, r.fecha_hechos), nullif(v_lugar, ''),
        case when r.tipo = 'retardo' then c_f1 else c_f119 end,
-       v_desc, v_evid,
-       'Informe automático. Antes de abrir proceso, confirme con la base si hubo cambio de turno, permiso, novedad sin registrar o falla del sistema.',
+       v_desc, v_evid, null,
        c_quien, c_quien_nombre,
-       'biometrico', r.clave, d || jsonb_build_object('tipo', r.tipo, 'generado', to_char(v_ahora, 'YYYY-MM-DD"T"HH24:MI')))
+       'biometrico', r.clave,
+       d || jsonb_build_object('tipo', r.tipo,
+                               'generado', to_char(v_ahora, 'YYYY-MM-DD"T"HH24:MI'),
+                               'fotos', v_fotos))
     on conflict (origen_clave) where origen_clave is not null do nothing
     returning id into v_id;
 
-    if v_id is not null then
-      v_creados := v_creados + 1;
-      v_lista := v_lista || jsonb_build_object('tipo', r.tipo, 'fecha', r.fecha_hechos, 'id', v_id);
-    else
+    if v_id is null then
       v_existian := v_existian + 1;
+      continue;
     end if;
+
+    insert into public.kardex_informes_auto_registro (clave, informe_id, tipo, dni, fecha_hechos)
+    values (r.clave, v_id, r.tipo, r.dni, r.fecha_hechos)
+    on conflict (clave) do nothing;
+
+    if v_key is not null then
+      for f in select * from jsonb_array_elements(v_fotos) loop
+        insert into public.kardex_informes_disciplinarios_archivos (informe_id, archivo_url, archivo_nombre)
+        values (v_id, f ->> 'destino', f ->> 'nombre');
+        perform public.kardex_informes_auto_copiar_foto(f ->> 'origen', f ->> 'destino', v_key);
+        v_fotos_pedidas := v_fotos_pedidas + 1;
+      end loop;
+    end if;
+
+    v_creados := v_creados + 1;
+    v_lista := v_lista || jsonb_build_object('tipo', r.tipo, 'fecha', r.fecha_hechos, 'id', v_id,
+                                             'fotos', jsonb_array_length(v_fotos));
     v_id := null;
   end loop;
 
@@ -443,6 +650,7 @@ begin
     'ahora', to_char(v_ahora, 'YYYY-MM-DD"T"HH24:MI'),
     'desde', v_desde, 'hasta', v_hasta,
     'creados', v_creados, 'ya_existian', v_existian,
+    'fotos_pedidas', v_fotos_pedidas, 'fotos_reintentadas', v_reintentos,
     'sin_kardex', to_jsonb(v_sin_kardex),
     'casos', v_lista);
 end;
@@ -452,7 +660,7 @@ revoke all on function public.kardex_informes_auto_biometrico(boolean, timestamp
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- 4. Todos los dias a las 07:00 de Colombia (12:00 UTC)
+-- 5. Todos los dias a las 07:00 de Colombia (12:00 UTC)
 -- ---------------------------------------------------------------------------
 do $$
 begin
