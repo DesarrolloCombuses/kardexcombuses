@@ -17,7 +17,11 @@
 --                  no se cerro con una marca de salida del propio colaborador:
 --                  * cierre declarado hecho mas de 2 h despues de la hora que
 --                    declaro (los de minutos despues son gente que si marco a
---                    tiempo pero la app le pidio declarar: no cuentan);
+--                    tiempo pero la app le pidio declarar: no cuentan), o con
+--                    una jornada de 16 h o mas (agregado el mismo 17-dic con
+--                    Novedades del biometrico: desde ese dia la app no deja
+--                    marcar SALIDA en un turno de mas de 16 h y la pide
+--                    declarada);
 --                  * la salida quedo 16 h o mas despues de la entrada;
 --                  * la siguiente marca es otra entrada;
 --                  * sigue abierta 16 h o mas.
@@ -69,6 +73,8 @@
 --   select public.kardex_informes_auto_biometrico(true, '2026-12-17 07:00', '2026-12-10');
 -- GENERAR EL DE UNA PERSONA (sirve tambien antes del corte):
 --   select public.kardex_informes_auto_biometrico(false, null, '2026-12-16', '<cedula>');
+-- GENERAR SOLO UN CASO (lo usa la aprobacion de Novedades del biometrico):
+--   select public.kardex_informes_auto_biometrico(false, null, '2026-12-16', '<cedula>', 'sin_salida|<id entrada>');
 -- ============================================================================
 
 begin;
@@ -202,8 +208,11 @@ as $$
      where (j.sig_id is null and p_ahora - j.ts >= interval '16 hours')
         or (j.sig_sentido = 'entrada')
         or (j.sig_sentido = 'salida' and j.sig_origen = 'cierre_declarado'
-            and coalesce(ct.created_at, (select a.created_at from public.asistencias a where a.id = j.sig_id))
-                > ((j.sig_ts + interval '2 hours') at time zone 'America/Bogota'))
+            and (coalesce(ct.created_at, (select a.created_at from public.asistencias a where a.id = j.sig_id))
+                   > ((j.sig_ts + interval '2 hours') at time zone 'America/Bogota')
+                 -- 17-dic: declarado a tiempo pero con mas de 16 h tampoco es una salida
+                 -- marcada (con una salida normal seria 'salida_tardia').
+                 or j.sig_ts - j.ts >= interval '16 hours'))
         or (j.sig_sentido = 'salida' and j.sig_origen not in ('cierre_declarado', 'manual')
             and j.sig_ts - j.ts >= interval '16 hours')
   ),
@@ -308,6 +317,11 @@ revoke all on function public.kardex_informes_auto_copiar_foto(text, text, text)
 --   informe de un caso puntual anterior al corte (asi se hizo el primero, el
 --   17-dic, con una salida sin marcar del 16), sin abrir la puerta a crear
 --   de golpe todo lo de antes.
+-- p_clave: limita la corrida a UN caso ('sin_salida|<id de la entrada>'). Lo
+--   usa la aprobacion de Novedades del biometrico (novedad_biometrico_aprobar,
+--   migracion 20261217140000 del biometrico): hace solo el informe de esa
+--   novedad, aunque la entrada sea de hoy o de antes del corte, y nada mas de
+--   esa persona.
 --
 -- COMO SE CONECTA CON EL RESTO DEL MODULO DISCIPLINARIO (revisado el
 -- 2026-12-17 contra js/views/informes-disciplinarios.js,
@@ -328,12 +342,14 @@ revoke all on function public.kardex_informes_auto_copiar_foto(text, text, text)
 --   * El hecho queda en kardex_informes_auto_registro: si SST borra el
 --     informe por improcedente, no vuelve a aparecer al dia siguiente.
 drop function if exists public.kardex_informes_auto_biometrico(boolean, timestamp, date);
+drop function if exists public.kardex_informes_auto_biometrico(boolean, timestamp, date, text);
 
 create or replace function public.kardex_informes_auto_biometrico(
   p_simular boolean default false,
   p_ahora timestamp default null,
   p_desde date default null,
-  p_dni text default null)
+  p_dni text default null,
+  p_clave text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -376,11 +392,16 @@ declare
   v_lista jsonb := '[]'::jsonb;
   v_id uuid;
 begin
-  if p_desde is not null and p_desde < c_corte and not p_simular and p_dni is null then
+  if p_desde is not null and p_desde < c_corte and not p_simular and p_dni is null and p_clave is null then
     raise exception 'Antes del % solo se puede simular, o generar el de una persona (p_dni).', to_char(c_corte, 'DD/MM/YYYY')
       using errcode = '22023';
   end if;
   v_desde := coalesce(p_desde, greatest(c_corte, v_ahora::date - c_dias));
+  -- Un caso puntual puede ser de hoy (la novedad se aprueba antes de la corrida de
+  -- mañana): filtrado por su clave no arrastra nada mas.
+  if p_clave is not null then
+    v_hasta := v_ahora::date;
+  end if;
 
   if not p_simular then
     select decrypted_secret into v_key
@@ -414,7 +435,8 @@ begin
 
   for r in
     select * from public.kardex_informes_auto_biometrico_casos(v_desde, v_hasta, v_ahora) x
-     where p_dni is null or x.dni = regexp_replace(p_dni, '[^0-9]', '', 'g')
+     where (p_dni is null or x.dni = regexp_replace(p_dni, '[^0-9]', '', 'g'))
+       and (p_clave is null or x.clave = p_clave)
      order by x.fecha_hechos, x.tipo, x.dni
   loop
     d := r.datos;
@@ -658,7 +680,7 @@ begin
 end;
 $$;
 
-revoke all on function public.kardex_informes_auto_biometrico(boolean, timestamp, date, text)
+revoke all on function public.kardex_informes_auto_biometrico(boolean, timestamp, date, text, text)
   from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
