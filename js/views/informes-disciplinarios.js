@@ -608,9 +608,16 @@ Router.register('informes-disciplinarios', {
     justificado: { tag: 'completo', label: 'Justificado' },
   },
 
+  // Quien firma la confirmación automática a los 3 días
+  // (kardex_informes_auto_confirmar_vencidos).
+  _QUIEN_AUTO: 'biometrico.automatico@kardex.local',
+
   _tagGestion(informe) {
     const g = this._GESTION[informe.gestion_estado];
     if (!g) return '';
+    if (informe.gestion_estado === 'confirmado' && informe.gestion_por_email === this._QUIEN_AUTO) {
+      return `<span class="tag ${g.tag}" title="Nadie lo gestionó en el biométrico en 3 días">Confirmado solo</span>`;
+    }
     const titulo = informe.gestion_estado === 'justificado' && informe.gestion_nota
       ? ` title="${escapeHtml(informe.gestion_nota)}"` : '';
     return `<span class="tag ${g.tag}"${titulo}>${g.label}</span>`;
@@ -634,7 +641,11 @@ Router.register('informes-disciplinarios', {
     const cuando = informe.gestion_en ? ` el ${new Date(informe.gestion_en).toLocaleString('es-CO')}` : '';
     const quien = informe.gestion_por_email ? ` por ${informe.gestion_por_email}` : '';
     const puntos = [];
-    if (informe.gestion_estado === 'confirmado') {
+    if (informe.gestion_estado === 'confirmado' && informe.gestion_por_email === this._QUIEN_AUTO) {
+      puntos.push(`Se confirmó solo${cuando}: nadie lo confirmó ni lo justificó en el biométrico en 3 días. `
+        + 'Queda en el historial y cuenta para el proceso por acumulación (3 confirmados en 30 días). '
+        + 'Revíselo: si no procedía, que lo reabran y lo justifiquen en el biométrico.');
+    } else if (informe.gestion_estado === 'confirmado') {
       puntos.push(`Confirmado en el biométrico${quien}${cuando}: queda en el historial y cuenta `
         + 'para el proceso por acumulación (3 confirmados en 30 días).');
     } else if (informe.gestion_estado === 'justificado') {
@@ -643,7 +654,8 @@ Router.register('informes-disciplinarios', {
     } else {
       puntos.push('Lo confirma o lo justifica la base o Administración en el biométrico '
         + '(Administración > Informes disciplinarios, o CombuAsigna > Mi base). Con 3 confirmados '
-        + 'en 30 días el sistema abre solo el proceso disciplinario, con esos informes como hechos y pruebas.');
+        + 'en 30 días el sistema abre solo el proceso disciplinario, con esos informes como hechos y pruebas. '
+        + 'Si en 3 días nadie lo confirma ni lo justifica, se confirma solo.');
     }
     if (d.tipo === 'sin_entrada' && Array.isArray(d.marcas) && d.marcas.length === 0) {
       puntos.push('No tiene ninguna marca alrededor del turno. Si no se presentó a laborar, '

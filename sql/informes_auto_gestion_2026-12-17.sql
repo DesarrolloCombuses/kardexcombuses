@@ -19,6 +19,12 @@
 --     porque escribir la decision antes de los descargos es lo que despues
 --     sirve para pedir la nulidad. Decide Gestion Humana.
 --
+--   * Si en 3 dias nadie lo confirma ni lo justifica, se CONFIRMA SOLO
+--     (cron kardex-informes-auto-confirmar, 07:10). Sin esto, un informe que
+--     ninguna base revisa nunca cuenta. Los 3 dias corren desde que se creo, o
+--     desde que alguien lo reabrio. En el Kardex queda "sin revisar", para que
+--     Gestion Humana lo vea.
+--
 -- PLAZOS (art. 106 del RIT)
 --   El proceso nace sin fecha de citacion: la pone Gestion Humana. Como
 --   fecha de conocimiento lleva la del informe del ultimo hecho, y desde ahi
@@ -150,6 +156,8 @@ $$;
 -- La base sale de lo que guardo el generador (programacion o marca); si no la
 -- trae, de la ficha; y si es personal que no conduce y sigue sin base, va a
 -- GESTORES (que solo ve Administracion), igual que en pendientes_en_vivo.
+-- Cambio la forma del resultado (vence): create or replace no lo permite.
+drop function if exists public.kardex_informes_auto_filas(integer);
 create or replace function public.kardex_informes_auto_filas(p_ventana integer default 30)
 returns table (
   id uuid, fecha_hechos date, fecha_entrega date, created_at timestamptz,
@@ -157,7 +165,8 @@ returns table (
   nombre text, cedula text, cargo text, base text, lugar text,
   resumen text, descripcion text, evidencia text, fotos integer,
   gestion_estado text, gestion_nota text, gestion_por text, gestion_en timestamptz,
-  proceso_id uuid, confirmados_ventana integer, total_persona integer)
+  proceso_id uuid, confirmados_ventana integer, total_persona integer,
+  vence date)
 language sql
 stable
 security definer
@@ -176,7 +185,10 @@ as $$
          public.kardex_informe_auto_resumen(i.origen_datos),
          i.descripcion_hechos, i.evidencia,
          jsonb_array_length(coalesce(i.origen_datos -> 'fotos', '[]'::jsonb)),
-         i.gestion_estado, i.gestion_nota, i.gestion_por_email, i.gestion_en,
+         i.gestion_estado, i.gestion_nota,
+         case when i.gestion_por_email = 'biometrico.automatico@kardex.local'
+              then 'Automático: nadie lo gestionó en 3 días' else i.gestion_por_email end,
+         i.gestion_en,
          coalesce(i.proceso_id, (select p.id from public.kardex_procesos_disciplinarios p
                                   where p.informe_id = i.id limit 1)),
          (select count(*)::integer from public.kardex_informes_disciplinarios x
@@ -186,7 +198,10 @@ as $$
              and x.fecha_hechos >= (now() at time zone 'America/Bogota')::date - p_ventana),
          (select count(*)::integer from public.kardex_informes_disciplinarios x
            where x.origen = 'biometrico' and x.empleado_cedula = i.empleado_cedula
-             and coalesce(x.gestion_estado, '') <> 'justificado')
+             and coalesce(x.gestion_estado, '') <> 'justificado'),
+         -- El dia en que se confirma solo si nadie lo gestiona (seccion 8).
+         case when i.gestion_estado = 'pendiente'
+              then (coalesce(i.gestion_en, i.created_at) at time zone 'America/Bogota')::date + 3 end
     from public.kardex_informes_disciplinarios i
    where i.origen = 'biometrico';
 $$;
@@ -397,7 +412,8 @@ begin
 
   return jsonb_build_object('ok', true, 'es_base', q.es_base, 'base', coalesce(q.base, v_base),
                             'estado', v_estado, 'dias', v_dias,
-                            'umbral', jsonb_build_object('informes', 3, 'dias', 30, 'decision', 'Llamado de atención escrito'),
+                            'umbral', jsonb_build_object('informes', 3, 'dias', 30, 'decision', 'Llamado de atención escrito',
+                                                         'auto_dias', 3),
                             'resumen', v_resumen, 'filas', v_filas);
 end;
 $$;
@@ -499,5 +515,87 @@ $$;
 
 revoke all on function public.kardex_pd_sin_citacion() from public, anon;
 grant execute on function public.kardex_pd_sin_citacion() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 8. Si nadie lo gestiona en 3 dias, se confirma solo
+-- ---------------------------------------------------------------------------
+-- Decidido con el usuario el 2026-12-17: un informe "por gestionar" no cuenta,
+-- y si una base no entra a revisarlos nunca se llegaria a los 3. Los 3 dias
+-- (calendario: el transporte trabaja todos los dias) corren desde que se creo
+-- o desde que alguien lo reabrio (gestion_en). revisado_* NO se toca: en el
+-- Kardex queda "sin revisar" y Gestion Humana lo ve.
+--
+-- p_simular = solo cuenta. p_hoy = para probar otro dia.
+create or replace function public.kardex_informes_auto_confirmar_vencidos(
+  p_simular boolean default false, p_hoy date default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  c_dias  constant integer := 3;
+  c_quien constant text := 'biometrico.automatico@kardex.local';
+  v_hoy date := coalesce(p_hoy, (now() at time zone 'America/Bogota')::date);
+  v_ids uuid[];
+  v_ced text;
+  v_p uuid;
+  v_procesos jsonb := '[]'::jsonb;
+begin
+  select array_agg(i.id order by i.fecha_hechos)
+    into v_ids
+    from public.kardex_informes_disciplinarios i
+   where i.origen = 'biometrico' and i.gestion_estado = 'pendiente'
+     and i.proceso_id is null
+     and not exists (select 1 from public.kardex_procesos_disciplinarios p where p.informe_id = i.id)
+     and (coalesce(i.gestion_en, i.created_at) at time zone 'America/Bogota')::date + c_dias <= v_hoy;
+
+  if p_simular or v_ids is null then
+    return jsonb_build_object('ok', true, 'simulado', p_simular, 'hoy', v_hoy,
+                              'confirmados', coalesce(array_length(v_ids, 1), 0), 'procesos', v_procesos);
+  end if;
+
+  update public.kardex_informes_disciplinarios
+     set gestion_estado = 'confirmado',
+         gestion_nota = format('Confirmado automáticamente: nadie lo confirmó ni lo justificó en %s días.', c_dias),
+         gestion_por_email = c_quien,
+         gestion_en = now(),
+         updated_at = now()
+   where id = any (v_ids) and gestion_estado = 'pendiente';
+
+  for v_ced in
+    select distinct empleado_cedula from public.kardex_informes_disciplinarios where id = any (v_ids)
+  loop
+    v_p := public.kardex_informes_auto_abrir_proceso(v_ced, c_quien);
+    if v_p is not null then
+      v_procesos := v_procesos || to_jsonb(v_p);
+    end if;
+  end loop;
+
+  return jsonb_build_object('ok', true, 'simulado', false, 'hoy', v_hoy,
+                            'confirmados', array_length(v_ids, 1), 'procesos', v_procesos);
+end;
+$$;
+
+revoke all on function public.kardex_informes_auto_confirmar_vencidos(boolean, date) from public, anon, authenticated;
+
+-- 07:10 de Colombia, despues del generador (07:00).
+-- APAGAR: select cron.unschedule('kardex-informes-auto-confirmar');
+do $$
+begin
+  if exists (select 1 from cron.job where jobname = 'kardex-informes-auto-confirmar') then
+    perform cron.unschedule('kardex-informes-auto-confirmar');
+  end if;
+end $$;
+
+select cron.schedule('kardex-informes-auto-confirmar', '10 12 * * *', $cron$
+DO $lock$
+BEGIN
+  IF pg_try_advisory_xact_lock(778019) THEN
+    PERFORM public.kardex_informes_auto_confirmar_vencidos(false);
+  END IF;
+END
+$lock$;
+$cron$);
 
 commit;
