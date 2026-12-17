@@ -3040,13 +3040,16 @@ Router.register('empleados', {
     if (informes.length) {
       partes.push(`<p class="muted" style="margin:0 0 0.4rem">Informes (${informes.length})</p>`);
       partes.push(informes.map((i) => {
-        const yaTiene = conProceso.has(i.id);
+        // Los del biométrico también cuentan en el proceso que el sistema
+        // abre al acumular 3 confirmados (proceso_id), aunque no apunte a ellos.
+        const yaTiene = conProceso.has(i.id) || !!i.proceso_id;
+        const gestion = { pendiente: ' · por gestionar en el biométrico', confirmado: ' · confirmado', justificado: ' · justificado (no cuenta)' }[i.gestion_estado] || '';
         const texto = (i.tipo_novedad || i.descripcion_hechos || 'Sin tipo').slice(0, 120);
         return `
           <div class="detalle-list-item">
             <span class="lc-item-texto">
               <span class="detalle-list-item-main">${formatFecha(i.fecha_hechos)} — ${escapeHtml(texto)}</span>
-              <span class="detalle-list-item-sub">${i.revisado_en ? 'Revisado' : 'Sin revisar'}${i.origen === 'biometrico' ? ' · automático (biométrico)' : ''}${yaTiene ? ' · ya abrió proceso' : ''}</span>
+              <span class="detalle-list-item-sub">${i.revisado_en ? 'Revisado' : 'Sin revisar'}${i.origen === 'biometrico' ? ` · automático (biométrico)${gestion}` : ''}${yaTiene ? (i.proceso_id ? ' · cuenta en un proceso' : ' · ya abrió proceso') : ''}</span>
             </span>
             <button type="button" class="btn-secondary" data-disc-informe="${i.id}">Abrir</button>
             ${!yaTiene && empleado.activo && this._puedeVerVista('procesos-disciplinarios')

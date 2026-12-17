@@ -2698,6 +2698,19 @@ const DB = {
     }
   },
 
+  // Para el contador del menú de procesos: los que esperan que se les ponga
+  // la fecha de citación (los que abre solo el biométrico nacen sin ella).
+  // Mismo criterio que getInformesSinRevisar: si falla, 0.
+  async getProcesosSinCitacion() {
+    try {
+      const { data, error } = await window.supabaseClient.rpc('kardex_pd_sin_citacion');
+      if (error) throw error;
+      return Number(data) || 0;
+    } catch (err) {
+      return 0;
+    }
+  },
+
   // ---- El expediente disciplinario de UNA persona -----------------------
   //
   // Lo pide la ficha de Empleados, que es por donde se entra: quien va a
@@ -2721,7 +2734,7 @@ const DB = {
     if (!cedula) return [];
     const { data, error } = await window.supabaseClient
       .from('kardex_informes_disciplinarios')
-      .select('id, fecha_hechos, tipo_novedad, descripcion_hechos, revisado_en, created_at, origen')
+      .select('id, fecha_hechos, tipo_novedad, descripcion_hechos, revisado_en, created_at, origen, gestion_estado, proceso_id')
       .eq('empleado_cedula', cedula)
       .order('fecha_hechos', { ascending: false });
     if (error) throw error;
@@ -2835,6 +2848,9 @@ const DB = {
     // sin esta columna, los 467 importados levantarian avisos de plazo que
     // ya nadie puede corregir.
     'importado_en',
+    // Los que abre solo el biometrico al acumular informes confirmados
+    // (sql/informes_auto_gestion_2026-12-17.sql): origen = 'biometrico'.
+    'origen', 'origen_datos',
   ].join(', '),
 
   // Los campos largos que NO van en el listado. El acta de descargos es un

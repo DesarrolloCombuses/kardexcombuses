@@ -570,6 +570,7 @@ Router.register('informes-disciplinarios', {
           </div>
           ${n >= 2 ? `<span class="tag pendiente">${n} informes</span>` : ''}
           ${i.origen === 'biometrico' ? '<span class="tag automatico" title="Lo generó el biométrico de asistencia">Automático</span>' : ''}
+          ${i.origen === 'biometrico' ? this._tagGestion(i) : ''}
           ${this._procesoDelInforme(i) ? '<span class="tag completo">Con proceso</span>' : ''}
           <span class="tag ${i.revisado_en ? 'completo' : 'descartado'}">${i.revisado_en ? 'Revisado' : 'Sin revisar'}</span>
           <button type="button" class="btn-secondary" data-detalle="${i.id}">Ver detalle</button>
@@ -589,9 +590,30 @@ Router.register('informes-disciplinarios', {
   // cuando no hay ninguno y null cuando no se sabe (esta cuenta no puede
   // leer los procesos): son dos cosas distintas y la pantalla dice cada una
   // con sus palabras.
+  //
+  // Los del biométrico pueden contar en un proceso que NO apunta a ellos:
+  // el que el sistema abre al acumular 3 confirmados apunta (informe_id) al
+  // del último hecho, y los demás lo llevan en proceso_id.
   _procesoDelInforme(informe) {
     if (!this._procesos) return null;
-    return this._procesos.find((p) => p.informe_id === informe.id);
+    return this._procesos.find((p) => p.informe_id === informe.id
+      || (informe.proceso_id && p.id === informe.proceso_id));
+  },
+
+  // Cómo va el informe del biométrico en su gestión, que se hace en el
+  // biométrico (Administración o cada base en CombuAsigna), no aquí.
+  _GESTION: {
+    pendiente: { tag: 'pendiente', label: 'Por gestionar en el biométrico' },
+    confirmado: { tag: 'descartado', label: 'Confirmado' },
+    justificado: { tag: 'completo', label: 'Justificado' },
+  },
+
+  _tagGestion(informe) {
+    const g = this._GESTION[informe.gestion_estado];
+    if (!g) return '';
+    const titulo = informe.gestion_estado === 'justificado' && informe.gestion_nota
+      ? ` title="${escapeHtml(informe.gestion_nota)}"` : '';
+    return `<span class="tag ${g.tag}"${titulo}>${g.label}</span>`;
   },
 
   // ---- Detalle ----------------------------------------------------------
@@ -601,13 +623,28 @@ Router.register('informes-disciplinarios', {
   // quien revisa se dice AQUÍ, en pantalla, y no en "observaciones": ese
   // campo se imprime en el FO-GH-06 que firma el trabajador, y una
   // instrucción interna no tiene nada que hacer en ese papel.
+  //
+  // Desde el 2026-12-17 estos informes se GESTIONAN en el biométrico
+  // (sql/informes_auto_gestion_2026-12-17.sql): la base o Administración lo
+  // confirma (cuenta) o lo justifica (no cuenta), y al tercero confirmado en
+  // 30 días el sistema abre solo el proceso disciplinario.
   _avisoAutomaticoHtml(informe) {
     if (informe.origen !== 'biometrico') return '';
     const d = informe.origen_datos || {};
-    const puntos = [
-      'Antes de abrir proceso, confirme con la base si hubo cambio de turno, permiso, '
-        + 'novedad sin registrar o una falla del sistema.',
-    ];
+    const cuando = informe.gestion_en ? ` el ${new Date(informe.gestion_en).toLocaleString('es-CO')}` : '';
+    const quien = informe.gestion_por_email ? ` por ${informe.gestion_por_email}` : '';
+    const puntos = [];
+    if (informe.gestion_estado === 'confirmado') {
+      puntos.push(`Confirmado en el biométrico${quien}${cuando}: queda en el historial y cuenta `
+        + 'para el proceso por acumulación (3 confirmados en 30 días).');
+    } else if (informe.gestion_estado === 'justificado') {
+      puntos.push(`Justificado en el biométrico${quien}${cuando}: no cuenta. `
+        + `Motivo: ${informe.gestion_nota || 'sin escribir'}.`);
+    } else {
+      puntos.push('Lo confirma o lo justifica la base o Administración en el biométrico '
+        + '(Administración > Informes disciplinarios, o CombuAsigna > Mi base). Con 3 confirmados '
+        + 'en 30 días el sistema abre solo el proceso disciplinario, con esos informes como hechos y pruebas.');
+    }
     if (d.tipo === 'sin_entrada' && Array.isArray(d.marcas) && d.marcas.length === 0) {
       puntos.push('No tiene ninguna marca alrededor del turno. Si no se presentó a laborar, '
         + 'la falta es la 4 (inasistencia) y no la 119: corrija el tipo de novedad antes '
@@ -617,8 +654,8 @@ Router.register('informes-disciplinarios', {
       puntos.push('Al cerrar el turno se declaró una falla de la aplicación o del equipo: '
         + 'verifíquela antes de abrir el proceso.');
     }
-    puntos.push('Si no procede, márquelo como revisado sin abrir proceso, o bórrelo: '
-      + 'el sistema no lo vuelve a crear.');
+    puntos.push('Si no procede, que lo justifiquen en el biométrico (queda el motivo escrito). '
+      + 'Borrarlo también sirve -- el sistema no lo vuelve a crear --, pero se pierde el rastro.');
     return `
       <div class="dis-aviso-auto">
         <strong>Generado automáticamente por el biométrico de asistencia</strong>
@@ -743,9 +780,18 @@ Router.register('informes-disciplinarios', {
         + 'así que acá no se puede decir si este informe ya abrió uno.</p>';
     }
     if (proceso) {
+      const acumulado = proceso.informe_id !== informe.id;
       return `
-        <p class="prose-p">Este informe ya abrió un proceso disciplinario${proceso.fecha_citacion ? `, citado para el ${disFormatFecha(proceso.fecha_citacion)}` : ''}.</p>
+        <p class="prose-p">${acumulado
+          ? 'Este informe cuenta en el proceso disciplinario que el sistema abrió al acumular informes del biométrico'
+          : 'Este informe ya abrió un proceso disciplinario'}${proceso.fecha_citacion ? `, citado para el ${disFormatFecha(proceso.fecha_citacion)}` : ''}.</p>
         <button type="button" class="btn-secondary" id="dis-ir-proceso" data-query="ver=${encodeURIComponent(proceso.id)}">Abrir el proceso</button>`;
+    }
+    if (informe.origen === 'biometrico') {
+      return `
+      <p class="prose-p">Todavía no cuenta en ningún proceso disciplinario.</p>
+      <p class="muted">Los informes del biométrico no abren proceso uno por uno: el sistema lo abre solo cuando la persona llega a 3 confirmados en 30 días. Si este caso merece proceso propio, se puede abrir aquí; entonces ya no cuenta para la acumulación.</p>
+      <button type="button" class="btn-secondary" id="dis-ir-proceso" data-query="informe=${encodeURIComponent(informe.id)}">Abrir proceso con este informe</button>`;
     }
     return `
       <p class="prose-p">Todavía no hay un proceso disciplinario que salga de este informe.</p>

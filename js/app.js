@@ -115,6 +115,26 @@
   };
   window.actualizarPendientesInformes();
 
+  // Mismo globo para Procesos disciplinarios: los que todavía no tienen
+  // fecha de citación. Los abre solo el biométrico al acumular informes
+  // (sql/informes_auto_gestion_2026-12-17.sql) y desde ese momento corren
+  // los 4 días hábiles del Art. 106 para entregar la citación.
+  window.actualizarProcesosSinCitacion = async function () {
+    const enlace = document.querySelector('[data-nav="procesos-disciplinarios"]');
+    if (!enlace) return;
+    const n = await DB.getProcesosSinCitacion();
+    let globo = enlace.querySelector('.nav-badge');
+    if (!n) { if (globo) globo.remove(); return; }
+    if (!globo) {
+      globo = document.createElement('span');
+      globo.className = 'nav-badge';
+      enlace.appendChild(globo);
+    }
+    globo.textContent = n > 99 ? '99+' : String(n);
+    globo.title = `${n} proceso(s) sin fecha de citación`;
+  };
+  window.actualizarProcesosSinCitacion();
+
   const sidebarToggle = document.getElementById('sidebar-toggle');
   const sidebarBackdrop = document.getElementById('sidebar-backdrop');
   const closeSidebar = () => {

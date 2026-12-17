@@ -182,6 +182,7 @@ as $$
          (select count(*)::integer from public.kardex_informes_disciplinarios x
            where x.origen = 'biometrico' and x.empleado_cedula = i.empleado_cedula
              and x.gestion_estado = 'confirmado' and x.proceso_id is null
+             and not exists (select 1 from public.kardex_procesos_disciplinarios p2 where p2.informe_id = x.id)
              and x.fecha_hechos >= (now() at time zone 'America/Bogota')::date - p_ventana),
          (select count(*)::integer from public.kardex_informes_disciplinarios x
            where x.origen = 'biometrico' and x.empleado_cedula = i.empleado_cedula
@@ -224,6 +225,8 @@ begin
     from public.kardex_informes_disciplinarios i
    where i.origen = 'biometrico' and i.empleado_cedula = p_cedula
      and i.gestion_estado = 'confirmado' and i.proceso_id is null
+     -- Uno con el que Gestion Humana ya abrio un proceso a mano no vuelve a contar.
+     and not exists (select 1 from public.kardex_procesos_disciplinarios p where p.informe_id = i.id)
      and i.fecha_hechos >= v_hoy - c_ventana;
 
   if coalesce(array_length(v_ids, 1), 0) < c_umbral then
@@ -467,6 +470,7 @@ begin
     'confirmados', (select count(*) from public.kardex_informes_disciplinarios x
                      where x.origen = 'biometrico' and x.empleado_cedula = f.cedula
                        and x.gestion_estado = 'confirmado' and x.proceso_id is null
+                       and not exists (select 1 from public.kardex_procesos_disciplinarios p where p.informe_id = x.id)
                        and x.fecha_hechos >= (now() at time zone 'America/Bogota')::date - 30));
 end;
 $$;

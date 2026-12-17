@@ -407,6 +407,35 @@ function pdCorridosEntre(desdeIso, hastaIso) {
 //
 // Avisa, no bloquea: el plazo puede estar justificado, por ejemplo cuando la
 // empresa se entero tarde de los hechos.
+// Proceso que abrió solo el biométrico al llegar la persona a 3 informes
+// confirmados en 30 días (sql/informes_auto_gestion_2026-12-17.sql). La
+// decisión que se propone es la que decidió la empresa el 2026-12-17; no se
+// escribe en tipo_decision: la decisión se toma después de los descargos.
+function pdAvisoAutomaticoHtml(p) {
+  if (p.origen !== 'biometrico') return '';
+  const d = p.origen_datos || {};
+  const n = Array.isArray(d.informes) ? d.informes.length : 0;
+  const puntos = [
+    `Se abrió al confirmarse ${n ? `${n} informes` : 'varios informes'} del biométrico en ${d.ventana_dias || 30} días `
+      + '(no marcar la salida o la entrada, o llegar tarde). Los hechos y las pruebas ya están en la ficha; '
+      + 'el informe del último hecho es la prueba a).',
+  ];
+  if (d.decision_propuesta === 'llamado') {
+    puntos.push(Number(p.falta_numero) === 119
+      ? 'Decisión propuesta: llamado de atención escrito. La escala del RIT para la falta 119 dice suspensión de 2 días '
+        + 'la primera vez: quedarse en el llamado de atención, o no, lo decide Gestión Humana después de los descargos.'
+      : 'Decisión propuesta: llamado de atención escrito. La decide Gestión Humana después de los descargos.');
+  }
+  if (!p.fecha_citacion) {
+    puntos.push('Falta poner la fecha de la citación (botón «Editar el proceso»). El plazo para entregarla está en «Plazos del Art. 106».');
+  }
+  return `
+    <div class="dis-aviso-auto">
+      <strong>Abierto automáticamente por el biométrico de asistencia</strong>
+      <ul>${puntos.map((t) => `<li>${pdEsc(t)}</li>`).join('')}</ul>
+    </div>`;
+}
+
 function pdAvisosPlazos(p, hoyIso) {
   // Lo anterior a que el modulo se empezara a usar de verdad no se mide:
   // se da por cumplido (decision del 2026-12-13, ver agSeMide en
@@ -437,6 +466,22 @@ function pdAvisosPlazos(p, hoyIso) {
   //    -- los 443 procesos importados no la traen -- se mide contra los
   //    hechos y el aviso lo dice, para no acusar de algo que no se sabe.
   const conoc = p.fecha_conocimiento || '';
+
+  // 0. Todavia sin fecha de citacion. Es como nacen los que abre solo el
+  //    biometrico al acumular informes (sql/informes_auto_gestion_2026-12-17.sql):
+  //    la fecha la pone Gestion Humana, pero los 4 habiles para entregar la
+  //    citacion ya estan corriendo desde que la empresa se entero. Solo con
+  //    fecha de conocimiento: contar desde los hechos seria otra regla (5
+  //    habiles) y el aviso diria un limite que no es.
+  if (!cit && !desc && conoc && hoyIso && !p.tipo_decision) {
+    const pz = FechasProceso.plazos(conoc, hoyIso);
+    if (pz) {
+      avisos.push(hoyIso > pz.limite_entrega_citacion
+        ? 'Todavía no tiene fecha de citación, y el plazo para entregarla venció el ' + pz.limite_entrega_citacion_texto + ' (el Art. 106 del RIT da 4 días hábiles desde que la empresa se enteró, el ' + pdFecha(conoc) + ').'
+        : 'Todavía no tiene fecha de citación. Hay que entregarla a más tardar el ' + pz.limite_entrega_citacion_texto + ' (el Art. 106 del RIT da 4 días hábiles desde que la empresa se enteró, el ' + pdFecha(conoc) + ').');
+    }
+  }
+
   if (conoc && cit) {
     if (cit < conoc) {
       avisos.push('La citación (' + cit + ') es anterior a la fecha en que la empresa se enteró (' + conoc + '). Una de las dos está mal.');
@@ -768,6 +813,7 @@ Router.register('procesos-disciplinarios', {
     this._pintarStats();
     this._pintarPendientes();
     this._render();
+    if (window.actualizarProcesosSinCitacion) window.actualizarProcesosSinCitacion();
   },
 
   // ---- Informes que todavía esperan proceso -----------------------------
@@ -789,8 +835,11 @@ Router.register('procesos-disciplinarios', {
 
     const conProceso = new Set(
       (this._procesos || []).map((p) => p.informe_id).filter(Boolean));
+    // Los del biométrico no esperan proceso uno por uno: el sistema lo abre
+    // solo al acumular 3 confirmados en 30 días. Listarlos aquí ponía un
+    // botón «Abrir proceso» al lado de cada retardo de 20 minutos.
     const pendientes = this._informes
-      .filter((i) => !conProceso.has(i.id))
+      .filter((i) => !conProceso.has(i.id) && i.origen !== 'biometrico')
       .sort((a, b) => String(b.fecha_hechos || '').localeCompare(String(a.fecha_hechos || '')));
 
     if (!pendientes.length) {
@@ -1582,6 +1631,8 @@ Router.register('procesos-disciplinarios', {
             <div class="person-meta"><span>${meta}</span></div>
           </div>
           ${n >= 2 ? `<span class="tag pendiente">${n} procesos</span>` : ''}
+          ${p.origen === 'biometrico' ? '<span class="tag automatico" title="Lo abrió el biométrico al acumular informes confirmados">Automático</span>' : ''}
+          ${!p.fecha_citacion && pdEstadoDe(p) === 'citacion' && AgendaDiligencias.seMide(p) ? '<span class="tag pendiente">Sin fecha de citación</span>' : ''}
           <span class="tag ${est.tag}">${est.label}</span>
           <button type="button" class="btn-secondary" data-detalle="${p.id}">Ver detalle</button>
         </div>`;
@@ -1626,6 +1677,8 @@ Router.register('procesos-disciplinarios', {
         </div>
         <div class="detalle-tags"><span class="tag ${est.tag}">${est.label}</span></div>
       </div>
+
+      ${pdAvisoAutomaticoHtml(p)}
 
       <div class="detalle-facts">
         <div class="detalle-fact"><div class="detalle-fact-value">${pdFecha(p.fecha_hechos)}</div><div class="detalle-fact-label">Hechos</div></div>
