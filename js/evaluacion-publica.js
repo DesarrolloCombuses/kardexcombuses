@@ -169,13 +169,23 @@ const EvaluacionPublica = {
       <button type="button" class="ev-persona" data-ev-i="${i}">
         <span class="ev-persona-txt">
           <strong>${this._esc(g.nombre)}</strong>
-          <span>${this._esc(g.cargo || '')}${g.hecha ? ' · ' + this._esc(g.concepto || '') : ''}</span>
+          <span>${this._esc(g.cargo || '')} · ${this._esc(this._antiguedad(g))}${g.hecha ? ' · ' + this._esc(g.concepto || '') : ''}</span>
         </span>
         <span class="ev-persona-nota">${g.hecha ? this._esc(g.total) : '—'}</span>
       </button>`).join('');
 
     document.getElementById('ev-lista').querySelectorAll('[data-ev-i]').forEach((b) =>
       b.addEventListener('click', () => this._abrirPersona(Number(b.dataset.evI))));
+  },
+
+  // Texto plano: se usa en la lista y en la cabecera del formulario, que es
+  // textContent. La calcula el servidor al cierre del mes evaluado.
+  // Sin fecha de ingreso se dice qué falta: quien evalúa por link no tiene
+  // cuenta en el ERP y no puede ir a cargarla, pero sí avisar a quien sí.
+  _antiguedad(g) {
+    if (!g) return '';
+    if (!g.fecha_ingreso || !g.antiguedad) return 'sin fecha de ingreso';
+    return `${g.antiguedad} en la empresa`;
   },
 
   _abrirPersona(i) {
@@ -188,7 +198,8 @@ const EvaluacionPublica = {
 
     document.getElementById('ev-form-nombre').textContent = g.nombre;
     document.getElementById('ev-form-cargo').textContent =
-      (g.cargo || '') + (g.hecha ? ' · Ya la evaluaste, puedes corregirla' : '');
+      `${g.cargo || ''} · ${this._antiguedad(g)}`
+      + (g.hecha ? ' · Ya la evaluaste, puedes corregirla' : '');
     document.getElementById('ev-fortalezas').value = g.fortalezas || '';
     document.getElementById('ev-por-mejorar').value = g.por_mejorar || '';
     document.getElementById('ev-observaciones').value = g.observaciones || '';

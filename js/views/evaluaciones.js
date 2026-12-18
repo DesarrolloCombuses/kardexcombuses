@@ -53,6 +53,19 @@ function evNumero(v) {
   return v === null || v === undefined ? '—' : Number(v).toFixed(1).replace('.', ',');
 }
 
+// La antigüedad la calcula el servidor (kardex_antiguedad_texto), al cierre
+// del mes evaluado y no a hoy: si se está evaluando noviembre, la que importa
+// es la que la persona tenía al cerrar noviembre.
+//
+// Cuando no hay fecha de ingreso se dice QUÉ falta, no "—": son 93 de 374
+// activos, el dato no se puede deducir de ningún lado (`created_at` es el día
+// de la migración) y se carga desde Empleados. Un guion haría pensar que la
+// persona acaba de entrar.
+function evAntiguedad(g) {
+  if (!g || !g.fecha_ingreso || !g.antiguedad) return '<span class="muted">sin fecha de ingreso</span>';
+  return `${evEscapeHtml(g.antiguedad || '')} en la empresa`;
+}
+
 Router.register('evaluaciones', {
   title: 'Evaluaciones de desempeño',
 
@@ -233,7 +246,8 @@ Router.register('evaluaciones', {
         : '';
       return `
       <tr>
-        <td>${evEscapeHtml(g.nombre)}<br><span class="muted">${evEscapeHtml(g.cargo || 'Sin cargo')}</span>${varios}</td>
+        <td>${evEscapeHtml(g.nombre)}<br><span class="muted">${evEscapeHtml(g.cargo || 'Sin cargo')}</span>
+            <br><span class="muted">${evAntiguedad(g)}</span>${varios}</td>
         <td>${total === null ? '<span class="muted">—</span>' : `<strong>${evNumero(total)}</strong>`}${concepto}</td>
         <td>${g.fecha_evaluacion ? evFecha(g.fecha_evaluacion) : '<span class="muted">—</span>'}</td>
         <td>${estado}</td>
@@ -409,7 +423,7 @@ Router.register('evaluaciones', {
       <div class="detalle-header">
         <div class="detalle-header-info">
           <div class="detalle-nombre">${evEscapeHtml(g.nombre)}</div>
-          <div class="detalle-sub">${evEscapeHtml(g.cargo || 'Sin cargo')} · Evaluación de ${evEscapeHtml(evMesLargo(periodo))}${
+          <div class="detalle-sub">${evEscapeHtml(g.cargo || 'Sin cargo')} · ${evAntiguedad(g)} · Evaluación de ${evEscapeHtml(evMesLargo(periodo))}${
             Number(g.evaluadores) > 1
               ? ` · la que hace ${evEscapeHtml(g.evaluador_nombre || 'este líder')}`
               : ''}</div>
