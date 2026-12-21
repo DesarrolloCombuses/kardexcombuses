@@ -1030,9 +1030,14 @@ const PersonalRotacion = {
     return (n % 1 === 0 ? String(n) : n.toFixed(1)).replace('.', ',');
   },
 
-  _formatoValor(v, unidad) {
+  // `decimales` existe para el cuadro del indicador general: alli el
+  // cumplimiento se calcula con el valor EXACTO, y con un solo decimal la
+  // division impresa no cuadraba a mano (3 / 5,1 da 58,8, pero el
+  // cumplimiento decia 59,7, que sale de 3 / 5,0179). Con dos decimales el
+  // numero impreso y la cuenta vuelven a ser el mismo.
+  _formatoValor(v, unidad, decimales = 1) {
     if (v === null || v === undefined) return '';
-    const t = Number(v).toFixed(1).replace('.', ',');
+    const t = Number(v).toFixed(decimales).replace('.', ',');
     if (unidad === 'días') return `${t} días`;
     if (unidad === 'numero') return t;
     return `${t}%`;
@@ -1406,13 +1411,14 @@ const PersonalRotacion = {
   // bajar. Un 94,95% impreso como «95,0%» al lado de una meta «≥ 95%» y de
   // un «No cumple» sería la misma contradicción que evita el tope del
   // cumplimiento, pero en la columna de al lado.
-  _valorAnual(ind, v) {
+  _valorAnual(ind, v, decimales = 1) {
     if (v === null || v === undefined) return null;
     const n = Number(v);
     if (!Number.isFinite(n)) return null;
+    const f = 10 ** decimales;
     return ind.mejor === 'menor'
-      ? Math.ceil(n * 10 - 1e-9) / 10
-      : Math.floor(n * 10 + 1e-9) / 10;
+      ? Math.ceil(n * f - 1e-9) / f
+      : Math.floor(n * f + 1e-9) / f;
   },
 
   // Enero del año del corte hasta el mes de corte, en orden.
@@ -1651,7 +1657,7 @@ const PersonalRotacion = {
     tbody.innerHTML = filas.map((f) => {
       const resultado = f.valor === null
         ? vacia
-        : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad))
+        : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2))
           // El aviso va en renglón aparte y no pegado al número: pegado
           // ensancha la columna del resultado y aprieta a las demás.
           // Mirando un mes el aviso sobraria: la columna de al lado ya dice
@@ -1715,7 +1721,7 @@ const PersonalRotacion = {
         if (f.valor === null) {
           return `${f.n}: sin medición en ${esMes ? prEtiquetaMesLarga(periodo) : 'el año'}`;
         }
-        const v = prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad));
+        const v = prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2));
         return esMes ? `${f.n}: ${v}` : `${f.n}: ${v} en ${f.mesesConDato} mes(es)`;
       }).join(' · ');
       trozos.push(`<p class="callout tip"><span><strong>Se analiza por separado: ${nombres}</strong>`
@@ -1802,7 +1808,7 @@ const PersonalRotacion = {
           ${anual.filas.map((f) => `<tr>
             <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
             <td>${prEscapeHtml(f.meta)}</td>
-            <td class="n">${f.valor === null ? '' : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad))
+            <td class="n">${f.valor === null ? '' : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2))
               + (f.todoMedido ? '' : ' (incluye meses reportados)')}</td>
             <td class="n">${f.mesesConDato} de ${anual.meses.length}</td>
             <td class="n">${f.metaNum === null
