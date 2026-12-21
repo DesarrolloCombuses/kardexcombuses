@@ -75,8 +75,11 @@ const DatosCitacion = (() => {
     }).join(' ');
   }
 
-  // '1020407221' -> '1.020.407.221'. Devuelve lo que entró si no parece una
+  // '1234567890' -> '1.234.567.890'. Devuelve lo que entró si no parece una
   // cédula: inventarle puntos a un dato roto lo esconde.
+  // El ejemplo es un número inventado, comprobado contra la planta: el que
+  // estaba antes era la cédula de un empleado de verdad, y este repositorio
+  // es público.
   function cedulaConPuntos(v) {
     const d = String(v ?? '').replace(/\D/g, '');
     if (d.length < 4) return String(v ?? '').trim();
