@@ -1504,25 +1504,38 @@ const PersonalRotacion = {
         // de que pantalla sale el dato ('rotacion', 'ausentismo'), no si se
         // midio o se reporto a mano.
         origen: c.fuente,
-        // El mismo piso del consolidado: el porcentaje que se imprime y el que
-        // entra al promedio son el mismo numero, o la cuenta no se puede
-        // rehacer a mano.
-        cumpl: cumpl === null ? null : this._piso1(cumpl),
+        // Los nombres son los MISMOS de _filasAnuales a proposito: la pantalla
+        // pinta el ano y el mes con el mismo codigo, y dos juegos de nombres
+        // para lo mismo terminan en dos pinturas que se contradicen.
+        mesesConDato: valor === null ? 0 : 1,
+        todoMedido: c.fuente === 'medido',
         cumple: (valor === null || metaNum === null)
           ? null
           : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum),
+        // El mismo piso del consolidado: el porcentaje que se imprime y el que
+        // entra al promedio son el mismo numero, o la cuenta no se puede
+        // rehacer a mano.
+        cumplMostrado: cumpl === null ? null : this._piso1(cumpl),
       };
     });
 
-    const evaluables = filas.filter((f) => f.cumpl !== null);
+    const evaluables = filas.filter((f) => f.cumplMostrado !== null);
     return {
       key,
+      // Un mes es un "periodo de un mes": corte, anio y meses se llaman igual
+      // que en el consolidado para que el render no tenga que preguntar cual
+      // de los dos le llego.
+      corte: key,
+      anio: Number(String(key).slice(0, 4)),
+      meses: [key],
       filas,
       evaluables,
+      aparte: filas.filter((f) => f.metaNum === null),
+      sinDato: filas.filter((f) => f.metaNum !== null && f.valor === null),
       cumplen: evaluables.filter((f) => f.cumple).length,
-      medidos: evaluables.filter((f) => f.origen === 'medido').length,
+      medidos: evaluables.filter((f) => f.todoMedido).length,
       general: evaluables.length
-        ? evaluables.reduce((s, f) => s + f.cumpl, 0) / evaluables.length
+        ? evaluables.reduce((s, f) => s + f.cumplMostrado, 0) / evaluables.length
         : null,
     };
   },
@@ -1531,16 +1544,66 @@ const PersonalRotacion = {
     return meses.map((k) => this._generalDeMes(k));
   },
 
+  // Que periodo esta mostrando el bloque del indicador general: el ano
+  // corrido o UN mes. Tiene selector propio y no reusa el "Mes de corte" de
+  // abajo a proposito: aquel manda sobre el ano corrido Y sobre el tablero
+  // comparativo, asi que amarrarlos haria que mirar un mes aca mueva dos
+  // cuadros mas sin que nadie lo haya pedido.
+  _montarSelectorPeriodo(meses) {
+    const sel = document.getElementById('pr-anual-periodo');
+    if (!sel) return 'anio';
+    const anio = Number(String(meses[meses.length - 1] || '').slice(0, 4));
+    const firma = `${anio}|${meses.join(',')}`;
+    if (sel.dataset.firma !== firma) {
+      const previo = sel.value;
+      sel.innerHTML = [`<option value="anio">Año corrido ${anio}</option>`]
+        .concat([...meses].reverse()
+          .map((k) => `<option value="${k}">${prEscapeHtml(prEtiquetaMesLarga(k))}</option>`))
+        .join('');
+      // Si bajan el mes de corte, el mes que estaba elegido puede dejar de
+      // existir: se vuelve al ano corrido en vez de quedar mostrando un mes
+      // que ya no esta en la lista.
+      sel.value = (previo && (previo === 'anio' || meses.includes(previo))) ? previo : 'anio';
+      sel.dataset.firma = firma;
+    }
+    if (!sel.dataset.listo) {
+      sel.addEventListener('change', () => this._renderAnualGerencia());
+      sel.dataset.listo = '1';
+    }
+    return sel.value || 'anio';
+  },
+
+  // La tabla mes a mes tambien sirve para escoger: hacer clic en un mes es
+  // lo mismo que elegirlo en el selector de arriba. Se engancha una sola vez
+  // sobre el tbody porque sus filas se repintan enteras en cada render.
+  _engancharClicMes() {
+    const tbody = document.getElementById('pr-anual-mensual-tbody');
+    if (!tbody || tbody.dataset.listo) return;
+    tbody.addEventListener('click', (ev) => {
+      const fila = ev.target.closest('tr[data-mes]');
+      const sel = document.getElementById('pr-anual-periodo');
+      if (!fila || !sel) return;
+      sel.value = fila.dataset.mes;
+      this._renderAnualGerencia();
+      // El cambio ocurre arriba, fuera de la vista de quien acaba de hacer
+      // clic abajo: sin esto el clic parece no haber hecho nada.
+      const arriba = document.getElementById('pr-anual-encabezado');
+      if (arriba && arriba.scrollIntoView) arriba.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    tbody.dataset.listo = '1';
+  },
+
   // La serie mensual, debajo de la dona del ano.
-  _pintarGeneralMensual(serie, corte, generalAnual) {
+  _pintarGeneralMensual(serie, elegido, generalAnual) {
     const tbody = document.getElementById('pr-anual-mensual-tbody');
     if (!tbody) return;
+    this._engancharClicMes();
     const VERDE = '#0f8a4f';
     const vacia = '<span class="muted">&mdash;</span>';
     const conDato = serie.filter((m) => m.general !== null);
 
     tbody.innerHTML = serie.map((m) => {
-      const esCorte = m.key === corte;
+      const esElegido = m.key === elegido;
       const pct = m.general === null ? null : this._piso1(m.general);
       const barra = pct === null
         ? vacia
@@ -1551,14 +1614,16 @@ const PersonalRotacion = {
              <strong style="font-variant-numeric:tabular-nums">${this._pct1(pct)}</strong>
            </div>`;
       return `
-      <tr${esCorte ? ' style="background:var(--slate-50)"' : ''}>
+      <tr data-mes="${m.key}" title="Ver los resultados de este mes"`
+        + ` style="cursor:pointer${esElegido ? '; background:var(--slate-50)' : ''}">
         <td>${prEscapeHtml(prEtiquetaMesLarga(m.key))}`
-        + `${esCorte ? ' <span class="muted">(mes de corte)</span>' : ''}</td>
+        + `${esElegido ? ' <span class="muted">(en pantalla)</span>' : ''}</td>
         <td>${barra}</td>
         <td>${m.evaluables.length} de ${m.filas.length}${m.evaluables.length && m.medidos < m.evaluables.length
           ? `<span class="muted" style="display:block">incluye ${m.evaluables.length - m.medidos} reportado(s)</span>`
           : ''}</td>
         <td>${m.evaluables.length ? `${m.cumplen} de ${m.evaluables.length}` : vacia}</td>
+        <td><button type="button" class="btn-secondary btn-sm" data-mes="${m.key}">Ver este mes</button></td>
       </tr>`;
     }).join('');
 
@@ -1577,6 +1642,7 @@ const PersonalRotacion = {
           : `${conDato.length} meses con medición. El más alto: ${prEtiquetaMesLarga(mejor.key)}, `
             + `${this._pct1(this._piso1(mejor.general))}. El más bajo: ${prEtiquetaMesLarga(peor.key)}, `
             + `${this._pct1(this._piso1(peor.general))}.`;
+        intro.textContent += ' Haz clic en un mes para ver sus resultados arriba.';
       }
     }
 
@@ -1606,8 +1672,27 @@ const PersonalRotacion = {
     const tbody = document.getElementById('pr-anual-tbody');
     if (!tbody || !this._meses12) return;
 
-    const { corte, anio, meses, filas, evaluables, aparte, sinDato, general } = this._filasAnuales();
+    // El bloque muestra el ano corrido o UN mes, segun el selector. Los dos
+    // casos salen de las MISMAS celdas y se pintan con el MISMO codigo: dos
+    // caminos distintos al mismo dato terminan diciendo cosas distintas.
+    const anual = this._filasAnuales();
+    const periodo = this._montarSelectorPeriodo(anual.meses);
+    const esMes = periodo !== 'anio';
+    const d = esMes ? this._generalDeMes(periodo) : anual;
+    const { filas, evaluables, aparte, sinDato, general } = d;
+    // La serie de abajo es siempre la del ano corrido: es el panorama desde
+    // donde se escoge el mes, no el detalle de lo escogido.
+    const { corte, anio, meses } = anual;
     const vacia = '<span class="muted">&mdash;</span>';
+    // Mirando un solo mes, la columna de "Meses" no diria nada (siempre seria
+    // "1 de 1"): de ese mes lo que hay que saber es si el numero lo midio el
+    // ERP o lo reporto alguien a mano.
+    const origenTexto = (f) => {
+      if (!f.origen) return vacia;
+      if (f.origen === 'medido') return 'Medido por el ERP';
+      if (f.origen === 'estimado') return '<span class="muted">Estimado por Gestión Humana</span>';
+      return '<span class="muted">Reportado por Gestión Humana</span>';
+    };
     const lista = (ns) => (ns.length === 1
       ? String(ns[0])
       : `${ns.slice(0, -1).join(', ')} y ${ns[ns.length - 1]}`);
@@ -1621,7 +1706,8 @@ const PersonalRotacion = {
     if (general === null) {
       donut.style.background = 'var(--slate-200)';
       centro.textContent = '—';
-      leyenda.innerHTML = '<li class="empty-note">Todavía ningún indicador tiene medición en el año.</li>';
+      leyenda.innerHTML = `<li class="empty-note">Todavía ningún indicador tiene medición en `
+        + `${esMes ? prEtiquetaMesLarga(periodo) : 'el año'}.</li>`;
     } else {
       const brecha = 100 - general;
       donut.style.background = `conic-gradient(${VERDE} 0% ${general}%, ${GRIS} ${general}% 100%)`;
@@ -1644,11 +1730,16 @@ const PersonalRotacion = {
         </li>`;
     }
 
-    // ---- El mismo promedio, mes a mes ----
-    // Sale de la MISMA lista de meses y de las mismas celdas que la dona,
-    // no de una consulta aparte: dos caminos distintos al mismo dato
-    // terminan diciendo cosas distintas del mismo año.
-    this._pintarGeneralMensual(this._serieGeneralMensual(meses), corte, general);
+    const pie = document.getElementById('pr-anual-dona-pie');
+    if (pie) pie.textContent = esMes ? 'del mes' : 'del año';
+
+    // ---- El panorama de los meses, que es desde donde se escoge ----
+    // Sale de la MISMA lista de meses y de las mismas celdas que la dona.
+    // El tercer argumento es el numero del AÑO aunque se este mirando un mes:
+    // la nota de abajo compara la serie contra el consolidado, no contra si
+    // misma.
+    this._pintarGeneralMensual(
+      this._serieGeneralMensual(meses), esMes ? periodo : corte, anual.general);
 
     // ---- La tabla: de dónde sale cada sumando ----
     tbody.innerHTML = filas.map((f) => {
@@ -1657,7 +1748,11 @@ const PersonalRotacion = {
         : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad))
           // El aviso va en renglón aparte y no pegado al número: pegado
           // ensancha la columna del resultado y aprieta a las demás.
-          + (f.todoMedido ? '' : '<span class="muted" style="display:block">incluye meses reportados</span>');
+          // Mirando un mes el aviso sobraria: la columna de al lado ya dice
+          // de donde salio el numero, y decirlo dos veces aprieta la tabla.
+          + ((esMes || f.todoMedido)
+            ? ''
+            : '<span class="muted" style="display:block">incluye meses reportados</span>');
 
       let cumplimiento = vacia;
       if (f.metaNum === null) {
@@ -1677,25 +1772,32 @@ const PersonalRotacion = {
         <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
         <td>${prEscapeHtml(f.meta)}</td>
         <td>${resultado}</td>
-        <td>${f.mesesConDato} de ${meses.length}</td>
+        <td>${esMes ? origenTexto(f) : `${f.mesesConDato} de ${meses.length}`}</td>
         <td>${cumplimiento}</td>
       </tr>`;
     }).join('');
+
+    const thResultado = document.getElementById('pr-anual-th-resultado');
+    if (thResultado) thResultado.textContent = esMes ? 'Resultado del mes' : 'Resultado del año';
+    const thMeses = document.getElementById('pr-anual-th-meses');
+    if (thMeses) thMeses.textContent = esMes ? 'Origen del número' : 'Meses';
 
     // ---- La fórmula, con los sumandos a la vista ----
     const formulaEl = document.getElementById('pr-anual-formula');
     formulaEl.textContent = evaluables.length
       ? `Promedio simple: (${evaluables.map((f) => this._pct1(f.cumplMostrado).replace('%', '')).join(' + ')})`
         + ` ÷ ${evaluables.length} = ${this._pct1(general)}`
-      : 'Todavía no se puede calcular el porcentaje general: ningún indicador tiene medición en el año.';
+      : `Todavía no se puede calcular el porcentaje general: ningún indicador tiene medición en `
+        + `${esMes ? prEtiquetaMesLarga(periodo) : 'el año'}.`;
     formulaEl.classList.toggle('ok', evaluables.length > 0);
     formulaEl.classList.toggle('tip', evaluables.length === 0);
 
     const enc = document.getElementById('pr-anual-encabezado');
     if (enc) {
-      enc.textContent = `Año corrido ${anio} · Corte a ${prEtiquetaMesLarga(corte)} `
-        + `· ${meses.length} mes(es) · Ámbito: consolidado `
-        + `· Generado el ${new Date().toLocaleDateString('es-CO')}`;
+      enc.textContent = (esMes
+        ? `Mes de ${prEtiquetaMesLarga(periodo)} · Solo ese mes, no el año corrido `
+        : `Año corrido ${anio} · Corte a ${prEtiquetaMesLarga(corte)} · ${meses.length} mes(es) `)
+        + `· Ámbito: consolidado · Generado el ${new Date().toLocaleDateString('es-CO')}`;
     }
 
     // ---- Lo que va aparte del promedio ----
@@ -1703,10 +1805,13 @@ const PersonalRotacion = {
     const trozos = [];
     if (aparte.length) {
       const nombres = aparte.map((f) => `${f.n}. ${prEscapeHtml(f.nombre)}`).join(', ');
-      const valores = aparte.map((f) => (f.valor === null
-        ? `${f.n}: sin medición en el año`
-        : `${f.n}: ${prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad))} en ${f.mesesConDato} mes(es)`))
-        .join(' · ');
+      const valores = aparte.map((f) => {
+        if (f.valor === null) {
+          return `${f.n}: sin medición en ${esMes ? prEtiquetaMesLarga(periodo) : 'el año'}`;
+        }
+        const v = prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor), f.unidad));
+        return esMes ? `${f.n}: ${v}` : `${f.n}: ${v} en ${f.mesesConDato} mes(es)`;
+      }).join(' · ');
       trozos.push(`<p class="callout tip"><span><strong>Se analiza por separado: ${nombres}</strong>`
         + 'Su meta no es un número contra el cual medir un porcentaje de cumplimiento, así que no entra '
         + `al promedio de gestión. ${valores}.</span></p>`);
@@ -1714,7 +1819,9 @@ const PersonalRotacion = {
     if (sinDato.length) {
       trozos.push('<p class="callout warn"><span><strong>Fuera del promedio por falta de dato</strong>'
         + `${sinDato.length === 1 ? 'El indicador' : 'Los indicadores'} ${lista(sinDato.map((f) => f.n))} `
-        + `${sinDato.length === 1 ? 'no tiene' : 'no tienen'} ningún mes con dato en el año corrido. `
+        + (esMes
+          ? `${sinDato.length === 1 ? 'no tiene' : 'no tienen'} dato en ${prEtiquetaMesLarga(periodo)}. `
+          : `${sinDato.length === 1 ? 'no tiene' : 'no tienen'} ningún mes con dato en el año corrido. `)
         + 'Contarlo como cero diría que no se cumplió, que no es lo mismo que no saberlo.</span></p>');
     }
     cajaAparte.innerHTML = trozos.join('');
@@ -1724,13 +1831,23 @@ const PersonalRotacion = {
     notas.push('El porcentaje general NO es el promedio de los resultados: los indicadores no comparten '
       + 'unidad ni dirección. Lo que se promedia es qué tanto le pegó cada uno a SU meta, topado en 100%, '
       + 'y ese tope evita que uno muy bueno tape a uno que no llegó.');
-    notas.push('El resultado del año es el promedio de los meses con dato, no la suma de numeradores y '
-      + 'denominadores: cada indicador se calcula en su propia pantalla y de allá solo baja el porcentaje.');
+    if (esMes) {
+      notas.push('Este es el resultado de ese mes, no un promedio de meses: cada indicador se calcula en '
+        + 'su propia pantalla y de allá solo baja el porcentaje del mes.');
+      if (anual.general !== null && general !== null) {
+        notas.push(`El año corrido va en ${this._pct1(anual.general)}. No tiene por qué ser el promedio `
+          + 'de los meses: allá cada indicador se promedia primero sobre sus meses con dato y se mide '
+          + 'después contra su meta, y acá se mide el mes solo. Los dos números son correctos.');
+      }
+    } else {
+      notas.push('El resultado del año es el promedio de los meses con dato, no la suma de numeradores y '
+        + 'denominadores: cada indicador se calcula en su propia pantalla y de allá solo baja el porcentaje.');
+    }
     const hoy = new Date();
     const mesEnCurso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
-    if (meses.includes(mesEnCurso)) {
-      notas.push(`${prEtiquetaMesLarga(mesEnCurso)} todavía está en curso: su dato es parcial y está `
-        + 'dentro del consolidado.');
+    if (esMes ? periodo === mesEnCurso : meses.includes(mesEnCurso)) {
+      notas.push(`${prEtiquetaMesLarga(mesEnCurso)} todavía está en curso: su dato es parcial`
+        + `${esMes ? '.' : ' y está dentro del consolidado.'}`);
     }
     if (evaluables.filter((f) => f.n === 9 || f.n === 10).length === 2) {
       notas.push('Los indicadores 9 y 10 son complementos exactos (suman 100 por construcción), así que '
