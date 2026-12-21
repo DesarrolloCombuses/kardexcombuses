@@ -172,6 +172,10 @@
               <svg viewBox="0 0 20 20" fill="none"><rect x="3" y="4.5" width="14" height="11.5" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M10 7.8v4.6M7.7 10.1h4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
               Incapacidades
             </a>
+            <a href="#/accidentalidad" data-nav="accidentalidad">
+              <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.2l7 12.3H3L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.2v3.1M10 13.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              Accidentalidad laboral
+            </a>
             <a href="#/informes-disciplinarios" data-nav="informes-disciplinarios">
               <svg viewBox="0 0 20 20" fill="none"><path d="M5 2.5h6.5l3.5 3.5V17a.5.5 0 01-.5.5h-9.5a.5.5 0 01-.5-.5V3a.5.5 0 01.5-.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M11.5 2.5V6H15" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10 8.5v3.2M10 13.7v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
               Informes disciplinarios
@@ -1650,6 +1654,67 @@
           <p class="empty-note" id="pm-nota"></p>
         </section>
 
+        <!-- ================= ACCIDENTALIDAD LABORAL ================= -->
+        <section data-view="accidentalidad" class="view">
+          <p class="view-intro">Accidentes de trabajo, uno por fila. De acá sale el indicador 8: los índices de frecuencia y severidad del mes se calculan solos, sin que nadie los digite. Antes este indicador no tenía fuente — se intentó sacarlo de Incapacidades, pero ahí solo aparecen los accidentes que generaron incapacidad y que además alguien registró.</p>
+
+          <div class="cards" id="acl-kpis">
+            <div class="card">
+              <span class="card-icon" data-tone="amber">
+                <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.2l7 12.3H3L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.2v3.1M10 13.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </span>
+              <div><div class="card-value" id="acl-kpi-accidentes">—</div><div class="card-label">Accidentes del año</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="red">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.3" stroke="currentColor" stroke-width="1.5"/><path d="M7.4 7.4l5.2 5.2M12.6 7.4l-5.2 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </span>
+              <div><div class="card-value" id="acl-kpi-mortales">—</div><div class="card-label">Accidentes mortales (meta 0)</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="blue">
+                <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.3" stroke="currentColor" stroke-width="1.5"/><path d="M10 5.8V10l2.8 1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <div><div class="card-value" id="acl-kpi-dias">—</div><div class="card-label" id="acl-kpi-dias-label">Días perdidos + cargados</div></div>
+            </div>
+            <div class="card">
+              <span class="card-icon" data-tone="green">
+                <svg viewBox="0 0 20 20" fill="none"><path d="M3.5 13.5l4-4.2 3 2.6 6-6.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.6 5.5h4v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <div><div class="card-value" id="acl-kpi-mortales-pct">—</div><div class="card-label">Proporción de mortales (del año)</div></div>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <label class="filtro-inline">Año<select id="acl-anio"></select></label>
+            <button type="button" id="acl-nuevo" class="hidden">Registrar accidente</button>
+          </div>
+
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading"><h2>Mes por mes</h2></div>
+            <p class="empty-note">Los días de incapacidad se reparten en el calendario desde la fecha del accidente, así que un mes puede tener días (y severidad) sin ningún accidente nuevo: son los de una incapacidad que viene de atrás. La planta es la misma que usan los indicadores 1 y 2.</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th>Accidentes</th>
+                    <th>Mortales</th>
+                    <th>Días perdidos</th>
+                    <th>Días cargados</th>
+                    <th>Planta</th>
+                    <th>Frecuencia / Severidad</th>
+                  </tr>
+                </thead>
+                <tbody id="acl-meses-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <p class="form-msg" id="acl-msg">Cargando accidentes…</p>
+          <div id="acl-lista"></div>
+        </section>
+
         <!-- ================= ORGANIGRAMA ================= -->
         <section data-view="organigrama" class="view">
           <p class="view-intro">Organigrama V2 (29/10/2026) con la planta de hoy: cada caja dice cuánta gente hay dentro, contada contra Empleados. No es una imagen — se actualiza sola cuando entra o sale alguien.</p>
@@ -2216,6 +2281,23 @@
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading"><h2>8. Accidentalidad laboral</h2></div>
             <div class="ind-ficha" data-ind-ficha="8"></div>
+            <p class="form-msg hidden" id="pr-acc-msg"></p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th>Accidentes</th>
+                    <th>Mortales</th>
+                    <th>Días perdidos</th>
+                    <th>Planta prom.</th>
+                    <th>Frecuencia <span class="muted">/ severidad</span></th>
+                  </tr>
+                </thead>
+                <tbody id="pr-acc-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="pr-acc-nota"></p>
           </div>
 
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
@@ -4369,6 +4451,7 @@
             <a href="#" data-jump="ayuda-personal-alertas">Alertas</a>
             <a href="#" data-jump="ayuda-personal-conductores">Conductores por ruta</a>
             <a href="#" data-jump="ayuda-personal-perfil">Perfil sociodemográfico</a>
+            <a href="#" data-jump="ayuda-accidentalidad">Accidentalidad laboral</a>
             <a href="#" data-jump="ayuda-historial">Historial y auditoría</a>
             <a href="#" data-jump="ayuda-facturas">Facturas</a>
                         <a href="#" data-jump="ayuda-links">Links para los empleados</a>
@@ -4556,6 +4639,15 @@
               <svg viewBox="0 0 20 20" fill="none"><path d="M10 2.5l8.2 14.2a1 1 0 01-.87 1.5H2.67a1 1 0 01-.87-1.5L10 2.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8v3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="14.3" r="0.9" fill="currentColor"/></svg>
               <div><strong>Anular no se puede deshacer.</strong>La aplicación pide confirmación antes de anular porque es un paso sin vuelta atrás.</div>
             </div>
+          </div>
+
+          <div class="help-block" id="ayuda-accidentalidad">
+            <h2>Accidentalidad laboral</h2>
+            <p class="prose-p">Acá se registra <strong>cada accidente de trabajo</strong>, uno por fila, con la fecha, la persona y los días de incapacidad. De esto sale el indicador 8 del Tablero de Gerencia: los índices del mes se calculan solos, nadie los digita. Antes este indicador no tenía de dónde salir — se intentó sacarlo de Incapacidades, pero ahí solo llegan los accidentes que generaron incapacidad <em>y</em> que además alguien registró: de los 9 accidentes de 2026 tenía 4.</p>
+            <p class="prose-p"><strong>Los tres números que calcula.</strong> La <strong>frecuencia</strong> es cuánta gente se accidentó: accidentes del mes ÷ planta promedio × 100. La <strong>severidad</strong> es cuánto costó: (días perdidos + días cargados) ÷ planta promedio × 100. Y la <strong>proporción de mortales</strong> es del año, no del mes, porque su denominador son todos los accidentes del año. Al tablero sube la frecuencia; la severidad y los mortales se ven en esta pantalla.</p>
+            <p class="prose-p"><strong>Días de incapacidad y días cargados no son lo mismo.</strong> Los <strong>días de incapacidad</strong> son los que la persona de verdad no trabajó. Los <strong>días cargados</strong> son la penalización que fija la norma cuando hubo muerte o pérdida de capacidad laboral — si no hubo ninguna de las dos, van en cero. Confundirlos infla la severidad al doble.</p>
+            <p class="prose-p"><strong>Por qué un mes puede tener severidad sin accidentes.</strong> Los días de incapacidad se reparten en el calendario desde la fecha del accidente, no se le cargan todos al mes en que ocurrió. Un accidente de octubre con 100 días de incapacidad le pone días a octubre, noviembre, diciembre y enero. Por eso un mes sin ningún accidente nuevo puede aparecer con días y con severidad alta: son los de una incapacidad que viene de atrás, y la pantalla lo dice en la fila para que no parezca un error.</p>
+            <p class="prose-p"><strong>Corregir.</strong> La incapacidad casi nunca se sabe el día del accidente: se registra el accidente con cero días y después se edita para ponerle los que fueron. Una persona no puede tener dos accidentes el mismo día — si se intenta, la pantalla avisa en vez de duplicarlo, porque eso inflaría la frecuencia.</p>
           </div>
 
           <div class="help-block" id="ayuda-facturas">
@@ -4768,6 +4860,7 @@
   <script src="js/views/organigrama.js"></script>
   <script src="js/views/evaluaciones.js"></script>
   <script src="js/views/planes-mejora.js"></script>
+  <script src="js/views/accidentalidad.js"></script>
   <script src="js/views/capacitacion.js"></script>
   <script src="js/views/entrevistas-retiro.js"></script>
   <script src="js/views/personal-rotacion.js"></script>

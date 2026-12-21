@@ -998,6 +998,63 @@ const DB = {
     return data || [];
   },
 
+  // ---- Accidentalidad laboral (indicador 8) ----
+  // Ver sql/accidentalidad_2026-12-21.sql.
+
+  async getAccidentes() {
+    const { data, error } = await window.supabaseClient
+      .from('kardex_accidentes')
+      .select('*')
+      .order('fecha_accidente', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getIndicadorAccidentalidad(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_indicador_accidentalidad', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
+  async getAccidentesMortalesAnio(anio = null) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_accidentes_mortales_anio', { p_anio: anio });
+    if (error) throw error;
+    return (data || [])[0] || null;
+  },
+
+  // Guardar e insertar van por la tabla con RLS, no por un RPC: las policies
+  // de agregar/editar ya piden el permiso del módulo, así que no hay nada que
+  // un RPC pudiera comprobar que la base no compruebe sola.
+  async guardarAccidente(id, datos) {
+    const sb = window.supabaseClient;
+    if (id) {
+      const { error } = await sb.from('kardex_accidentes')
+        .update({
+          ...datos,
+          actualizado_por: (await sb.auth.getUser()).data?.user?.id || null,
+          actualizado_en: new Date().toISOString(),
+        })
+        .eq('id', id);
+      if (error) throw error;
+      return;
+    }
+    const { data: userData } = await sb.auth.getUser();
+    const { error } = await sb.from('kardex_accidentes').insert({
+      ...datos,
+      registrado_por: userData?.user?.id || null,
+      registrado_por_nombre: await this.getMyDisplayName().catch(() => null),
+    });
+    if (error) throw error;
+  },
+
+  async borrarAccidente(id) {
+    const { error } = await window.supabaseClient
+      .from('kardex_accidentes').delete().eq('id', id);
+    if (error) throw error;
+  },
+
   async getIncapacidadesPorMes({ desde = null, hasta = null } = {}) {
     const { data, error } = await window.supabaseClient
       .rpc('kardex_incapacidades_por_mes', { p_desde: desde, p_hasta: hasta });

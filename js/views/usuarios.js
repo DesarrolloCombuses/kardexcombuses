@@ -45,6 +45,7 @@ const SECCIONES_PERMISOS = [
     { key: 'planes-mejora', label: 'Planes de mejora' },
     { key: 'permisos-vacaciones', label: 'Permisos y vacaciones' },
     { key: 'incapacidades', label: 'Incapacidades (el diagnostico solo lo ve Gestion Humana)' },
+    { key: 'accidentalidad', label: 'Accidentalidad laboral (accidentes de trabajo, indicador 8)' },
     { key: 'informes-disciplinarios', label: 'Informes disciplinarios' },
     { key: 'procesos-disciplinarios', label: 'Procesos disciplinarios' },
   ] },

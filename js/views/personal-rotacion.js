@@ -352,12 +352,18 @@ const PR_FICHAS = {
       + 'capacitaciones con prueba, cuando entren al ERP.',
   },
   8: {
-    mide: 'Cómo evoluciona la accidentalidad de un mes a otro.',
-    formula: 'Accidentes de trabajo del mes, comparados contra el mes anterior.',
-    falta: 'Hay <strong>17 registros</strong> marcados como accidente de trabajo en Incapacidades, '
-      + 'pero falta que SST confirme si son todos los accidentes del período o solo los que '
-      + 'generaron incapacidad. Si fueran solo esos, el indicador saldría bajo por omisión y no por '
-      + 'buen desempeño, que es peor que no medirlo. Mientras tanto el valor se registra a mano.',
+    mide: 'Qué parte de la planta se accidentó durante el mes.',
+    formula: 'Accidentes de trabajo del mes <strong>÷</strong> planta promedio del mes × 100 '
+      + '(frecuencia). La pantalla de Accidentalidad muestra además la severidad '
+      + '— (días perdidos + días cargados) ÷ planta × 100 — y la proporción de accidentes '
+      + 'mortales, que es del año y no del mes.',
+    origen: 'Sale de <strong>Accidentalidad laboral</strong>, donde SST registra cada accidente '
+      + 'con su fecha, la persona y los días de incapacidad. Los índices se calculan solos. '
+      + '<strong>Dos cosas al leerlo:</strong> el mes en curso lleva solo los días corridos, y '
+      + 'los días de incapacidad se reparten en el calendario desde la fecha del accidente, así '
+      + 'que un mes puede tener severidad sin ningún accidente nuevo. '
+      + 'Antes se intentó medir desde Incapacidades: de los 9 accidentes de 2026 solo tenía 4, '
+      + 'porque ahí únicamente llegan los que generaron incapacidad y alguien registró.',
   },
   9: {
     mide: 'De los que entraron en un mes, cuántos seguían a los 90 días.',
@@ -939,6 +945,7 @@ const PersonalRotacion = {
     this._renderPlanesMejora();
     this._renderCoberturaVacantes();
     this._renderCapacitacion();
+    this._renderAccidentalidad();
     this._cargarMedicionesGH();
     // El tablero se pinta ya con lo que se calcula en el cliente (1, 9 y 10)
     // y lo vuelven a llamar las consultas de arriba cuando responden, para
@@ -988,7 +995,11 @@ const PersonalRotacion = {
   // ingreso no tiene denominador, y ahi el numero de Gestion Humana es el
   // unico que hay.
   { n: 7, nombre: 'Cumplimiento de capacitación', meta: '≥ 95%', unidad: '%', mejor: 'mayor', fuente: 'capacitacion', reportable: true },
-    { n: 8, nombre: 'Accidentalidad laboral', meta: 'Decreciente', unidad: '%', mejor: 'menor', fuente: null },
+    // Sube la FRECUENCIA (accidentes / planta x 100), que es "cuánta gente se
+    // accidentó". La severidad vive en la pantalla de Accidentalidad: mide
+    // otra cosa (cuántos días costaron) y un solo accidente grave la dispara,
+    // así que como número único del tablero diría más del caso que del mes.
+    { n: 8, nombre: 'Accidentalidad laboral', meta: 'Decreciente', unidad: '%', mejor: 'menor', fuente: 'accidentalidad' },
     { n: 9, nombre: 'Retención de personal nuevo', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: 'retencion' },
     { n: 10, nombre: 'Rotación temprana del personal contratado', meta: '≤ 10%', unidad: '%', mejor: 'menor', fuente: 'temprana' },
   ],
@@ -1055,6 +1066,11 @@ const PersonalRotacion = {
       const f = (this._planesMeses || []).find(
         (m) => String(m.mes || '').slice(0, 7) === key);
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
+    }
+    if (fuente === 'accidentalidad') {
+      const f = (this._accidentalidadMeses || []).find((m) => m.mes === key);
+      return f && f.frecuencia !== null && f.frecuencia !== undefined
+        ? Number(f.frecuencia) : null;
     }
     if (fuente === 'capacitacion') {
       const f = (this._capacitacionMeses || []).find((m) => m.mes === key);
@@ -2327,6 +2343,69 @@ const PersonalRotacion = {
   //
   // El panel no deja registrar nada: para eso está la pantalla Capacitación
   // de ingreso, donde se ve a quién le falta por nombre. Acá solo va la
+  // Indicador 8. Sube la frecuencia al tablero; la tabla de acá muestra
+  // además la severidad, porque las dos juntas son las que cuentan la
+  // historia: la frecuencia dice a cuánta gente le pasó y la severidad cuánto
+  // costó. Ver sql/accidentalidad_2026-12-21.sql y js/views/accidentalidad.js.
+  async _renderAccidentalidad() {
+    const tbody = document.getElementById('pr-acc-tbody');
+    const msg = document.getElementById('pr-acc-msg');
+    if (!tbody || !msg) return;
+
+    let filas;
+    try {
+      filas = await DB.getIndicadorAccidentalidad(12);
+    } catch (err) {
+      const texto = String((err && err.message) || err || '');
+      if (/42501|permiso/i.test(texto)) {
+        msg.textContent = 'Tu cuenta no tiene permiso para ver la accidentalidad.';
+      } else if (/does not exist|not find|PGRST202|PGRST205/i.test(texto)) {
+        msg.textContent = 'Falta correr sql/accidentalidad_2026-12-21.sql en la base de datos.';
+      } else {
+        msg.textContent = 'No se pudo consultar la accidentalidad: ' + texto;
+      }
+      msg.className = 'form-msg error';
+      return;
+    }
+
+    this._accidentalidadMeses = filas || [];
+    this._renderTableroGerencia();
+    msg.className = 'form-msg hidden';
+
+    const dec = (v, n) => (v === null || v === undefined
+      ? '—' : Number(v).toFixed(n).replace('.', ','));
+
+    const conDatos = (filas || []).filter((f) => f.accidentes > 0 || f.dias_perdidos > 0);
+    if (!conDatos.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">Todavía no hay accidentes '
+        + 'registrados. Se registran en Personal → Accidentalidad laboral.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = [...filas].reverse().map((f) => {
+      // Un mes con días pero sin accidentes no es un error: son los días de
+      // una incapacidad que empezó antes. Sin decirlo, el lector busca el
+      // accidente que falta.
+      const arrastre = f.accidentes === 0 && f.dias_perdidos > 0
+        ? ' <span class="muted">(de un accidente anterior)</span>' : '';
+      return `<tr>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(f.mes))}${f.parcial ? ' <span class="muted">(en curso)</span>' : ''}</td>
+        <td>${f.accidentes}</td>
+        <td>${f.mortales ? `<span class="tag pendiente">${f.mortales}</span>` : '<span class="muted">0</span>'}</td>
+        <td>${f.dias_perdidos}${arrastre}</td>
+        <td>${dec(f.planta, 1)}</td>
+        <td>${dec(f.frecuencia, 2)}% <span class="muted">/ ${dec(f.severidad, 2)}%</span></td>
+      </tr>`;
+    }).join('');
+
+    document.getElementById('pr-acc-nota').textContent =
+      'Frecuencia = accidentes del mes ÷ planta promedio × 100. Severidad = (días perdidos + días '
+      + 'cargados) ÷ planta promedio × 100. Al tablero sube la frecuencia. Los días de incapacidad '
+      + 'se reparten día a día desde la fecha del accidente, así que le suman a los meses '
+      + 'siguientes; los días cargados (muerte o pérdida de capacidad) se imputan al mes del '
+      + 'accidente.';
+  },
+
   // serie, igual que en los demás indicadores del tablero.
   async _renderCapacitacion() {
     const tbody = document.getElementById('pr-cap-tbody');
