@@ -323,11 +323,14 @@ const PR_FICHAS = {
     formula: 'Ingresos del mes que recibieron la inducción <strong>÷</strong> ingresos del mes.',
     origen: 'El denominador <strong>no se digita</strong>: son los ingresos del mes, que salen de la '
       + 'fecha de ingreso del perfil sociodemográfico — la misma del indicador 1. El numerador se '
-      + 'registra en <strong>Capacitación de ingreso</strong>, persona por persona. La inducción la '
-      + 'recibe <strong>toda</strong> persona que ingresa, así que lo que este indicador sigue es si '
-      + 'quedó la constancia, no si la capacitación se dio. El mes se cuenta '
-      + 'por la fecha de INGRESO, no por la de la capacitación, así que el porcentaje de un mes puede '
-      + 'subir después si se registra una inducción que se dio tarde.',
+      + 'registra <strong>solo, sin que nadie lo digite</strong> (decisión de Gestión Humana del '
+      + '21/12/2026): SST le dicta la inducción a toda persona que ingresa, así que el sistema le '
+      + 'crea la constancia a cada ingreso una vez al día. La constancia individual sigue siendo la '
+      + '<strong>planilla firmada que reposa en el archivo físico</strong>; la del ERP lleva la fecha '
+      + 'de ingreso y queda marcada como cargue en bloque, por eso no entra en el promedio de días. '
+      + '<strong>Este indicador dará 100% todos los meses</strong>, y eso no es un logro del mes: es '
+      + 'la política, que no cambia. Lo que sí podrá salir mal — y medirse de verdad — son las '
+      + 'capacitaciones con prueba, cuando entren al ERP.',
   },
   8: {
     mide: 'Cómo evoluciona la accidentalidad de un mes a otro.',
