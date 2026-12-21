@@ -987,6 +987,17 @@ const DB = {
 
   // Solo conteos por mes: ni nombres, ni cédulas, ni diagnósticos. Es lo que
   // alimenta el ausentismo del Informe de Gestión.
+  // Indicador 2 (ausentismo) desde las novedades de nomina -- el reporte de
+  // Buk que carga Gestion Humana. Reemplaza a consultarAusentismo(), que
+  // medía turnos sin marcación y solo cubría a un tercio de la planta.
+  // Ver sql/novedades_ausentismo_2026-12-21.sql.
+  async getIndicadorAusentismo(meses = 12) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_gh_indicador_ausentismo', { p_meses: meses });
+    if (error) throw error;
+    return data || [];
+  },
+
   async getIncapacidadesPorMes({ desde = null, hasta = null } = {}) {
     const { data, error } = await window.supabaseClient
       .rpc('kardex_incapacidades_por_mes', { p_desde: desde, p_hasta: hasta });

@@ -86,3 +86,6 @@ kit_descomprimido/
 # carpeta: el dia que alguien deje ahi un PDF o la foto del comparendo, se
 # publica. Este repositorio es publico: la carpeta entera se queda local.
 /informes tecnicos discipinarios/
+
+# El SQL que genera scripts/cargar_novedades.py lleva cedulas y nombres.
+carga_novedades.sql

@@ -267,22 +267,30 @@ const PR_FICHAS = {
       + 'de salida del empleado. La tabla de abajo trae también las series de los indicadores 9 y 10.',
   },
   2: {
-    mide: 'Qué parte del tiempo programado no se trabajó.',
-    formula: 'Turnos programados sin marcación <strong>÷</strong> turnos programados del mes.',
-    origen: 'Turnos y asistencia del sistema de enturnamiento, así que solo cubre al personal '
-      + '<strong>con turno programado</strong>. <strong>No distingue</strong> incapacidad, permiso '
-      + 'ni falta injustificada: solo dice que había turno y no hubo marcación. El registro arrancó '
-      + 'en mayo de 2026, así que los primeros meses miden la puesta en marcha del sistema. Este es '
-      + 'el número que sube al tablero.',
+    mide: 'Qué parte del tiempo disponible no se trabajó.',
+    formula: 'Días de ausencia <strong>÷</strong> (planta promedio × días cubiertos del mes) × 100.',
+    origen: 'El <strong>reporte de novedades de nómina</strong> (Buk): incapacidades, licencias, '
+      + 'permisos e inasistencias ya aprobadas, para <strong>toda la planta</strong>. Lo carga '
+      + 'Gestión Humana; el denominador lo pone el ERP. <strong>Las suspensiones no cuentan</strong>: '
+      + 'son sanción disciplinaria, no ausencia, y ya se miden en procesos disciplinarios. Una '
+      + 'novedad que cruza de un mes a otro se reparte día a día entre los dos. Hasta el 21/12/2026 '
+      + 'este indicador salía de los turnos sin marcación, que solo cubrían al 37% de la planta: eso '
+      + 'quedó como referencia aparte, abajo.',
   },
-  '2b': {
-    nombre: 'Ausentismo por incapacidad médica',
+  // El de turnos NO desapareció: sigue sirviendo para otra pregunta -- cuánto
+  // turno se dejó de cubrir -- que el reporte de nómina no responde. Lo que
+  // dejó de ser es el número del tablero.
+  '2t': {
+    nombre: 'Turnos programados sin marcación',
     meta: 'Sin meta propia',
-    mide: 'Cuánto del ausentismo tiene soporte médico detrás.',
-    formula: 'Días de incapacidad <strong>÷</strong> (planta promedio × días del mes).',
-    origen: 'Las incapacidades registradas en el ERP. Cubre a toda la planta, no solo al personal '
-      + 'con turno programado, así que <strong>no se suma con el indicador 2</strong>: es otra '
-      + 'lectura del mismo mes, no otra parte de él.',
+    mide: 'Cuánto turno programado se quedó sin nadie que marcara.',
+    formula: 'Horas de turnos sin marcación <strong>÷</strong> horas programadas del mes.',
+    origen: 'Turnos y asistencia del sistema de enturnamiento, así que solo cubre al personal '
+      + '<strong>con turno programado</strong> — 136 personas de 372 activos. <strong>No '
+      + 'distingue</strong> incapacidad, permiso ni falta injustificada: solo dice que había turno y '
+      + 'no hubo marcación, y una marcación que falló pesa igual que una ausencia real. El registro '
+      + 'arrancó en mayo de 2026, así que los primeros meses miden la puesta en marcha del sistema. '
+      + '<strong>No se suma con el indicador 2</strong> ni lo reemplaza: es otra lectura del mismo mes.',
   },
   3: {
     mide: 'Si cada jefe evaluó a su gente dentro del mes.',
@@ -649,7 +657,9 @@ const PersonalRotacion = {
 
     document.getElementById('pr-aus-nota').textContent =
       `${res.definicion || ''} Este número NO distingue incapacidad, permiso ni falta injustificada: `
-      + 'solo dice que había turno y no hubo marcación. La parte con soporte médico se mide aparte, en el indicador 2b de abajo. '
+      + 'solo dice que había turno y no hubo marcación, así que una marcación que falló pesa igual que una ausencia real. '
+      + 'Desde el 21/12/2026 NO es el indicador 2 que sube al tablero — ese sale de las novedades de nómina, arriba, y cubre a toda la planta. '
+      + 'Este queda como referencia de cuánto turno se dejó de cubrir, que es otra pregunta. '
       + 'El mes en curso se mide hasta el último día COMPLETO: los turnos de hoy todavía no se pueden juzgar, '
       + 'porque a media mañana nadie del turno de la tarde ha marcado. '
       + 'El registro de asistencia arrancó en mayo de 2026: los primeros meses miden la puesta en marcha del sistema, no el ausentismo real.';
@@ -679,90 +689,98 @@ const PersonalRotacion = {
 
     let filas;
     try {
-      filas = await DB.getIncapacidadesPorMes();
+      filas = await DB.getIndicadorAusentismo(12);
     } catch (err) {
       // Que falte el permiso no es un error que haya que arreglar: es que a
       // esta cuenta no le toca. Se dice distinto.
       msg.textContent = /42501|permiso/i.test(err.message || '')
-        ? 'Tu cuenta no tiene permiso para ver el ausentismo por incapacidad.'
-        : 'No se pudo consultar el ausentismo por incapacidad: ' + err.message;
+        ? 'Tu cuenta no tiene permiso para ver el ausentismo.'
+        : 'No se pudo consultar el ausentismo: ' + err.message;
       msg.className = 'form-msg error';
       return;
     }
 
+    // Se guardan para el tablero de Gerencia, que lee de acá en vez de
+    // volver a preguntar, y se repinta porque el tablero pudo haberse
+    // dibujado antes de que llegara esta respuesta.
+    this._novedadesMeses = filas;
+    this._renderTableroGerencia();
+
     if (!filas.length) {
-      msg.textContent = 'Todavía no hay incapacidades sincronizadas.';
+      msg.textContent = 'Todavía no hay novedades cargadas. Se suben desde el reporte de Buk.';
       msg.className = 'form-msg';
       tbody.innerHTML = '';
       return;
     }
     msg.className = 'form-msg hidden';
 
-    // Lo que llega viene partido por tipo de evento (EG, AT, ...). Se junta
-    // por mes conservando el desglose, que es la pregunta que de verdad se
-    // hace Gestion Humana: cuanto de esto es accidente de trabajo.
-    const porMes = new Map();
-    filas.forEach((f) => {
-      if (!porMes.has(f.mes)) {
-        porMes.set(f.mes, { eventos: 0, dias: 0, personas: 0, porTipo: {} });
-      }
-      const m = porMes.get(f.mes);
-      m.eventos += Number(f.eventos) || 0;
-      m.dias += Number(f.dias) || 0;
-      // personas viene contada por tipo; sumarlas contaria dos veces a quien
-      // tuvo una incapacidad de cada tipo en el mismo mes. Se guarda el
-      // mayor, que es la cota baja honesta, y se dice en la nota.
-      m.personas = Math.max(m.personas, Number(f.personas) || 0);
-      m.porTipo[f.tipo_evento] = (m.porTipo[f.tipo_evento] || 0) + (Number(f.dias) || 0);
-    });
-
+    // Acá ya no se calcula nada: el servidor manda el mes armado, con su
+    // planta, su denominador y el desglose por tipo. Repetir la cuenta en el
+    // navegador sería tener dos fórmulas para el mismo número.
+    const porMes = new Map(filas.map((f) => [f.mes, f]));
     const mesActual = prHoyEnColombia().slice(0, 7);
     const dec = (v, n) => (v === null || v === undefined ? '—' : Number(v).toFixed(n).replace('.', ','));
+
+    // El desglose viene como {"Incapacidad": 42, "Licencia": 18}. Se arma el
+    // texto en el orden de siempre y se deja fuera lo que valga cero, que
+    // solo alarga la celda.
+    const detalle = (d) => {
+      if (!d) return '';
+      const partes = Object.entries(d)
+        .filter(([, n]) => Number(n) > 0)
+        .sort((a, b) => Number(b[1]) - Number(a[1]))
+        .map(([t, n]) => `${prEscapeHtml(t)} ${Number(n)}`);
+      return partes.length ? `<span class="muted">${partes.join(' · ')}</span>` : '';
+    };
 
     const renglones = this._meses12.map((k) => {
       const m = porMes.get(k);
       if (!m) return { key: k, vacio: true };
-      const ind = this._indicadoresDe(k);
-      const diasDelMes = new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate();
-      const disponibles = ind.plantaProm * diasDelMes;
       return {
         key: k,
-        plantaProm: ind.plantaProm,
-        eventos: m.eventos,
-        personas: m.personas,
-        dias: m.dias,
-        eg: m.porTipo.EG || 0,
-        at: m.porTipo.AT || 0,
-        pct: disponibles > 0 ? (m.dias / disponibles) * 100 : null,
+        plantaProm: Number(m.planta),
+        personas: Number(m.personas),
+        dias: Number(m.dias_ausencia),
+        desglose: m.desglose,
+        parcial: !!m.parcial,
+        cubiertos: Number(m.dias_cubiertos),
+        delMes: Number(m.dias_del_mes),
+        pct: m.pct === null || m.pct === undefined ? null : Number(m.pct),
       };
     });
 
     tbody.innerHTML = renglones.map((f) => {
       if (f.vacio) {
         return `<tr><td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}</td>`
-          + '<td colspan="5" class="muted">Sin incapacidades registradas</td></tr>';
+          + '<td colspan="4" class="muted">Sin novedades cargadas para ese mes</td></tr>';
       }
       const enCurso = f.key === mesActual;
       const ok = f.pct !== null && f.pct <= 3;
       const tag = f.pct === null
         ? '<span class="muted">—</span>'
         : `<span class="tag ${ok ? 'activo' : 'pendiente'}">${dec(f.pct, 2)}%</span>`;
+      // Un mes que el archivo cubre a medias se dice en la misma celda del
+      // mes. Un 1,00% medido hasta el día 15 no es comparable con uno de mes
+      // cerrado, y sin la marca al lado se lee igual.
+      const aviso = f.parcial
+        ? ` <span class="muted">(medido ${f.cubiertos} de ${f.delMes} días)</span>`
+        : (enCurso ? ' <span class="muted">(en curso)</span>' : '');
       return `
       <tr>
-        <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}${enCurso ? ' <span class="muted">(en curso)</span>' : ''}</td>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}${aviso}</td>
         <td>${dec(f.plantaProm, 1)}</td>
-        <td>${f.eventos}</td>
         <td>${f.personas}</td>
-        <td>${f.dias} <span class="muted">(${f.eg} / ${f.at})</span></td>
+        <td>${f.dias}${f.desglose ? '<br>' + detalle(f.desglose) : ''}</td>
         <td>${tag}</td>
       </tr>`;
     }).join('');
 
     document.getElementById('pr-inc-nota').textContent =
-      'Días de incapacidad ÷ (planta promedio × días del mes). Cubre a toda la planta, no solo al personal programado. '
-      + 'El desglose entre paréntesis es enfermedad general / accidente de trabajo. '
-      + 'Las incapacidades que cruzan de un mes a otro se cuentan enteras en el mes en que empezaron. '
-      + 'La columna Personas es la cota baja: viene contada por tipo de evento, así que quien tuvo una EG y un AT el mismo mes cuenta una sola vez.';
+      'Días de ausencia ÷ (planta promedio × días cubiertos del mes) × 100. '
+      + 'Sale del reporte de novedades de nómina, así que cubre a TODA la planta, no solo al personal programado en la app. '
+      + 'Las novedades que cruzan de un mes a otro se reparten día a día entre los dos meses, no se cargan enteras al mes en que empezaron. '
+      + 'Las suspensiones quedan por fuera: son sanción disciplinaria, no ausencia, y ya se miden en procesos disciplinarios. '
+      + 'Un mes "medido N de M días" es un mes que el último archivo cargado solo cubre en parte: su porcentaje es real pero no es comparable con el de un mes cerrado.';
   },
 
   _porMes(items) {
@@ -950,7 +968,12 @@ const PersonalRotacion = {
       return fuente === 'retencion' ? ind.retencion : ind.temprana;
     }
     if (fuente === 'ausentismo') {
-      const f = (this._ausentismoMeses || []).find((m) => m.key === key);
+      // Desde el 2026-12-21 el indicador 2 sale de las NOVEDADES DE NÓMINA
+      // (incapacidades, licencias, permisos e inasistencias ya aprobadas),
+      // no de los turnos sin marcación. Los turnos solo cubrían a 136 de 372
+      // personas -- el 37% de la planta -- y no distinguían una incapacidad
+      // de una marcación que falló. Ver sql/novedades_ausentismo_2026-12-21.sql.
+      const f = (this._novedadesMeses || []).find((m) => m.mes === key);
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
     }
     if (fuente === 'contratos') {

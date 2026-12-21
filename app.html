@@ -2044,10 +2044,33 @@
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
               <h2>2. Ausentismo laboral</h2>
-              <span class="muted" style="margin-left:auto">Turnos programados vs. asistencia registrada</span>
+              <span class="muted" style="margin-left:auto">Novedades de nómina · este es el que sube al tablero</span>
+            </div>
+            <div class="ind-ficha" data-ind-ficha="2"></div>
+            <p class="form-msg" id="pr-inc-msg">Consultando las novedades…</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th>Planta prom.</th>
+                    <th>Personas</th>
+                    <th>Días de ausencia<br><span class="muted">por tipo de novedad</span></th>
+                    <th>2. Ausentismo<br><span class="muted">meta &le; 3%</span></th>
+                  </tr>
+                </thead>
+                <tbody id="pr-inc-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="pr-inc-nota"></p>
+          </div>
+          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
+            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
+              <h2>Turnos programados sin marcación</h2>
+              <span class="muted" style="margin-left:auto">Complemento · NO es el indicador del tablero</span>
             </div>
             <p class="form-msg error hidden" id="pr-aus-cobertura"></p>
-            <div class="ind-ficha" data-ind-ficha="2"></div>
+            <div class="ind-ficha" data-ind-ficha="2t"></div>
             <p class="form-msg" id="pr-aus-msg">Consultando turnos y asistencia…</p>
             <div class="table-wrap">
               <table>
@@ -2057,7 +2080,7 @@
                     <th>Horas programadas</th>
                     <th>Personas</th>
                     <th>Horas de ausencia</th>
-                    <th>2. Ausentismo<br><span class="muted">meta &le; 3%</span></th>
+                    <th>Sin marcación<br><span class="muted">referencia</span></th>
                   </tr>
                 </thead>
                 <tbody id="pr-aus-tbody"></tbody>
@@ -2066,30 +2089,6 @@
             <p class="empty-note" id="pr-aus-nota"></p>
           </div>
 
-          <div class="panel-card chart-card" style="margin-bottom:1.25rem">
-            <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
-              <h2>2b. Ausentismo por incapacidad médica</h2>
-              <span class="muted" style="margin-left:auto">Días de incapacidad sobre días disponibles</span>
-            </div>
-            <div class="ind-ficha" data-ind-ficha="2b"></div>
-            <p class="form-msg" id="pr-inc-msg">Consultando incapacidades…</p>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mes</th>
-                    <th>Planta prom.</th>
-                    <th>Incapacidades</th>
-                    <th>Personas</th>
-                    <th>Días perdidos<br><span class="muted">EG / AT</span></th>
-                    <th>2b. Ausentismo<br><span class="muted">meta &le; 3%</span></th>
-                  </tr>
-                </thead>
-                <tbody id="pr-inc-tbody"></tbody>
-              </table>
-            </div>
-            <p class="empty-note" id="pr-inc-nota"></p>
-          </div>
 
           <div class="panel-card chart-card" style="margin-bottom:1.25rem">
             <div class="section-heading" style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap">
