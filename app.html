@@ -1925,7 +1925,7 @@
 
         <!-- ================= TABLERO DE GERENCIA ================= -->
         <section data-view="tablero-gerencia" class="view">
-          <p class="view-intro">Los diez indicadores mensuales de Gestión Humana, en el orden del documento que se le entrega a Gerencia General. Arriba el indicador general, que se puede ver del año corrido o de cualquier mes &mdash; con el selector o haciendo clic en un mes de la tabla; luego el tablero de ese mes contra el anterior; y abajo una ficha por indicador — del 1 al 10 — que dice qué mide, cómo se calcula y de dónde sale el número, con su serie mensual cuando el ERP la mide.</p>
+          <p class="view-intro">Los diez indicadores mensuales de Gestión Humana, en el orden del documento que se le entrega a Gerencia General. Arriba el indicador general, que se puede ver del año corrido o de cualquier mes; luego el tablero de ese mes contra el anterior; y abajo una ficha por indicador — del 1 al 10 — que dice qué mide, cómo se calcula y de dónde sale el número, con su serie mensual cuando el ERP la mide.</p>
           <!-- El consolidado del ano corrido. Va ANTES de la tabla del mes
                porque es lo que Gerencia lee primero: un solo numero con su
                brecha, y debajo de donde salio. El porcentaje general NO es un
@@ -1956,31 +1956,6 @@
               </div>
               <ul id="pr-anual-leyenda" class="donut-legend"></ul>
             </div>
-            <!-- El mismo indicador general, mes a mes. Gerencia califica por mes
-                 y el numero del ano no sirve para eso: un mal enero se diluye en
-                 el promedio y deja de verse. La cuenta es la misma del
-                 consolidado pero con el dato de UN mes, asi que el promedio de
-                 esta columna NO tiene por que dar el numero de la dona -- la
-                 nota de abajo dice por que, en vez de dejar al lector creyendo
-                 que uno de los dos esta malo. -->
-            <h3 style="margin:1.3rem 0 0.4rem; font-size:0.92rem; font-weight:700; color:var(--slate-900)">Cumplimiento general mes a mes</h3>
-            <p class="view-intro" id="pr-anual-mensual-intro" style="margin:0 0 0.6rem">&mdash;</p>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mes</th>
-                    <th>Cumplimiento general</th>
-                    <th>Indicadores dentro del promedio</th>
-                    <th>Cumplen la meta</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody id="pr-anual-mensual-tbody"></tbody>
-              </table>
-            </div>
-            <p class="empty-note" id="pr-anual-mensual-nota"></p>
-
             <h3 style="margin:1.3rem 0 0.4rem; font-size:0.92rem; font-weight:700; color:var(--slate-900)">Indicadores evaluados</h3>
             <div class="table-wrap">
               <table>
