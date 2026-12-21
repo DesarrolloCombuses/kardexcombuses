@@ -74,6 +74,10 @@ Router.register('evaluaciones', {
       document.getElementById('ev-mes').addEventListener('change', () => this._load());
       document.getElementById('ev-buscar').addEventListener('input', () => this._pintar());
       document.getElementById('ev-lista').addEventListener('click', (e) => this._click(e));
+      // La franja del link del mes vive FUERA de ev-lista, así que necesita su
+      // propio oyente: sin esto el botón de copiar no hace absolutamente nada
+      // y no avisa de nada -- el clic simplemente se pierde.
+      document.getElementById('ev-link-mes').addEventListener('click', (e) => this._click(e));
       this._montarMeses();
       this._bound = true;
     }
@@ -361,12 +365,14 @@ Router.register('evaluaciones', {
     // definiciones de lo mismo y se puedan desfasar.
     const r = this._rondasVivas().find((x) => x.caja === grupo.codigo);
     if (r) {
-      // Acá ya no se ofrece copiar: el link es el del mes y está arriba.
-      // Lo que queda es lo propio de esta caja -- cómo va y si se cierra.
+      // La palabra "link" NO vuelve a aparecer acá. El link es uno solo y está
+      // arriba; nombrarlo una vez por tarjeta es justo lo que hacía creer que
+      // había uno por área. Lo que la tarjeta dice es si la jefatura está
+      // convocada y cómo va.
       return `<p class="empty-note" style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
-        <span>Convocada con el link del mes: ${Number(r.hechas)} de ${Number(r.personas)} evaluadas.
-        ${r.entro ? 'Ya entró a usarlo.' : 'Todavía no ha entrado.'}</span>
-        <button type="button" class="btn-secondary btn-sm" data-ev-cerrar-ronda="${evEscapeHtml(r.id)}">Sacar esta área del link</button>
+        <span>Convocada: ${Number(r.hechas)} de ${Number(r.personas)} evaluadas.
+        ${r.entro ? 'Ya entró a evaluar.' : 'Todavía no ha entrado.'}</span>
+        <button type="button" class="btn-secondary btn-sm" data-ev-cerrar-ronda="${evEscapeHtml(r.id)}">Quitar la convocatoria</button>
       </p>`;
     }
     if (!grupo.ocupado) {
@@ -375,7 +381,7 @@ Router.register('evaluaciones', {
       return '<p class="empty-note">Esta caja no tiene titular, así que todavía no se puede convocar.</p>';
     }
     return `<p class="empty-note" style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
-      <span>¿No tiene cuenta en el ERP? Convócala y podrá evaluar desde el celular con el link del mes.</span>
+      <span>¿No tiene cuenta en el ERP? Convócala y podrá evaluar desde el celular.</span>
       <button type="button" class="btn-primary btn-sm" data-ev-abrir-ronda="${evEscapeHtml(grupo.codigo)}">Convocar esta área</button>
     </p>`;
   },
