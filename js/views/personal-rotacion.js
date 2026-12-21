@@ -1544,21 +1544,35 @@ const PersonalRotacion = {
   // abajo a proposito: aquel manda sobre el ano corrido Y sobre el tablero
   // comparativo, asi que amarrarlos haria que mirar un mes aca mueva dos
   // cuadros mas sin que nadie lo haya pedido.
-  _montarSelectorPeriodo(meses) {
+  _montarSelectorPeriodo(corte) {
     const sel = document.getElementById('pr-anual-periodo');
     if (!sel) return 'anio';
-    const anio = Number(String(meses[meses.length - 1] || '').slice(0, 4));
-    const firma = `${anio}|${meses.join(',')}`;
+    const anio = Number(String(corte).slice(0, 4));
+    const hoy = new Date();
+    const mesEnCurso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+    // Se pueden mirar TODOS los meses del ano que ya empezaron, no solo los
+    // del ano corrido. El mes de corte cierra el CONSOLIDADO -- el informe se
+    // entrega sobre el mes cerrado -- pero el mes que va corriendo tambien se
+    // quiere mirar, y obligar a bajar a cambiar el corte moveria ademas el
+    // tablero comparativo de abajo.
+    const tope = anio === hoy.getFullYear() ? hoy.getMonth() + 1 : 12;
+    const paraVer = [];
+    for (let m = 1; m <= tope; m += 1) paraVer.push(`${anio}-${String(m).padStart(2, '0')}`);
+    const firma = `${corte}|${paraVer.join(',')}`;
     if (sel.dataset.firma !== firma) {
       const previo = sel.value;
-      sel.innerHTML = [`<option value="anio">Año corrido ${anio}</option>`]
-        .concat([...meses].reverse()
-          .map((k) => `<option value="${k}">${prEscapeHtml(prEtiquetaMesLarga(k))}</option>`))
+      // La opcion del ano dice hasta donde llega, porque ya no coincide con
+      // el ultimo mes de la lista: sin eso, ver diciembre al lado de un ano
+      // corrido que cierra en noviembre parece un error.
+      sel.innerHTML = [`<option value="anio">Año corrido (enero a ${prEtiquetaMesLarga(corte)})</option>`]
+        .concat([...paraVer].reverse()
+          .map((k) => `<option value="${k}">${prEscapeHtml(prEtiquetaMesLarga(k))}`
+            + `${k === mesEnCurso ? ' (en curso)' : ''}</option>`))
         .join('');
-      // Si bajan el mes de corte, el mes que estaba elegido puede dejar de
-      // existir: se vuelve al ano corrido en vez de quedar mostrando un mes
-      // que ya no esta en la lista.
-      sel.value = (previo && (previo === 'anio' || meses.includes(previo))) ? previo : 'anio';
+      // Si cambian el mes de corte a otro ano, el mes que estaba elegido
+      // puede dejar de estar en la lista: se vuelve al ano corrido en vez de
+      // quedar mostrando un mes que ya no aparece.
+      sel.value = (previo && (previo === 'anio' || paraVer.includes(previo))) ? previo : 'anio';
       sel.dataset.firma = firma;
     }
     if (!sel.dataset.listo) {
@@ -1576,7 +1590,7 @@ const PersonalRotacion = {
     // casos salen de las MISMAS celdas y se pintan con el MISMO codigo: dos
     // caminos distintos al mismo dato terminan diciendo cosas distintas.
     const anual = this._filasAnuales();
-    const periodo = this._montarSelectorPeriodo(anual.meses);
+    const periodo = this._montarSelectorPeriodo(anual.corte);
     const esMes = periodo !== 'anio';
     const d = esMes ? this._generalDeMes(periodo) : anual;
     const { filas, evaluables, aparte, sinDato, general } = d;
