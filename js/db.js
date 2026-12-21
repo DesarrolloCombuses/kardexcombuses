@@ -3148,6 +3148,18 @@ const DB = {
     return data || [];
   },
 
+  // El celular para mandarle la notificacion por WhatsApp. Lo resuelve el
+  // servidor encadenando tres fuentes -- la agenda del biometrico primero,
+  // que es la que la persona confirmo al marcar -- y devuelve tambien el
+  // numero tapado, para poder decir a donde va sin escribirlo completo.
+  // Ver sql/pd_whatsapp_de_2026-12-21.sql.
+  async getWhatsappProceso(procesoId) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_whatsapp_de', { p_proceso_id: procesoId });
+    if (error) throw error;
+    return data || { ok: false, motivo: 'sin_respuesta' };
+  },
+
   // ---------------------------------------------------------------
   // Videos del manual (modulo Ayuda)
   //

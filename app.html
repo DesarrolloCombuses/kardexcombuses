@@ -4721,6 +4721,10 @@
        `window.AgendaDiligencias &&` -- un guard asi se vuelve falso el dia que
        este archivo no cargue y los avisos de plazo volverian, callados, sobre
        los 467 procesos importados. -->
+  <!-- Manda por WhatsApp el link de la notificacion. Lo usan la vista de
+       procesos disciplinarios y la agenda de diligencias, asi que carga
+       antes que las dos. -->
+  <script src="js/whatsapp-pd.js"></script>
   <script src="js/agenda-diligencias.js"></script>
   <script src="js/datos-citacion.js"></script>
   <script src="js/citacion-word.js"></script>

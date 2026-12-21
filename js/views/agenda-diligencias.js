@@ -79,6 +79,17 @@ Router.register('agenda-diligencias', {
       document.getElementById('agv-ir-modulo').addEventListener('click', () => {
         Router.navigate('procesos-disciplinarios');
       });
+      // El recordatorio se manda desde el expediente, no desde aquí: crearlo
+      // arma el documento que la persona va a leer y firmar, y esa parte vive
+      // allá con sus validaciones (que haya fecha, que la cita no haya
+      // pasado). Pero se entra DIRECTO a la ficha de esta persona -- que es
+      // lo que faltaba: hasta ahora solo se podía ir al listado completo y
+      // buscarla a mano entre cientos de filas.
+      document.getElementById('agv-cuerpo').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-agv-wa]');
+        if (!b) return;
+        location.hash = `#/procesos-disciplinarios?ver=${encodeURIComponent(b.dataset.agvWa)}`;
+      });
       this._bound = true;
     }
     if (this._anio === null) this._irAHoy(false);
@@ -212,7 +223,10 @@ Router.register('agenda-diligencias', {
             <td>${agvEsc(f.falta || '—')}</td>
             <td>${agvEsc(PD_ESTADOS[f.estado] ? PD_ESTADOS[f.estado].label : f.estado)}</td>
             ${conRecordatorio ? `<td><span class="agv-rec" data-rec="${agvEsc(f.recordatorio.estado)}">${
-    agvEsc(AgendaDiligencias.RECORDATORIO_TEXTO[f.recordatorio.estado] || f.recordatorio.estado)}</span></td>` : ''}
+    agvEsc(AgendaDiligencias.RECORDATORIO_TEXTO[f.recordatorio.estado] || f.recordatorio.estado)}</span>
+              <br><button type="button" class="btn-secondary btn-sm" data-agv-wa="${agvEsc(f.id)}"
+                title="Abre el expediente de esta persona, donde se manda el recordatorio por WhatsApp">${
+  f.recordatorio.estado === 'sin_enviar' ? 'Mandar recordatorio' : 'Volver a mandarlo'}</button></td>` : ''}
           </tr>`;
   }).join('')}</tbody></table></div>`;
     };

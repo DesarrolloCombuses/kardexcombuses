@@ -2304,6 +2304,7 @@ Router.register('procesos-disciplinarios', {
         <p class="pd-notif-detalle">${detalle}</p>
         <p class="pd-notif-envio">${envio}</p>
         <div class="pd-notif-acciones">
+          ${viva ? `<button type="button" class="btn-primary btn-sm" data-pd-wa="${pdEsc(n.token)}">Mandar por WhatsApp</button>` : ''}
           ${viva ? `<button type="button" class="btn-secondary btn-sm" data-pd-copiar="${pdEsc(n.token)}">Copiar el link</button>` : ''}
           <button type="button" class="btn-secondary btn-sm" data-pd-ver-notif="${pdEsc(n.id)}">Ver lo que se le mandó</button>
           ${viva ? `<button type="button" class="btn-secondary btn-sm" data-pd-anular="${pdEsc(n.id)}">Apagar el link</button>` : ''}
@@ -2311,6 +2312,9 @@ Router.register('procesos-disciplinarios', {
       </div>`;
     }).join('');
 
+    caja.querySelectorAll('[data-pd-wa]').forEach((b) => {
+      b.addEventListener('click', () => this._whatsappNotificacion(b.dataset.pdWa));
+    });
     caja.querySelectorAll('[data-pd-copiar]').forEach((b) => {
       b.addEventListener('click', () => this._copiarLinkNotificacion(b.dataset.pdCopiar, b));
     });
@@ -2334,6 +2338,43 @@ Router.register('procesos-disciplinarios', {
     if (n.envio_estado === 'encolado') return `WhatsApp en camino${donde}${fuente}. Todavía no hay confirmación.`;
     return `No se pudo enviar por WhatsApp${donde}: ${pdEsc(n.envio_error || 'sin detalle')} `
       + 'Copia el link y mándalo tú.';
+  },
+
+  // Resuelve el celular y abre WhatsApp con el link ya escrito. Devuelve
+  // false cuando no se pudo, para que quien llama ofrezca copiar el link a
+  // mano en vez de dejar a la persona sin salida.
+  async _mandarPorWhatsapp(proceso, url, motivo = '') {
+    let datos;
+    try {
+      datos = await DB.getWhatsappProceso(proceso.id);
+    } catch (err) {
+      if (/42501|permiso/i.test(String(err.message || err))) {
+        alert('Tu cuenta no tiene permiso para ver los datos de contacto de los procesos.');
+      }
+      return false;
+    }
+    if (!datos || !datos.ok) {
+      if (datos && datos.motivo === 'sin_celular') {
+        alert('Esta persona no tiene celular en ninguna parte: ni en la agenda del biométrico, '
+          + 'ni en la hoja de vida, ni en el expediente. Cárgaselo en Empleados y vuelve a intentar.');
+      }
+      return false;
+    }
+    if (!confirm((motivo ? `${motivo}\n\n` : '') + WhatsappPD.confirmacion(datos))) return false;
+    if (!WhatsappPD.abrir(datos, url)) {
+      alert('El navegador bloqueó la ventana de WhatsApp. Permite las ventanas emergentes '
+        + 'de esta página, o copia el link y mándalo a mano.');
+      return false;
+    }
+    return true;
+  },
+
+  // Desde una notificación que ya existe: el link ya está hecho.
+  async _whatsappNotificacion(token) {
+    // El proceso de la ficha abierta lo guarda _cargarNotificaciones.
+    const p = this._notifProceso;
+    if (!p) return;
+    await this._mandarPorWhatsapp(p, this._urlNotificacion(token));
   },
 
   async _copiarLinkNotificacion(token, boton) {
@@ -2499,8 +2540,16 @@ Router.register('procesos-disciplinarios', {
         sin_celular: 'Esta persona no tiene celular registrado, ni en la agenda del biométrico ni en la hoja de vida.',
         sin_credenciales: 'No están las credenciales de WhatsApp.',
       }[r.motivo_envio] || 'El envío automático falló.';
-      window.prompt(porque + ' La notificación SÍ quedó creada: copia este link y mándaselo tú '
-        + 'por WhatsApp o por donde lo tengas.', url);
+      // Antes esto era solo un prompt para copiar el link a mano. Ahora se
+      // ofrece abrir WhatsApp de una vez: es el mismo envío manual, sin el
+      // paso de copiar y pegar, y sin esperar la plantilla de Meta. Si no se
+      // puede (sin celular, o ventana bloqueada), queda el prompt de siempre.
+      const mandado = await this._mandarPorWhatsapp(p, url,
+        porque + ' La notificación SÍ quedó creada.');
+      if (!mandado) {
+        window.prompt(porque + ' La notificación SÍ quedó creada: copia este link y mándaselo tú '
+          + 'por WhatsApp o por donde lo tengas.', url);
+      }
     }
 
     await this._cargarNotificaciones(p);
@@ -3877,7 +3926,7 @@ Router.register('procesos-disciplinarios', {
         reincidencia: this._hayReincidencia(p),
       });
       Loading.hide();
-      this._avisosCitacion(r);
+      this._avisosCitacion(r, p);
     } catch (err) {
       Loading.hide();
       decir('No se pudo generar la citación: ' + CitacionWord.mensajeError(err)
@@ -3889,12 +3938,33 @@ Router.register('procesos-disciplinarios', {
   // documento ya está descargado: no son un bloqueo, son la lista de lo que
   // hay que revisar antes de firmarlo. Van en un modal y no en una línea
   // porque suelen ser cuatro o cinco, y una línea de cuatro avisos no se lee.
-  _avisosCitacion(r) {
+  // El botón de WhatsApp aparece al terminar de generar el Word, que es
+  // cuando la persona está pensando en cómo hacérselo llegar. No manda el
+  // documento -- WhatsApp no deja adjuntar desde un enlace -- sino que crea
+  // la notificación y manda su link, que además deja constancia de que lo
+  // abrió y lo firmó. Ver js/whatsapp-pd.js.
+  _botonWhatsappCitacion(p) {
+    return `<button type="button" class="btn-primary btn-sm" id="pd-wa-citacion">`
+      + `Mandarle el link por WhatsApp</button>`;
+  },
+
+  _engancharWhatsappCitacion(p, alHacerClic) {
+    const b = document.getElementById('pd-wa-citacion');
+    if (!b || !p) return;
+    b.addEventListener('click', () => {
+      if (alHacerClic) alHacerClic();
+      this._notificar(p, 'citacion');
+    });
+  },
+
+  _avisosCitacion(r, p) {
     if (!r.avisos.length) {
       const msg = document.getElementById('pd-detalle-msg');
       if (msg) {
-        msg.textContent = `Se descargó ${r.nombre}. Ábrelo en Word y expórtalo a PDF.`;
+        msg.innerHTML = `Se descargó ${pdEsc(r.nombre)}. Ábrelo en Word y expórtalo a PDF. `
+          + this._botonWhatsappCitacion(p);
         msg.className = 'form-msg success';
+        this._engancharWhatsappCitacion(p);
       }
       return;
     }
@@ -3907,12 +3977,18 @@ Router.register('procesos-disciplinarios', {
         <ul class="pd-avisos-numerales">
           ${r.avisos.map((a) => `<li>${pdEsc(a)}</li>`).join('')}
         </ul>
-        <div><button type="button" id="pd-avisos-cerrar">Entendido</button></div>
+        <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
+          <button type="button" id="pd-avisos-cerrar">Entendido</button>
+          ${this._botonWhatsappCitacion(p)}
+        </div>
       </div>`;
     backdrop.classList.remove('hidden');
     document.getElementById('pd-avisos-cerrar').addEventListener('click', () => {
       backdrop.classList.add('hidden');
     });
+    // Se cierra el modal de avisos antes de notificar: _notificar abre sus
+    // propios diálogos y dos modales encimados no dejan ver cuál responde.
+    this._engancharWhatsappCitacion(p, () => backdrop.classList.add('hidden'));
   },
 
   // ---- Importación del programa anterior ---------------------------------
