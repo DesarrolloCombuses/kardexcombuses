@@ -10,6 +10,12 @@
 // en un perfil OPCIONAL -- un empleado sin ese perfil llenado no aparece en
 // "Ingresos" (se cuenta aparte, ver _sinFechaIngreso), en vez de inventarle
 // una fecha o usar created_at como aproximación silenciosa.
+//
+// Para la PLANTA (el denominador de la rotación) sí se usa created_at, pero
+// como cota inferior declarada, no como aproximación silenciosa: ver
+// `presenteDesde` en _load() y el aviso de cobertura en _renderIndicadores().
+// Son dos cosas distintas -- quién ENTRÓ ese mes tiene que ser una fecha de
+// ingreso real; quién ESTABA trabajando ese mes admite un "desde al menos".
 
 const PR_MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
@@ -264,7 +270,12 @@ const PR_FICHAS = {
     formula: 'Egresos del mes <strong>÷</strong> planta promedio del mes, donde la planta '
       + 'promedio es (personal al inicio + personal al cierre) ÷ 2.',
     origen: 'Lo calcula el ERP con la fecha de ingreso del perfil sociodemográfico y la fecha '
-      + 'de salida del empleado. La tabla de abajo trae también las series de los indicadores 9 y 10.',
+      + 'de salida del empleado. La tabla de abajo trae también las series de los indicadores 9 y 10. '
+      + '<strong>Ojo con dos cosas al leerlo:</strong> el mes en curso lleva solo los retiros de los '
+      + 'días corridos, así que va a parecer el mejor del año hasta que cierre; y a los activos sin '
+      + 'fecha de ingreso la planta los cuenta desde el día en que entraron a la base, que es lo más '
+      + 'temprano que se sabe de ellos — en los meses anteriores a ese día la planta queda corta y '
+      + 'el porcentaje sale más alto de lo real.',
   },
   2: {
     mide: 'Qué parte del tiempo disponible no se trabajó.',
@@ -427,23 +438,48 @@ const PersonalRotacion = {
     // Para los indicadores hace falta la pareja ingreso/salida de cada
     // persona junta (la planta de un mes se reconstruye con las dos), no
     // las dos listas por separado.
-    this._personas = empleados.map((e) => ({
-      ingreso: prParseFechaIso(e.perfil_sociodemografico?.fecha_ingreso),
-      salida: prParseFechaIso(e.fecha_salida),
-      activo: !!e.activo,
-      motivo: e.motivo_renuncia,
-    }));
+    let plantaPorRespaldo = 0;
+    this._personas = empleados.map((e) => {
+      const ingreso = prParseFechaIso(e.perfil_sociodemografico?.fecha_ingreso);
+      const activo = !!e.activo;
+      // `presenteDesde` es SOLO para la planta, nunca para las cohortes ni
+      // para "Ingresos". Quien sigue activo y no tiene fecha de ingreso ya
+      // estaba trabajando al menos desde el día en que entró a la base: esa
+      // fecha es una cota inferior conocida, no una fecha inventada. Sin
+      // esto quedaba fuera del denominador mientras su retiro sí entraba al
+      // numerador, y la rotación salía inflada (en diciembre de 2026, 5,37%
+      // en vez de 4,03%, porque 93 de 372 activos no tienen la fecha).
+      //
+      // No se le aplica a quien ya no está: ahí created_at no acota nada
+      // (muchos no tienen ninguna de las dos fechas) y contarlo lo dejaría
+      // en la planta para siempre, porque tampoco tiene fecha de salida.
+      let presenteDesde = ingreso;
+      if (!presenteDesde && activo) {
+        presenteDesde = prParseFechaIso(e.created_at);
+        if (presenteDesde) plantaPorRespaldo++;
+      }
+      return {
+        ingreso,
+        presenteDesde,
+        salida: prParseFechaIso(e.fecha_salida),
+        activo,
+        motivo: e.motivo_renuncia,
+      };
+    });
+    this._plantaPorRespaldo = plantaPorRespaldo;
 
     // Solo calcula. Quién pinta qué lo decide la vista que entró.
     this._calcular();
   },
 
-  // Cuanta gente habia trabajando en una fecha dada. Solo cuenta a quien
-  // tiene fecha de ingreso: sin ella no se sabe si ya estaba. Por eso la
-  // pantalla dice cuantos quedaron por fuera.
+  // Cuanta gente habia trabajando en una fecha dada. Usa `presenteDesde` (la
+  // fecha de ingreso, o el dia en que entro a la base si sigue activo y no la
+  // tiene), no `ingreso` a secas: ver el comentario de _load(). Quien no tiene
+  // ninguna de las dos sigue quedando por fuera, y la pantalla dice cuantos
+  // son y para que lado tuerce el numero.
   _plantaEn(fecha) {
     return this._personas.filter((p) => {
-      if (!p.ingreso || p.ingreso > fecha) return false;
+      if (!p.presenteDesde || p.presenteDesde > fecha) return false;
       if (p.salida && p.salida <= fecha) return false;
       return true;
     }).length;
@@ -465,6 +501,13 @@ const PersonalRotacion = {
     const plantaInicio = this._plantaEn(diaAntes);
     const plantaCierre = this._plantaEn(ultimo);
     const plantaProm = (plantaInicio + plantaCierre) / 2;
+
+    // Un mes todavia en curso lleva los retiros de los dias corridos, pero el
+    // porcentaje se compara con meses cerrados: sin avisar, el mes actual
+    // parece siempre el mejor del ano hasta el dia 31.
+    const enCurso = hoy >= primero && hoy <= ultimo;
+    const diasDelMes = ultimo.getDate();
+    const diasCorridos = enCurso ? hoy.getDate() : diasDelMes;
 
     const retiros = this._personas.filter((p) => p.salida && p.salida >= primero && p.salida <= ultimo);
     const voluntarios = retiros.filter((p) => prClasificaMotivo(p.motivo) === 'voluntario').length;
@@ -502,6 +545,7 @@ const PersonalRotacion = {
 
     return {
       key, plantaInicio, plantaCierre, plantaProm,
+      enCurso, diasCorridos, diasDelMes,
       retiros: retiros.length, voluntarios, involuntarios, sinClasificar, rotacion,
       ingresos, tasaIngreso, neto,
       cohorte: cohorte.length, cerrada, retencion, temprana,
@@ -544,7 +588,8 @@ const PersonalRotacion = {
 
     tbody.innerHTML = filas.map((f) => `
       <tr>
-        <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}</td>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}${f.enCurso
+          ? ` <span class="muted">(va por el día ${f.diasCorridos} de ${f.diasDelMes})</span>` : ''}</td>
         <td>${f.plantaProm % 1 === 0 ? f.plantaProm : f.plantaProm.toFixed(1).replace('.', ',')}</td>
         <td>${conPct(f.ingresos, f.tasaIngreso)}</td>
         <td>${conPct(f.retiros, f.rotacion)}</td>
@@ -558,11 +603,32 @@ const PersonalRotacion = {
 
     // La cobertura va arriba y en rojo: una tasa calculada sobre una planta
     // incompleta se ve igual de confiable que una buena, y no lo es.
+    //
+    // El texto viejo decía que "estas cifras salen bajas", y en la rotación es
+    // al revés: lo que falta es gente del DENOMINADOR (la planta), mientras
+    // los retiros del numerador sí están casi todos, así que el porcentaje
+    // sale ALTO. Decirlo al revés hacía leer un 5,37% como "y todavía es
+    // optimista", cuando sobre la planta real es 4,03%.
     const cob = document.getElementById('pr-ind-cobertura');
     if (this._sinFechaIngreso) {
-      const pctFuera = ((this._sinFechaIngreso / this._totalEmpleados) * 100).toFixed(0);
-      cob.textContent = `${this._sinFechaIngreso} de ${this._totalEmpleados} empleados (${pctFuera}%) no tienen fecha de ingreso en su perfil sociodemográfico. `
-        + 'No entran en la planta ni en las cohortes, así que estas cifras salen bajas. Completar esas fechas es lo que las vuelve confiables.';
+      const respaldo = this._plantaPorRespaldo || 0;
+      const fueraDeTodo = this._sinFechaIngreso - respaldo;
+      const partes = [
+        `${this._sinFechaIngreso} de ${this._totalEmpleados} empleados no tienen fecha de ingreso en su perfil sociodemográfico.`,
+      ];
+      if (respaldo) {
+        partes.push(`De esos, ${respaldo} siguen activos: para la planta se cuentan desde el día `
+          + 'en que entraron a la base (es lo más temprano que se sabe de ellos con certeza), '
+          + 'pero NO cuentan como ingresos ni entran en las cohortes de retención, '
+          + 'porque para eso haría falta la fecha real.');
+      }
+      if (fueraDeTodo > 0) {
+        partes.push(`Los otros ${fueraDeTodo} ya no están y no se sabe cuándo entraron ni, en casi todos, `
+          + 'cuándo salieron: quedan fuera de todo. Por eso los meses anteriores a que se '
+          + 'cargara el padrón tienen la planta corta, y ahí la rotación sale ALTA, no baja.');
+      }
+      partes.push('Completar esas fechas es lo que vuelve confiable la serie entera.');
+      cob.textContent = partes.join(' ');
       cob.classList.remove('hidden');
     } else {
       cob.classList.add('hidden');
