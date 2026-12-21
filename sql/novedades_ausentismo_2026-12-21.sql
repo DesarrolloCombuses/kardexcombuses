@@ -89,16 +89,36 @@ comment on table kardex_novedades is
 -- Mismo patrón del resto de Gestión Humana. Hay nombres y cédulas acá, así que
 -- la tabla NO queda al alcance de la llave pública.
 
+-- El guard tiene que seguir el patrón del resto de Gestión Humana, y en la
+-- primera versión de este archivo NO lo seguía: pedía solo
+-- `kardex_tiene_permiso(...)`, que mira únicamente los permisos granulares por
+-- cuenta. Un administrador sin fila en `kardex_permisos_usuario` quedaba por
+-- fuera, y el ausentismo le salía vacío sin decir por qué -- parecía que no
+-- había datos cuando lo que no había era permiso.
+create or replace function kardex_ausentismo_puede_ver()
+returns boolean language sql stable as $$
+  select coalesce(
+    kardex_mi_rol_autorizado() = 'admin'
+    or kardex_mi_grupo() = 'GESTION HUMANA'
+    or kardex_tiene_permiso('personal-rotacion', 'ver')
+    or kardex_tiene_permiso('incapacidades', 'ver'),
+    false);
+$$;
+
+-- La usan la politica de abajo y la funcion del indicador, las dos bajo la
+-- sesion de quien consulta, asi que `authenticated` tiene que poder ejecutarla.
+revoke all on function kardex_ausentismo_puede_ver() from public, anon;
+grant execute on function kardex_ausentismo_puede_ver() to authenticated, service_role;
+
 alter table kardex_novedades enable row level security;
 
 drop policy if exists kardex_novedades_ver on kardex_novedades;
--- Acá hay nombres y cédulas, así que la tabla pide el permiso del módulo de
--- salud y ausencias ('incapacidades'). El indicador de abajo es otra cosa: un
--- porcentaje agregado no identifica a nadie, así que pide el permiso de donde
--- se muestra ('personal-rotacion'). Si pidiera 'incapacidades', el tablero de
--- Gerencia le saldría vacío a quien puede verlo.
+-- La tabla y el indicador piden lo mismo: quien pueda ver el tablero de
+-- Gerencia o el módulo de salud y ausencias. Pedir menos dejaría el indicador
+-- vacío para media Gestión Humana; pedir más dejaría la tabla, que sí tiene
+-- nombres y cédulas, al alcance de quien solo necesita el porcentaje.
 create policy kardex_novedades_ver on kardex_novedades
-  for select using (kardex_tiene_permiso('incapacidades', 'ver'));
+  for select using (kardex_ausentismo_puede_ver());
 
 revoke all on kardex_novedades from public, anon;
 grant select on kardex_novedades to authenticated;
@@ -136,8 +156,8 @@ declare
   v_cubre_desde date;
   v_cubre_hasta date;
 begin
-  if not kardex_tiene_permiso('personal-rotacion', 'ver') then
-    raise exception 'Tu cuenta no tiene permiso para ver los indicadores de personal'
+  if not kardex_ausentismo_puede_ver() then
+    raise exception 'Tu cuenta no tiene permiso para ver el ausentismo'
       using errcode = '42501';
   end if;
 
