@@ -15,6 +15,7 @@
 
 const EvaluacionPublica = {
   _token: null,
+  _areas: [],
   _cedula: null,
   _info: null,
   _gente: [],
@@ -102,7 +103,11 @@ const EvaluacionPublica = {
     const filas = [
       ['Tipo', tipos[info.tipo] || info.tipo],
       ['Período', this._mesLargo(info.periodo)],
-      ['Área', info.caja_nombre],
+      // Acá NO va el área. El link es del mes y sirve para todo el que evalúe:
+      // anunciarle un área a alguien que todavía no se ha identificado se lee
+      // al revés -- parece el área de quien va a ser evaluado -- y fue justo
+      // eso lo que hizo creer que el sistema "no encontraba a la persona". El
+      // área propia se muestra después, al identificarse.
     ].filter(([, v]) => v);
     document.getElementById('ev-sesion').innerHTML = filas
       .map(([k, v]) => `<div><dt>${this._esc(k)}</dt><dd>${this._esc(v)}</dd></div>`).join('');
@@ -136,10 +141,10 @@ const EvaluacionPublica = {
           'La ronda se cerró o el link venció mientras llenabas el formulario. Avísale a Gestión Humana.');
       }
       msg.className = 'form-msg error';
-      // No se dice si la cédula existe en la empresa: solo si es de quien
-      // evalúa en ESTA ronda, que es lo único que este link tiene que saber.
+      // No se dice si la cédula existe en la empresa: solo si a esa cédula le
+      // toca evaluar este mes, que es lo único que este link tiene que saber.
       msg.textContent = (r && r.motivo === 'no_autorizado')
-        ? 'Esa cédula no es la de quien evalúa en esta ronda. Revisa que la hayas escrito bien; '
+        ? 'Con esa cédula no aparece nadie por evaluar este mes. Revisa que la hayas escrito bien; '
           + 'si está bien, avísale a Gestión Humana.'
         : 'Escribe tu número de cédula.';
       return;
@@ -149,13 +154,21 @@ const EvaluacionPublica = {
     msg.className = 'form-msg hidden';
     this._cedula = cedula;
     this._gente = r.gente || [];
+    this._areas = r.areas || [];
+    // Con una sola área no se nombra: es obvia. Con varias sí, porque la lista
+    // de abajo mezcla gente de todas y hay que saber de dónde sale cada quien.
+    const deDonde = this._areas.length > 1
+      ? ` · Evalúas en ${this._areas.length} áreas: ${this._areas.map((a) => a.nombre).join(', ')}`
+      : '';
     document.getElementById('ev-yo').innerHTML =
-      `<strong>${this._esc(r.nombre)}</strong><span>${this._esc(r.cargo || '')}</span>`;
+      `<strong>${this._esc(r.nombre)}</strong>`
+      + `<span>${this._esc((r.cargo || '') + deDonde)}</span>`;
     this._pintarLista();
     this._mostrar('ev-paso-lista');
   },
 
   _pintarLista() {
+    const varias = (this._areas || []).length > 1;
     const hechas = this._gente.filter((g) => g.hecha).length;
     const total = this._gente.length;
     document.getElementById('ev-avance-relleno').style.width =
@@ -169,7 +182,9 @@ const EvaluacionPublica = {
       <button type="button" class="ev-persona" data-ev-i="${i}">
         <span class="ev-persona-txt">
           <strong>${this._esc(g.nombre)}</strong>
-          <span>${this._esc(g.cargo || '')} · ${this._esc(this._antiguedad(g))}${g.hecha ? ' · ' + this._esc(g.concepto || '') : ''}</span>
+          <span>${this._esc(g.cargo || '')} · ${this._esc(this._antiguedad(g))}`
+      + `${varias && g.caja_nombre ? ' · ' + this._esc(g.caja_nombre) : ''}`
+      + `${g.hecha ? ' · ' + this._esc(g.concepto || '') : ''}</span>
         </span>
         <span class="ev-persona-nota">${g.hecha ? this._esc(g.total) : '—'}</span>
       </button>`).join('');

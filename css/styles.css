@@ -3551,3 +3551,24 @@ label.er-label { display: block; font-size: 0.89rem; }
 .agv-rec[data-rec="enterado"] { background: var(--success-bg); color: var(--success-text); }
 .agv-rec[data-rec="no_puede"] { background: #fdf0d8; color: #8a5a00; }
 .agv-rec[data-rec="vencido"] { background: var(--danger-bg); color: var(--danger-text); }
+
+/* =====================================================================
+   EL LINK DEL MES (evaluaciones)
+   Un solo link sirve para todas las áreas convocadas del mes, así que la
+   franja va arriba y una sola vez. Dentro de cada tarjeta quedó solo lo
+   que sí es de esa caja: convocarla o cerrarla.
+   ===================================================================== */
+.ev-link-mes {
+  display: flex; align-items: flex-start; gap: 0.9rem; flex-wrap: wrap;
+  margin: 0.9rem 0 0;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--slate-200);
+  border-left: 4px solid var(--blue-600);
+  border-radius: 10px;
+  background: var(--blue-50);
+}
+.ev-link-mes-texto { flex: 1 1 320px; display: flex; flex-direction: column; gap: 0.25rem; }
+.ev-link-mes-texto strong { font-size: 0.95rem; }
+.ev-link-mes-texto span { color: var(--slate-600); font-size: 0.88rem; }
+.ev-link-mes-acciones { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.ev-link-mes.sin-link { border-left-color: var(--slate-300); }

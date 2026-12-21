@@ -167,6 +167,8 @@ Router.register('evaluaciones', {
         + 'pero hoy no hay a quién pedírselas.'
       : '';
 
+    this._pintarLinkDelMes(this._puedeEvaluar());
+
     if (!debian) {
       msg.textContent = 'No hay empleados activos que deban evaluación en este mes.';
       msg.className = 'form-msg';
@@ -287,35 +289,94 @@ Router.register('evaluaciones', {
     </details>`;
   },
 
-  // ---- Ronda con link -------------------------------------------------
+  // ---- El link del mes -------------------------------------------------
   //
-  // El link va DENTRO de la tarjeta del evaluador y no en un botón suelto
-  // arriba: la ronda es de una caja del organigrama, y acá es donde se ve
-  // de qué caja se trata y a cuánta gente le toca.
+  // El link es uno solo para todo el mes: quien entra se identifica con la
+  // cédula y el servidor busca en TODAS las áreas abiertas de ese mes a
+  // quién le toca calificar. Por eso la franja de copiarlo va arriba y una
+  // sola vez, no una por tarjeta: tener ocho botones "Copiar link" hacía
+  // creer que había ocho links distintos, y mandar el equivocado era lo más
+  // fácil del mundo -- el jefe abría, ponía su cédula y le decía que no
+  // aparecía nadie, aunque sí tuviera gente por evaluar en otra área.
+
+  _rondasVivas() {
+    return (this._rondas || []).filter((r) => r.periodo === this._periodoActual
+      && !r.cerrada_at && !r.vencida);
+  },
+
+  _pintarLinkDelMes(puede) {
+    const caja = document.getElementById('ev-link-mes');
+    if (!caja) return;
+    if (!puede) { caja.innerHTML = ''; return; }
+
+    const vivas = this._rondasVivas();
+    const mes = this._mesLargoActual();
+    if (!vivas.length) {
+      caja.innerHTML = `<div class="ev-link-mes sin-link">
+        <div class="ev-link-mes-texto">
+          <strong>Todavía no hay link para ${evEscapeHtml(mes)}</strong>
+          <span>Convoca abajo las áreas que deban evaluar este mes. Con la primera
+          nace el link, y es el mismo para todas las que convoques después.</span>
+        </div>
+      </div>`;
+      return;
+    }
+
+    // Cualquiera de los tokens vivos del mes sirve igual; se ofrece el de la
+    // primera área convocada para no tener que elegir.
+    const token = vivas[0].token;
+    const hechas = vivas.reduce((t, r) => t + Number(r.hechas || 0), 0);
+    const personas = vivas.reduce((t, r) => t + Number(r.personas || 0), 0);
+    const areas = vivas.length === 1
+      ? '1 área convocada'
+      : `${vivas.length} áreas convocadas`;
+
+    caja.innerHTML = `<div class="ev-link-mes">
+      <div class="ev-link-mes-texto">
+        <strong>El link de ${evEscapeHtml(mes)}</strong>
+        <span>Es uno solo y sirve para cualquiera de las jefaturas convocadas:
+        cada quien entra con su cédula y ve únicamente a la gente que le toca.
+        No hay que repartir un link distinto por área.</span>
+        <span>${areas} · ${hechas} de ${personas}
+        ${personas === 1 ? 'evaluación hecha' : 'evaluaciones hechas'} por este link.</span>
+      </div>
+      <div class="ev-link-mes-acciones">
+        <button type="button" class="btn-primary btn-sm" data-ev-copiar="${evEscapeHtml(token)}">Copiar el link del mes</button>
+      </div>
+    </div>`;
+  },
+
+  // ---- Convocar un área -------------------------------------------------
+  //
+  // Convocar sí es por caja: define a quién le pide el sistema la
+  // evaluación, y acá es donde se ve de qué caja se trata y a cuánta gente
+  // le toca. Lo que ya no vive en la tarjeta es el link.
 
   _franjaRonda(grupo, puede) {
     if (!puede) return '';
     // '(sin caja)' es el cajón de quien no tiene evaluador asignado. No hay
     // a quién mandarle un link: eso se arregla en el organigrama.
     if (!grupo.codigo || grupo.codigo === '(sin caja)') return '';
-    const r = (this._rondas || []).find((x) => x.caja === grupo.codigo
-      && x.periodo === this._periodoActual && !x.cerrada_at && !x.vencida);
+    // Mismo filtro de "viva" que la franja de arriba, para que no haya dos
+    // definiciones de lo mismo y se puedan desfasar.
+    const r = this._rondasVivas().find((x) => x.caja === grupo.codigo);
     if (r) {
+      // Acá ya no se ofrece copiar: el link es el del mes y está arriba.
+      // Lo que queda es lo propio de esta caja -- cómo va y si se cierra.
       return `<p class="empty-note" style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
-        <span>Hay un link abierto: ${Number(r.hechas)} de ${Number(r.personas)} evaluadas.
-        ${r.entro ? 'Ya entró a usarlo.' : 'Todavía no lo ha abierto.'}</span>
-        <button type="button" class="btn-secondary btn-sm" data-ev-copiar="${evEscapeHtml(r.token)}">Copiar link</button>
-        <button type="button" class="btn-secondary btn-sm" data-ev-cerrar-ronda="${evEscapeHtml(r.id)}">Cerrar el link</button>
+        <span>Convocada con el link del mes: ${Number(r.hechas)} de ${Number(r.personas)} evaluadas.
+        ${r.entro ? 'Ya entró a usarlo.' : 'Todavía no ha entrado.'}</span>
+        <button type="button" class="btn-secondary btn-sm" data-ev-cerrar-ronda="${evEscapeHtml(r.id)}">Sacar esta área del link</button>
       </p>`;
     }
     if (!grupo.ocupado) {
       // Sin titular no hay a quién mandarle nada, y la ronda se abriría sin
       // nadie que pudiera entrar.
-      return '<p class="empty-note">Esta caja no tiene titular, así que todavía no se le puede mandar un link.</p>';
+      return '<p class="empty-note">Esta caja no tiene titular, así que todavía no se puede convocar.</p>';
     }
     return `<p class="empty-note" style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
-      <span>¿No tiene cuenta en el ERP? Mándale un link para que evalúe desde el celular.</span>
-      <button type="button" class="btn-primary btn-sm" data-ev-abrir-ronda="${evEscapeHtml(grupo.codigo)}">Mandar link</button>
+      <span>¿No tiene cuenta en el ERP? Convócala y podrá evaluar desde el celular con el link del mes.</span>
+      <button type="button" class="btn-primary btn-sm" data-ev-abrir-ronda="${evEscapeHtml(grupo.codigo)}">Convocar esta área</button>
     </p>`;
   },
 
@@ -331,15 +392,19 @@ Router.register('evaluaciones', {
       boton.textContent = 'Copiado';
       setTimeout(() => { boton.textContent = antes; }, 1800);
     } catch {
-      window.prompt('Copia este link y mándaselo:', url);
+      window.prompt('Copia el link del mes y mándaselo a quien evalúa:', url);
     }
   },
 
   async _abrirRonda(caja) {
     const cuantos = (this._gente || []).filter((g) => (g.evaluador_codigo || '') === caja).length;
-    if (!confirm(`Se va a crear un link para que esta jefatura evalúe a ${cuantos} `
+    const hayLink = this._rondasVivas().length > 0;
+    if (!confirm(`Se va a convocar a esta jefatura para que evalúe a ${cuantos} `
         + `${cuantos === 1 ? 'persona' : 'personas'} de ${this._mesLargoActual()}. `
-        + 'El link dura 15 días y solo sirve para quien tenga ese cargo. ¿Seguir?')) return;
+        + (hayLink
+          ? 'Entra con el mismo link del mes que ya está abierto: no hay que mandarle otro. '
+          : 'Con esto nace el link del mes, que después sirve para las demás áreas que convoques. ')
+        + 'El link dura 15 días. ¿Seguir?')) return;
     const msg = document.getElementById('ev-msg');
     try {
       const r = await DB.abrirRondaEvaluacion(caja, { periodo: this._periodoActual });
@@ -349,11 +414,12 @@ Router.register('evaluaciones', {
       const url = this._urlRonda(r.token);
       try {
         await navigator.clipboard.writeText(url);
-        msg.textContent = `Link creado y copiado. Convoca a ${r.personas} `
-          + `${Number(r.personas) === 1 ? 'persona' : 'personas'}. Mándaselo a quien evalúa.`;
+        msg.textContent = `Área convocada (${r.personas} `
+          + `${Number(r.personas) === 1 ? 'persona' : 'personas'}) y link del mes copiado. `
+          + 'Es el mismo para todas las áreas convocadas: mándaselo a quien evalúa.';
       } catch {
-        window.prompt('Link creado. Cópialo y mándaselo a quien evalúa:', url);
-        msg.textContent = `Link creado. Convoca a ${r.personas} personas.`;
+        window.prompt('Área convocada. Este es el link del mes, cópialo y mándaselo a quien evalúa:', url);
+        msg.textContent = `Área convocada: ${r.personas} personas.`;
       }
       msg.className = 'form-msg';
     } catch (err) {
@@ -365,7 +431,14 @@ Router.register('evaluaciones', {
   },
 
   async _cerrarRonda(id) {
-    if (!confirm('Al cerrar, el link deja de servir y quien lo tenga ya no podrá evaluar. '
+    // Cerrar saca del link a ESTA área, no a todas: el link del mes sigue
+    // sirviendo para las otras que queden convocadas. Si es la última, el
+    // link se queda sin nada que mostrar.
+    const ultima = this._rondasVivas().length <= 1;
+    if (!confirm('Esta jefatura deja de poder evaluar con el link del mes. '
+        + (ultima
+          ? 'Es la última área convocada, así que el link se queda sin nada que mostrar. '
+          : 'Las demás áreas convocadas siguen entrando con el mismo link. ')
         + 'Lo que ya evaluó NO se borra. ¿Seguro?')) return;
     const msg = document.getElementById('ev-msg');
     try {
@@ -373,8 +446,8 @@ Router.register('evaluaciones', {
       await this._load();
       msg.className = 'form-msg';
       msg.textContent = Number(r.faltaron) > 0
-        ? `Link cerrado. Quedaron ${r.faltaron} sin evaluar; se pueden registrar desde acá.`
-        : 'Link cerrado. No faltó nadie.';
+        ? `Área sacada del link. Quedaron ${r.faltaron} sin evaluar; se pueden registrar desde acá.`
+        : 'Área sacada del link. No faltó nadie.';
     } catch (err) {
       msg.className = 'form-msg error';
       msg.textContent = 'No se pudo cerrar: ' + err.message;
