@@ -1474,6 +1474,134 @@ const PersonalRotacion = {
     };
   },
 
+  // ---- El mismo indicador general, pero mes a mes ---------------------
+  //
+  // Gerencia califica por mes, y el numero del ano no sirve para eso: un mal
+  // enero se diluye en el promedio y deja de verse. Esta serie vuelve a hacer
+  // la cuenta del consolidado, pero con el dato de UN mes.
+  //
+  // POR QUE NO DA EL MISMO NUMERO QUE EL AÑO
+  // Arriba cada indicador se promedia primero sobre sus meses con dato y se
+  // mide despues contra su meta; aca se mide primero y se promedia al final.
+  // Medir topa el cumplimiento en 100% y promediar no, asi que el orden
+  // cambia el resultado: los dos numeros son correctos y responden a
+  // preguntas distintas. Por eso la pantalla imprime los dos y dice cual es
+  // cual, en vez de escoger uno y dejar al lector creyendo que es el otro.
+  _generalDeMes(key) {
+    const filas = this.TABLERO.map((ind) => {
+      const c = this._celdaTablero(ind, key);
+      const bruto = Number(c.valor);
+      const valor = (c.valor === null || c.valor === undefined || !Number.isFinite(bruto))
+        ? null
+        : bruto;
+      const metaNum = this._metaNumero(ind);
+      const cumpl = this._cumplimiento(ind, valor);
+      return {
+        ...ind,
+        metaNum,
+        valor,
+        // El nombre no puede ser `fuente`: en TABLERO esa palabra ya significa
+        // de que pantalla sale el dato ('rotacion', 'ausentismo'), no si se
+        // midio o se reporto a mano.
+        origen: c.fuente,
+        // El mismo piso del consolidado: el porcentaje que se imprime y el que
+        // entra al promedio son el mismo numero, o la cuenta no se puede
+        // rehacer a mano.
+        cumpl: cumpl === null ? null : this._piso1(cumpl),
+        cumple: (valor === null || metaNum === null)
+          ? null
+          : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum),
+      };
+    });
+
+    const evaluables = filas.filter((f) => f.cumpl !== null);
+    return {
+      key,
+      filas,
+      evaluables,
+      cumplen: evaluables.filter((f) => f.cumple).length,
+      medidos: evaluables.filter((f) => f.origen === 'medido').length,
+      general: evaluables.length
+        ? evaluables.reduce((s, f) => s + f.cumpl, 0) / evaluables.length
+        : null,
+    };
+  },
+
+  _serieGeneralMensual(meses) {
+    return meses.map((k) => this._generalDeMes(k));
+  },
+
+  // La serie mensual, debajo de la dona del ano.
+  _pintarGeneralMensual(serie, corte, generalAnual) {
+    const tbody = document.getElementById('pr-anual-mensual-tbody');
+    if (!tbody) return;
+    const VERDE = '#0f8a4f';
+    const vacia = '<span class="muted">&mdash;</span>';
+    const conDato = serie.filter((m) => m.general !== null);
+
+    tbody.innerHTML = serie.map((m) => {
+      const esCorte = m.key === corte;
+      const pct = m.general === null ? null : this._piso1(m.general);
+      const barra = pct === null
+        ? vacia
+        : `<div style="display:flex; align-items:center; gap:0.6rem">
+             <div class="bar-track" style="flex:1; min-width:70px">
+               <span class="bar-fill" style="width:${pct}%; background:${VERDE}; box-shadow:none"></span>
+             </div>
+             <strong style="font-variant-numeric:tabular-nums">${this._pct1(pct)}</strong>
+           </div>`;
+      return `
+      <tr${esCorte ? ' style="background:var(--slate-50)"' : ''}>
+        <td>${prEscapeHtml(prEtiquetaMesLarga(m.key))}`
+        + `${esCorte ? ' <span class="muted">(mes de corte)</span>' : ''}</td>
+        <td>${barra}</td>
+        <td>${m.evaluables.length} de ${m.filas.length}${m.evaluables.length && m.medidos < m.evaluables.length
+          ? `<span class="muted" style="display:block">incluye ${m.evaluables.length - m.medidos} reportado(s)</span>`
+          : ''}</td>
+        <td>${m.evaluables.length ? `${m.cumplen} de ${m.evaluables.length}` : vacia}</td>
+      </tr>`;
+    }).join('');
+
+    // El mejor y el peor mes van arriba porque es lo que se lee para
+    // calificar: el renglon que hay que explicar es el mas bajo.
+    const intro = document.getElementById('pr-anual-mensual-intro');
+    if (intro) {
+      if (!conDato.length) {
+        intro.textContent = 'Todavía ningún mes del año tiene indicadores con medición.';
+      } else {
+        const ord = [...conDato].sort((a, b) => a.general - b.general);
+        const peor = ord[0];
+        const mejor = ord[ord.length - 1];
+        intro.textContent = conDato.length === 1
+          ? `Un solo mes con medición: ${prEtiquetaMesLarga(mejor.key)}, ${this._pct1(this._piso1(mejor.general))}.`
+          : `${conDato.length} meses con medición. El más alto: ${prEtiquetaMesLarga(mejor.key)}, `
+            + `${this._pct1(this._piso1(mejor.general))}. El más bajo: ${prEtiquetaMesLarga(peor.key)}, `
+            + `${this._pct1(this._piso1(peor.general))}.`;
+      }
+    }
+
+    const nota = document.getElementById('pr-anual-mensual-nota');
+    if (!nota) return;
+    if (!conDato.length) {
+      nota.textContent = 'Un mes sin ningún indicador con dato no se cuenta como cero: eso diría que no se '
+        + 'cumplió, que no es lo mismo que no saberlo.';
+      return;
+    }
+    const prom = conDato.reduce((s, m) => s + this._piso1(m.general), 0) / conDato.length;
+    const partes = [];
+    partes.push(`Promedio de los ${conDato.length} mes(es) con medición: ${this._pct1(prom)}.`);
+    if (generalAnual !== null) {
+      partes.push(`No tiene por qué dar igual al ${this._pct1(generalAnual)} del año corrido: arriba cada `
+        + 'indicador se promedia primero sobre sus meses con dato y se mide después contra su meta; acá se '
+        + 'mide mes a mes y se promedia al final. Medir topa el cumplimiento en 100% y promediar no, así que '
+        + 'el orden cambia el resultado. Los dos números son correctos y responden a preguntas distintas.');
+    }
+    partes.push('Cada mes promedia solo los indicadores que tuvieron dato ESE mes, y esa cantidad cambia de '
+      + 'un mes a otro: dos meses con distinta cantidad de indicadores dentro del promedio no están midiendo '
+      + 'lo mismo. Por eso la columna va al lado del porcentaje y no en la letra chica.');
+    nota.textContent = partes.join(' ');
+  },
+
   _renderAnualGerencia() {
     const tbody = document.getElementById('pr-anual-tbody');
     if (!tbody || !this._meses12) return;
@@ -1515,6 +1643,12 @@ const PersonalRotacion = {
           <span class="legend-value">${evaluables.length} de ${filas.length}</span>
         </li>`;
     }
+
+    // ---- El mismo promedio, mes a mes ----
+    // Sale de la MISMA lista de meses y de las mismas celdas que la dona,
+    // no de una consulta aparte: dos caminos distintos al mismo dato
+    // terminan diciendo cosas distintas del mismo año.
+    this._pintarGeneralMensual(this._serieGeneralMensual(meses), corte, general);
 
     // ---- La tabla: de dónde sale cada sumando ----
     tbody.innerHTML = filas.map((f) => {
@@ -1660,6 +1794,39 @@ const PersonalRotacion = {
         promedio de qué tanto le pegó cada uno a su propia meta, topado en 100%. Los que no tienen un número
         por meta, o no tienen ningún mes con dato, quedan por fuera del promedio.</p>`;
 
+    // La serie mensual va al papel por lo mismo que esta en pantalla:
+    // Gerencia califica por mes. Sale de la misma funcion que la pantalla
+    // para que el papel no pueda decir otro porcentaje del mismo mes.
+    const serieMes = this._serieGeneralMensual(anual.meses);
+    const conDatoMes = serieMes.filter((m) => m.general !== null);
+    const promMes = conDatoMes.length
+      ? conDatoMes.reduce((sum, m) => sum + this._piso1(m.general), 0) / conDatoMes.length
+      : null;
+    const bloqueMensual = `
+      <table class="tablero">
+        <thead><tr><th>Mes</th><th>Cumplimiento general</th><th>Indicadores dentro del promedio</th><th>Cumplen la meta</th></tr></thead>
+        <tbody>
+          ${serieMes.map((m) => `<tr>
+            <td>${prEscapeHtml(prEtiquetaMesLarga(m.key))}${m.key === anual.corte ? ' (mes de corte)' : ''}</td>
+            <td class="n">${m.general === null ? '' : this._pct1(this._piso1(m.general))}</td>
+            <td class="n">${m.evaluables.length} de ${m.filas.length}${m.evaluables.length && m.medidos < m.evaluables.length
+              ? ` (incluye ${m.evaluables.length - m.medidos} reportado(s))` : ''}</td>
+            <td class="n">${m.evaluables.length ? `${m.cumplen} de ${m.evaluables.length}` : ''}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      <p class="pie">${promMes === null
+        ? 'Todavía ningún mes del año tiene indicadores con medición. Un mes sin dato no se cuenta como cero: eso diría que no se cumplió, que no es lo mismo que no saberlo.'
+        : `Promedio de los ${conDatoMes.length} mes(es) con medición: ${this._pct1(promMes)}.`
+          + (anual.general === null ? '' : ` No tiene por qué dar igual al ${this._pct1(anual.general)} del año corrido:`
+            + ' en el cuadro de arriba cada indicador se promedia primero sobre sus meses con dato y se mide'
+            + ' después contra su meta; acá se mide mes a mes y se promedia al final. Medir topa el'
+            + ' cumplimiento en 100% y promediar no, así que el orden cambia el resultado. Los dos números'
+            + ' son correctos y responden a preguntas distintas.')
+          + ' Cada mes promedia solo los indicadores que tuvieron dato ESE mes, y esa cantidad cambia de un'
+          + ' mes a otro: dos meses con distinta cantidad de indicadores dentro del promedio no están'
+          + ' midiendo lo mismo.'}</p>`;
+
     const cuerpo = `
       <h1>Tablero mensual de Gestión Humana</h1>
       <p class="sub">Gerencia General · COMBUSES S.A.</p>
@@ -1673,6 +1840,8 @@ const PersonalRotacion = {
       </table>
       <h2>Indicador general de cumplimiento del año</h2>
       ${bloqueAnual}
+      <h2>Cumplimiento general mes a mes</h2>
+      ${bloqueMensual}
       <h2>Detalle del mes de corte</h2>
       <table class="tablero">
         <thead><tr><th>Indicador</th><th>Meta</th><th>Anterior</th><th>Actual</th><th>Variación</th></tr></thead>

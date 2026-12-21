@@ -1948,6 +1948,30 @@
               </div>
               <ul id="pr-anual-leyenda" class="donut-legend"></ul>
             </div>
+            <!-- El mismo indicador general, mes a mes. Gerencia califica por mes
+                 y el numero del ano no sirve para eso: un mal enero se diluye en
+                 el promedio y deja de verse. La cuenta es la misma del
+                 consolidado pero con el dato de UN mes, asi que el promedio de
+                 esta columna NO tiene por que dar el numero de la dona -- la
+                 nota de abajo dice por que, en vez de dejar al lector creyendo
+                 que uno de los dos esta malo. -->
+            <h3 style="margin:1.3rem 0 0.4rem; font-size:0.92rem; font-weight:700; color:var(--slate-900)">Cumplimiento general mes a mes</h3>
+            <p class="view-intro" id="pr-anual-mensual-intro" style="margin:0 0 0.6rem">&mdash;</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th>Cumplimiento general</th>
+                    <th>Indicadores dentro del promedio</th>
+                    <th>Cumplen la meta</th>
+                  </tr>
+                </thead>
+                <tbody id="pr-anual-mensual-tbody"></tbody>
+              </table>
+            </div>
+            <p class="empty-note" id="pr-anual-mensual-nota"></p>
+
             <h3 style="margin:1.3rem 0 0.4rem; font-size:0.92rem; font-weight:700; color:var(--slate-900)">Indicadores evaluados</h3>
             <div class="table-wrap">
               <table>
