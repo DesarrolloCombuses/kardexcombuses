@@ -378,13 +378,17 @@ const PR_FICHAS = {
     formula: 'Ingresos del mes que cumplieron 90 días activos <strong>÷</strong> ingresos del mes.',
     origen: 'ERP, en la misma tabla del <strong>indicador 1</strong>, más arriba. Una cohorte queda '
       + '"sin cerrar" mientras alguno de sus ingresos no haya cumplido los 90 días, y hasta entonces '
-      + 'no se publica: una retención alta porque a la gente no le ha dado tiempo de irse no es retención.',
+      + 'no es definitiva: una retención alta porque a la gente no le ha dado tiempo de irse no es retención. '
+      + 'En el informe de cada mes va la cohorte que <strong>cumple sus 90 días en ese mes</strong> — la que '
+      + 'ingresó tres meses antes — y la fila dice de qué mes son los ingresos. En el mes en curso esa cohorte '
+      + 'puede no haber cerrado todavía: sale igual, marcada como provisional, y solo puede bajar.',
   },
   10: {
     mide: 'De los que entraron en un mes, cuántos se fueron antes de los 90 días.',
     formula: 'Es el complemento de la retención: el 9 y el 10 <strong>suman 100%</strong>.',
     origen: 'ERP, en la misma tabla del <strong>indicador 1</strong>, más arriba. Igual que el 9, '
-      + 'solo se publica cuando la cohorte está cerrada.',
+      + 'en el informe de cada mes va la cohorte que <strong>cumple sus 90 días en ese mes</strong>, y en el '
+      + 'mes en curso sale provisional: hasta el cierre de la cohorte solo puede subir.',
   },
 };
 
@@ -1045,13 +1049,17 @@ const PersonalRotacion = {
   // Valor de un indicador en un mes, o null si no se puede calcular.
   _valorTablero(fuente, key) {
     if (!fuente || !key) return null;
-    if (fuente === 'rotacion' || fuente === 'retencion' || fuente === 'temprana') {
-      const ind = this._indicadoresDe(key);
-      if (fuente === 'rotacion') return ind.rotacion;
-      // Las cohortes solo valen cuando estan cerradas: una retencion alta
-      // porque a la gente no le ha dado tiempo de irse no es retencion.
-      if (!ind.cerrada) return null;
-      return fuente === 'retencion' ? ind.retencion : ind.temprana;
+    if (fuente === 'rotacion') return this._indicadoresDe(key).rotacion;
+    if (fuente === 'retencion' || fuente === 'temprana') {
+      // En el informe de un mes va la cohorte que CUMPLE SUS 90 DÍAS en ese
+      // mes: la que ingresó tres meses antes (los de agosto cumplen 90 días
+      // en noviembre). Antes iba la cohorte que ingresó ESE mes, que no se
+      // puede juzgar hasta 90 días después -- así los últimos tres meses del
+      // tablero salían siempre vacíos, y el informe de Gerencia nunca tenía
+      // los indicadores 9 y 10 del mes que se estaba reportando.
+      const c = this._cohorteDelInforme(key);
+      if (!c) return null;
+      return fuente === 'retencion' ? c.retencion : c.temprana;
     }
     if (fuente === 'ausentismo') {
       // Desde el 2026-12-21 el indicador 2 sale de las NOVEDADES DE NÓMINA
@@ -1096,6 +1104,39 @@ const PersonalRotacion = {
     return null;
   },
 
+  // La cohorte que se reporta en el mes `key`: la que ingresó tres meses
+  // antes y cumple sus 90 días durante ese mes. Si ya cerró, es definitiva.
+  // Si no ha cerrado y `key` es el mes en curso, se calcula con lo que se
+  // sabe hoy y se marca provisional: los que se fueron antes de 90 días ya
+  // cuentan, y los pocos que todavía no llegan a 90 siguen contando como que
+  // se quedaron. La rotación temprana solo puede SUBIR hasta el cierre, y la
+  // pantalla lo dice. Fuera del mes en curso, una cohorte abierta no se
+  // reporta.
+  _cohorteDelInforme(key) {
+    const [a, m] = key.split('-').map(Number);
+    const d = new Date(a, m - 1 - 3, 1);
+    const claveCohorte = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const ind = this._indicadoresDe(claveCohorte);
+    if (!ind.cohorte) return null;
+    const hoy = new Date();
+    const mesEnCurso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+    if (ind.cerrada) {
+      return { clave: claveCohorte, ingresos: ind.cohorte, retencion: ind.retencion,
+        temprana: ind.temprana, provisional: false };
+    }
+    if (key !== mesEnCurso) return null;
+    const [ca, cm] = claveCohorte.split('-').map(Number);
+    const primero = new Date(ca, cm - 1, 1);
+    const ultimo = new Date(ca, cm, 0);
+    const cohorte = this._personas.filter((p) => p.ingreso && p.ingreso >= primero && p.ingreso <= ultimo);
+    const antes = cohorte.filter((p) => p.salida
+      && Math.round((p.salida - p.ingreso) / 86400000) < 90).length;
+    const temprana = (antes / cohorte.length) * 100;
+    const cierre = new Date(ultimo.getFullYear(), ultimo.getMonth(), ultimo.getDate() + 90);
+    return { clave: claveCohorte, ingresos: cohorte.length, retencion: 100 - temprana, temprana,
+      provisional: true, cierre };
+  },
+
   // Por qué un indicador no tiene valor en un mes, cuando se sabe. Un null
   // del tablero puede querer decir tres cosas muy distintas, y una raya muda
   // las pinta iguales:
@@ -1137,6 +1178,7 @@ const PersonalRotacion = {
         const hechas = n(f.en_plazo) + n(f.tarde);
         return {
           tipo: 'plazo',
+          avance: (hechas / n(f.debian)) * 100,
           corto: `Van ${hechas} de ${n(f.debian)} · vence el ${finDeMes()}`,
           largo: `van ${hechas} de ${n(f.debian)} evaluaciones y el plazo vence el ${finDeMes()}`,
         };
@@ -1216,7 +1258,19 @@ const PersonalRotacion = {
   _celdaTablero(ind, key) {
     const medido = this._valorTablero(ind.fuente, key);
     if (medido !== null && medido !== undefined) {
-      return { valor: Number(medido), texto: this._formatoValor(medido, ind.unidad), fuente: 'medido' };
+      const celda = { valor: Number(medido), texto: this._formatoValor(medido, ind.unidad), fuente: 'medido' };
+      // En 9 y 10 el número es de OTRO mes de ingreso: sin decirlo, el que
+      // lee "retención de diciembre" piensa en los que entraron en diciembre.
+      if (ind.fuente === 'retencion' || ind.fuente === 'temprana') {
+        const c = this._cohorteDelInforme(key);
+        if (c) {
+          celda.nota = `Ingresos de ${prEtiquetaMesLarga(c.clave).toLowerCase()} (${c.ingresos})`
+            + (c.provisional
+              ? ` · provisional hasta el ${c.cierre.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' })}`
+              : '');
+        }
+      }
+      return celda;
     }
     const rep = this._medicionReportada(ind.n, key);
     if (!rep) return { valor: null, texto: '', fuente: null };
@@ -1732,6 +1786,7 @@ const PersonalRotacion = {
         mesesConDato: valor === null ? 0 : 1,
         todoMedido: c.fuente === 'medido',
         motivo: valor === null ? this._motivoSinValor(ind.fuente, key) : null,
+        nota: c.nota || null,
         cumple: (valor === null || metaNum === null)
           ? null
           : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum),
@@ -1880,7 +1935,10 @@ const PersonalRotacion = {
           // de donde salio el numero, y decirlo dos veces aprieta la tabla.
           + ((esMes || f.todoMedido)
             ? ''
-            : '<span class="muted" style="display:block">incluye meses reportados</span>');
+            : '<span class="muted" style="display:block">incluye meses reportados</span>')
+          + (esMes && f.nota
+            ? `<span class="muted" style="display:block; font-size:0.8rem">${prEscapeHtml(f.nota)}</span>`
+            : '');
 
       let cumplimiento = vacia;
       if (f.metaNum === null) {
@@ -1889,7 +1947,13 @@ const PersonalRotacion = {
         // Ni "Cumple" ni "No cumple": todavía no venció. La etiqueta va en
         // ámbar y no en gris porque es lo único de la tabla que todavía se
         // puede cambiar.
-        cumplimiento = '<span class="tag pendiente" style="display:block; width:max-content">'
+        // El avance va con número: una casilla sin cifra se lee como vacía.
+        // No entra al promedio hasta que venza, y por eso dice "avance" y no
+        // "cumplimiento".
+        cumplimiento = (f.motivo.avance !== undefined
+          ? `<span style="display:block">Avance ${this._pct1(Math.round(f.motivo.avance * 10) / 10)}</span>`
+          : '')
+          + '<span class="tag pendiente" style="display:block; width:max-content; margin-top:0.25rem">'
           + 'Plazo abierto</span>';
       } else if (f.cumplMostrado === null && f.motivo) {
         cumplimiento = '<span class="tag anulado-tag" style="display:block; width:max-content">'
