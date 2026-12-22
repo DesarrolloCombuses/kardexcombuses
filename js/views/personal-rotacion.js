@@ -2389,7 +2389,9 @@ const PersonalRotacion = {
     const conDatos = (filas || []).filter((f) => f.accidentes > 0 || f.dias_perdidos > 0);
     if (!conDatos.length) {
       tbody.innerHTML = '<tr><td colspan="6" class="muted">Todavía no hay accidentes '
-        + 'registrados. Se registran en Personal → Accidentalidad laboral.</td></tr>';
+        + 'registrados, así que este indicador no entra al porcentaje general: contarlo en cero '
+        + 'diría que no hubo accidentes, que no es lo mismo que no haberlos cargado. '
+        + 'Se registran en Personal → Accidentalidad laboral.</td></tr>';
       return;
     }
 
@@ -2399,18 +2401,30 @@ const PersonalRotacion = {
       // accidente que falta.
       const arrastre = f.accidentes === 0 && f.dias_perdidos > 0
         ? ' <span class="muted">(de un accidente anterior)</span>' : '';
-      return `<tr>
+      // Un mes anterior al primer accidente cargado no dice "no hubo": dice
+      // que nadie estaba registrando. Mostrar 0,00% ahi seria afirmar algo
+      // que no se sabe, y encima el tablero lo tomaria como meta cumplida.
+      const indices = f.sin_registro
+        ? '<span class="muted">sin registro todavía</span>'
+        : `${dec(f.frecuencia, 2)}% <span class="muted">/ ${dec(f.severidad, 2)}%</span>`;
+      return `<tr${f.sin_registro ? ' class="fila-apagada"' : ''}>
         <td>${prEscapeHtml(prEtiquetaMesLarga(f.mes))}${f.parcial ? ' <span class="muted">(en curso)</span>' : ''}</td>
-        <td>${f.accidentes}</td>
+        <td>${f.sin_registro ? '<span class="muted">—</span>' : f.accidentes}</td>
         <td>${f.mortales ? `<span class="tag pendiente">${f.mortales}</span>` : '<span class="muted">0</span>'}</td>
-        <td>${f.dias_perdidos}${arrastre}</td>
+        <td>${f.sin_registro ? '<span class="muted">—</span>' : `${f.dias_perdidos}${arrastre}`}</td>
         <td>${dec(f.planta, 1)}</td>
-        <td>${dec(f.frecuencia, 2)}% <span class="muted">/ ${dec(f.severidad, 2)}%</span></td>
+        <td>${indices}</td>
       </tr>`;
     }).join('');
 
+    const sinReg = (filas || []).filter((f) => f.sin_registro).length;
     document.getElementById('pr-acc-nota').textContent =
-      'Frecuencia = accidentes del mes ÷ planta promedio × 100. Severidad = (días perdidos + días '
+      (sinReg
+        ? `${sinReg === 1 ? 'Un mes aparece' : `${sinReg} meses aparecen`} como «sin registro todavía»: `
+          + 'son anteriores al primer accidente cargado. No se puede afirmar que no hubo accidentes, '
+          + 'así que esos meses quedan fuera del indicador en vez de contarse como meta cumplida. '
+        : '')
+      + 'Frecuencia = accidentes del mes ÷ planta promedio × 100. Severidad = (días perdidos + días '
       + 'cargados) ÷ planta promedio × 100. Al tablero sube la frecuencia. Los días de incapacidad '
       + 'se reparten día a día desde la fecha del accidente, así que le suman a los meses '
       + 'siguientes; los días cargados (muerte o pérdida de capacidad) se imputan al mes del '

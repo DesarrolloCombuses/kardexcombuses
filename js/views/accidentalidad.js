@@ -175,6 +175,17 @@ Router.register('accidentalidad', {
         // una incapacidad que empezó antes. Decirlo acá evita la pregunta.
         const arrastre = m.accidentes === 0 && m.dias_perdidos > 0
           ? ' <span class="muted">(de un accidente anterior)</span>' : '';
+        // Los meses anteriores al primer accidente cargado se apagan: ahí un
+        // cero no significa "no hubo", significa "nadie registraba". Si se
+        // mostrara como 0,00% el indicador 8 lo leería como meta cumplida.
+        if (m.sin_registro) {
+          return `
+        <tr class="fila-apagada">
+          <td>${acEscapeHtml(acMesLargo(m.mes))}</td>
+          <td colspan="5" class="muted">Sin registro todavía — es anterior al primer accidente cargado</td>
+          <td class="muted">—</td>
+        </tr>`;
+        }
         return `
         <tr>
           <td>${acEscapeHtml(acMesLargo(m.mes))}${m.parcial
