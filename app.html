@@ -15,6 +15,18 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/styles.css" />
+  <!-- Tamaño elegido en este computador (Pequeño / Mediano / Grande). Va
+       aquí, antes de pintar, para que la página no arranque grande y
+       después se encoja. Ver js/app.js y el bloque "Tamaño en computador"
+       de css/styles.css. -->
+  <script>
+    try {
+      var kdDensidad = localStorage.getItem('kardex-densidad');
+      if (kdDensidad === 'pequena' || kdDensidad === 'mediana' || kdDensidad === 'grande') {
+        document.documentElement.setAttribute('data-densidad', kdDensidad);
+      }
+    } catch (e) { /* sin localStorage: queda el tamaño por defecto */ }
+  </script>
 </head>
 <body>
   <div id="update-banner" class="update-banner hidden">
@@ -313,6 +325,12 @@
           <svg viewBox="0 0 20 20" fill="none"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
         <h1 class="topbar-title" id="topbar-title">Panel</h1>
+        <div class="densidad" role="group" aria-label="Tamaño de la pantalla">
+          <span class="densidad-label">Tamaño</span>
+          <button type="button" class="densidad-btn" data-densidad="pequena" title="Pequeño: cabe más información en la pantalla" aria-pressed="false"><span style="font-size:0.72rem">A</span></button>
+          <button type="button" class="densidad-btn" data-densidad="mediana" title="Mediano (recomendado en computador)" aria-pressed="false"><span style="font-size:0.88rem">A</span></button>
+          <button type="button" class="densidad-btn" data-densidad="grande" title="Grande: letra más grande" aria-pressed="false"><span style="font-size:1.05rem">A</span></button>
+        </div>
       </header>
 
       <!-- Aviso de contratos vencidos. Lo llena js/avisos-contratos.js al

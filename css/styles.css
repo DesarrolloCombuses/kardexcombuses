@@ -523,6 +523,38 @@ legend { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; font
 
 .content { padding: 1.75rem; max-width: 1180px; width: 100%; margin: 0 auto; }
 
+/* ---------------------------------------------------------------------
+   Tamaño en computador
+   ---------------------------------------------------------------------
+   Casi todo el ERP está medido en rem (letra, rellenos, márgenes), así que
+   la letra base manda sobre todo a la vez: bajarla compacta las pantallas
+   en la misma proporción, sin tocarlas una por una. Con 16 px -- el tamaño
+   pensado para celular -- había que bajar el zoom del navegador para ver
+   una tabla entera.
+   Tres tamaños, elegidos en la barra superior y recordados en este
+   computador (localStorage 'kardex-densidad'); el de fábrica es Mediano.
+   Solo en pantallas de computador: en celular sigue en 16 px, porque con
+   menos el teléfono agranda solo los campos al escribir.
+   El contenido además deja de quedarse en 1180 px: en una pantalla ancha
+   sobraba espacio a los lados mientras las tablas iban apretadas. */
+/* Con :root y no con html: el --sidebar-w de fábrica está en :root, que pesa
+   más que html, y con html el menú no se angostaba. */
+@media (min-width: 961px) {
+  :root { font-size: 14px; --sidebar-w: 236px; }
+  :root[data-densidad="pequena"] { font-size: 12.75px; --sidebar-w: 216px; }
+  :root[data-densidad="grande"] { font-size: 16px; --sidebar-w: 264px; }
+  .content { max-width: 1600px; }
+}
+
+.densidad { display: none; }
+@media (min-width: 961px) {
+  .densidad { display: inline-flex; align-items: center; gap: 0.2rem; margin-left: auto; padding: 0.2rem; border: 1px solid var(--slate-200); border-radius: 999px; background: var(--slate-50); }
+  .densidad-label { font-size: 0.72rem; font-weight: 600; color: var(--slate-500); padding: 0 0.4rem 0 0.5rem; }
+  .densidad-btn { width: 2rem; height: 2rem; padding: 0; border-radius: 999px; background: transparent; color: var(--slate-600); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; line-height: 1; }
+  .densidad-btn:hover { background: var(--slate-200); }
+  .densidad-btn[aria-pressed="true"] { background: var(--blue-600); color: #fff; }
+}
+
 .view { display: none; }
 .view.active { display: block; }
 

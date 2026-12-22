@@ -135,6 +135,24 @@
   };
   window.actualizarProcesosSinCitacion();
 
+  // Tamaño de la pantalla en computador (Pequeño / Mediano / Grande). El
+  // atributo lo aplica ya un script en el <head> de app.html antes de
+  // pintar; aquí solo se marca el botón activo y se guarda el cambio.
+  const densidadBtns = [...document.querySelectorAll('.densidad-btn')];
+  const marcarDensidad = () => {
+    const actual = document.documentElement.getAttribute('data-densidad') || 'mediana';
+    densidadBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.densidad === actual)));
+  };
+  densidadBtns.forEach((b) => b.addEventListener('click', () => {
+    document.documentElement.setAttribute('data-densidad', b.dataset.densidad);
+    try { localStorage.setItem('kardex-densidad', b.dataset.densidad); } catch (e) { /* sin localStorage */ }
+    marcarDensidad();
+    // Las gráficas que se dibujan en canvas miden su caja al pintarse: un
+    // resize las vuelve a medir con el tamaño nuevo.
+    window.dispatchEvent(new Event('resize'));
+  }));
+  marcarDensidad();
+
   const sidebarToggle = document.getElementById('sidebar-toggle');
   const sidebarBackdrop = document.getElementById('sidebar-backdrop');
   const closeSidebar = () => {
