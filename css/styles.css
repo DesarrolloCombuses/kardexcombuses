@@ -2025,8 +2025,8 @@ td.num.negativo { color: var(--danger-text); font-weight: 600; }
 /* --- Incapacidades: filas que hay que ir a corregir en el sheet ---------- */
 /* El aviso de arriba dice CUANTAS hay; esto dice CUALES. Sin la marca, el
    aviso obliga a repasar la tabla entera a mano. */
-tr[data-revisar="fechas"] { background: #fef6e7; }
-tr[data-revisar="fechas"] td:first-child { box-shadow: inset 3px 0 0 #e0a106; }
+tr[data-revisar="fechas"], tr[data-revisar="tipo"] { background: #fef6e7; }
+tr[data-revisar="fechas"] td:first-child, tr[data-revisar="tipo"] td:first-child { box-shadow: inset 3px 0 0 #e0a106; }
 
 
 /* =====================================================================
@@ -2072,6 +2072,7 @@ tr[data-revisar="fechas"] td:first-child { box-shadow: inset 3px 0 0 #e0a106; }
 .inc-origen { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; padding: 0.15rem 0.45rem; border-radius: 999px; white-space: nowrap; }
 .inc-origen[data-origen="KARDEX"] { background: var(--blue-50); color: var(--blue-700); }
 .inc-origen[data-origen="SHEET"] { background: var(--slate-100); color: var(--slate-500); }
+.inc-origen[data-origen="BUK"] { background: var(--white); color: var(--slate-700); border: 1px solid var(--slate-300); }
 
 .inc-fila-acciones { display: flex; gap: 0.35rem; }
 .inc-fila-acciones button { padding: 0.3rem 0.55rem; font-size: 0.78rem; background: var(--slate-100); color: var(--slate-700); }
@@ -2112,7 +2113,72 @@ th.inc-td-acciones { background: var(--slate-50); }
 tbody tr:hover .inc-td-acciones { background: var(--slate-50); }
 /* Las filas marcadas tienen su propio color: la celda pegada tiene que
    llevarlo tambien o se ve un parche blanco al final del renglon. */
-tr[data-revisar="fechas"] .inc-td-acciones { background: #fef6e7; }
+tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acciones { background: #fef6e7; }
+
+/* --- Incapacidades: el paso de SST (diagnóstico CIE-10) --------------------
+   Ver sql/incapacidades_cie10_2026-12-22.sql. Nómina registra; SST escoge el
+   diagnóstico del catálogo del Ministerio. */
+.inc-dx-estado {
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em;
+  padding: 0.15rem 0.5rem; border-radius: 999px; white-space: nowrap;
+}
+.inc-dx-estado[data-estado="pendiente"] { background: #fef3c7; color: #8a5300; }
+.inc-dx-estado[data-estado="puesto"] { background: var(--success-bg); color: var(--success-text); }
+
+/* El nombre oficial puede pasar de 200 caracteres. Sin esto la columna se
+   estira hasta empujar todo lo demás fuera de la pantalla (las celdas van
+   en nowrap en todo el sistema). */
+.inc-dx-texto { display: block; white-space: normal; min-width: 15rem; max-width: 24rem; line-height: 1.35; }
+.inc-dx-cat { display: block; font-size: 0.72rem; color: var(--slate-500); margin-top: 0.15rem; }
+
+.inc-fila-acciones .inc-dx--pendiente { background: var(--blue-600); color: #fff; }
+.inc-fila-acciones .inc-dx--pendiente:hover { background: var(--blue-700); }
+
+.inc-dx-nota {
+  font-size: 0.85rem; color: var(--slate-600);
+  background: var(--slate-50); border: 1px dashed var(--slate-300);
+  border-radius: var(--radius-sm); padding: 0.6rem 0.8rem;
+}
+
+.inc-dx-resumen {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.6rem 1rem; margin: 0 0 1rem;
+  background: var(--slate-50); border-radius: var(--radius-sm); padding: 0.75rem 0.9rem;
+}
+.inc-dx-resumen dt { font-size: 0.7rem; font-weight: 600; color: var(--slate-500); text-transform: uppercase; letter-spacing: 0.04em; }
+.inc-dx-resumen dd { margin: 0.15rem 0 0; font-weight: 600; color: var(--slate-900); }
+
+/* La lista de resultados: código en su columna, nombre que envuelve. */
+.inc-cie-lista { max-height: 18rem; }
+.inc-cie-lista li[data-i] {
+  display: grid; grid-template-columns: 3.4rem 1fr; column-gap: 0.6rem;
+  white-space: normal; line-height: 1.35;
+}
+.inc-cie-lista li[data-i] .inc-cie-det { grid-column: 2; }
+.inc-cie-lista li.activo { background: var(--blue-50); }
+.inc-cie-cod {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 700; color: var(--blue-700); font-variant-numeric: tabular-nums;
+}
+.inc-cie-nombre { color: var(--slate-900); }
+.inc-cie-det { font-size: 0.75rem; color: var(--slate-500); }
+
+.inc-cie-elegido { margin-top: 0.5rem; }
+.inc-cie-vacio { font-size: 0.85rem; color: var(--slate-500); margin: 0; }
+.inc-cie-ficha {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 0.75rem; align-items: start;
+  border: 1px solid var(--slate-200); border-left: 4px solid var(--blue-600);
+  border-radius: var(--radius-sm); padding: 0.65rem 0.8rem; background: var(--white);
+}
+.inc-cie-ficha .inc-cie-cod { font-size: 1rem; padding-top: 0.05rem; }
+.inc-cie-ficha .inc-cie-nombre { font-weight: 600; line-height: 1.35; }
+.inc-cie-aviso { font-size: 0.78rem; color: #8a5300; margin-top: 0.3rem; }
+
+@media (max-width: 640px) {
+  .inc-dx-texto { min-width: 0; max-width: none; }
+  .inc-cie-ficha { grid-template-columns: auto 1fr; }
+  .inc-cie-ficha > button { grid-column: 1 / -1; justify-self: start; }
+}
 
 
 /* La columna de la escala del Art. 108 del RIT que le corresponde a esta

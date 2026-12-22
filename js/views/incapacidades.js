@@ -23,6 +23,23 @@
 //
 // Es a propósito. Esconderlo en el navegador no protegería nada: el dato ya
 // habría viajado y se vería en la pestaña de red de cualquier navegador.
+//
+// NÓMINA REGISTRA, SST DIAGNOSTICA (2026-12-22)
+// ---------------------------------------------
+// Nómina registra la persona, el tipo y las fechas, y nada más. SST pone
+// después el diagnóstico con el botón «Poner diagnóstico» de la fila, y lo
+// ESCOGE de la CIE-10 del Ministerio de Salud (tabla de SISPRO) en vez de
+// escribirlo: el nombre del diagnóstico lo pone el catálogo en el servidor.
+// A cualquier cuenta que vea la lista le llega si el diagnóstico ya está
+// puesto o falta (`diagnostico_pendiente`), que no dice nada de la salud de
+// nadie; cuál es, solo a quien puede verlo.
+// Ver sql/incapacidades_cie10_2026-12-22.sql.
+//
+// Origen 'BUK': las que Nómina tenía en Buk y el módulo no (desde el 10/11
+// nadie registraba aquí). Llegan sin diagnóstico ni EPS, y dos sin tipo,
+// porque Buk junta «enfermedad laboral o accidente» y aquí AT y EL son cosas
+// distintas: esas se señalan y el formulario obliga a escoger.
+// Ver sql/incapacidades_desde_buk_2026-12-22.sql.
 
 const INC_TIPOS = {
   EG: 'Enfermedad general',
@@ -40,6 +57,23 @@ function incFecha(iso) {
   const [a, m, d] = String(iso).slice(0, 10).split('-');
   return (a && m && d) ? `${d}/${m}/${a}` : '—';
 }
+
+// Para marcas de tiempo (creado_en, diagnostico_en): vienen en UTC, y cortar
+// los 10 primeros caracteres le pondría el día siguiente a todo lo que se
+// guarde después de las 7 de la noche en Colombia.
+function incFechaHora(ts) {
+  if (!ts) return '—';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return incFecha(ts);
+  return d.toLocaleDateString('es-CO', {
+    timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric',
+  });
+}
+
+const INC_SEXO_CIE = {
+  F: 'Este diagnóstico solo aplica a mujeres.',
+  M: 'Este diagnóstico solo aplica a hombres.',
+};
 
 function incMesLargo(clave) {
   const [a, m] = String(clave).split('-').map(Number);
@@ -105,7 +139,7 @@ Router.register('incapacidades', {
 
   async onEnter() {
     if (!this._bound) {
-      ['inc-desde', 'inc-hasta', 'inc-tipo', 'inc-area', 'inc-origen'].forEach((id) => {
+      ['inc-desde', 'inc-hasta', 'inc-tipo', 'inc-area', 'inc-origen', 'inc-dx-estado'].forEach((id) => {
         document.getElementById(id).addEventListener('change', () => this._render());
       });
       document.getElementById('inc-buscar').addEventListener('input', () => this._render());
@@ -166,7 +200,7 @@ Router.register('incapacidades', {
   },
 
   _limpiarFiltros() {
-    ['inc-desde', 'inc-hasta', 'inc-tipo', 'inc-area', 'inc-origen', 'inc-buscar']
+    ['inc-desde', 'inc-hasta', 'inc-tipo', 'inc-area', 'inc-origen', 'inc-dx-estado', 'inc-buscar']
       .forEach((id) => { document.getElementById(id).value = ''; });
     this._render();
   },
@@ -177,6 +211,7 @@ Router.register('incapacidades', {
     const tipo = document.getElementById('inc-tipo').value.trim().toUpperCase();
     const area = document.getElementById('inc-area').value;
     const origen = document.getElementById('inc-origen').value;
+    const dxEstado = document.getElementById('inc-dx-estado').value;
     const q = document.getElementById('inc-buscar').value.trim().toLowerCase();
 
     return (this._filas || []).filter((f) => {
@@ -185,6 +220,8 @@ Router.register('incapacidades', {
       if (tipo && (f.tipo_evento || '').trim().toUpperCase() !== tipo) return false;
       if (area && (f.area || '').trim() !== area) return false;
       if (origen && (f.origen || 'SHEET') !== origen) return false;
+      if (dxEstado === 'pendiente' && !f.diagnostico_pendiente) return false;
+      if (dxEstado === 'puesto' && f.diagnostico_pendiente) return false;
       if (q) {
         const enNombre = (f.nombre || '').toLowerCase().includes(q);
         const enCedula = (f.cedula || '').includes(q);
@@ -249,9 +286,39 @@ Router.register('incapacidades', {
         + ' al sistema. Al abrirlas con «Corregir» se puede volver a elegir a la persona.');
     }
 
+    const sinTipo = filas.filter((f) => !(f.tipo_evento || '').trim());
+    if (sinTipo.length) {
+      const deBuk = sinTipo.filter((f) => f.origen === 'BUK').length;
+      avisos.push(`<strong>${sinTipo.length}</strong> incapacidad(es) no tienen tipo de evento.`
+        + (deBuk ? ` ${deBuk === sinTipo.length ? 'Vienen' : `${deBuk} vienen`} de Buk, que las registra como`
+          + ' «enfermedad laboral o accidente» sin decir cuál de las dos.' : '')
+        + ' Ábrelas con «Corregir» y escoge AT o EL. Están marcadas abajo.');
+    }
+
+    // Lo que falta del paso de SST. Va de último: los dos de arriba son
+    // datos malos; este es trabajo pendiente normal.
+    const pendientes = filas.filter((f) => f.diagnostico_pendiente);
+    if (pendientes.length) {
+      const yaFiltrado = document.getElementById('inc-dx-estado').value === 'pendiente';
+      const boton = yaFiltrado ? ''
+        : ' <button type="button" class="btn-secondary btn-sm" id="inc-ver-pendientes">Ver solo esas</button>';
+      avisos.push(this._permisos.diagnostico
+        ? `<strong>${pendientes.length}</strong> incapacidad(es) esperan el diagnóstico. Nómina ya las`
+          + ' registró; falta escoger el código CIE-10 con «Poner diagnóstico» en cada fila.' + boton
+        : `<strong>${pendientes.length}</strong> incapacidad(es) esperan que SST ponga el diagnóstico.`
+          + ' No hay que hacer nada aquí: lo completa SST.' + boton);
+    }
+
     cont.innerHTML = avisos.length
       ? `<div class="visor-avisos">${avisos.map((a) => `<div class="visor-aviso"><span>${a}</span></div>`).join('')}</div>`
       : '';
+    const ver = document.getElementById('inc-ver-pendientes');
+    if (ver) {
+      ver.addEventListener('click', () => {
+        document.getElementById('inc-dx-estado').value = 'pendiente';
+        this._render();
+      });
+    }
   },
 
   _renderGrafica(filas) {
@@ -282,28 +349,54 @@ Router.register('incapacidades', {
       { k: 'area', t: 'Área', f: (f) => incEscapeHtml(f.area || '—') },
       { k: 'tipo_evento', t: 'Tipo', f: (f) => {
         const t = (f.tipo_evento || '').trim().toUpperCase();
-        return t ? `<span title="${incEscapeHtml(INC_TIPOS[t] || t)}">${incEscapeHtml(t)}</span>` : '—';
+        return t ? `<span title="${incEscapeHtml(INC_TIPOS[t] || t)}">${incEscapeHtml(t)}</span>`
+          : '<span class="inc-dx-estado" data-estado="pendiente" title="Falta el tipo: ábrela con «Corregir».">Falta</span>';
       } },
       { k: 'eps', t: 'EPS', f: (f) => incEscapeHtml(f.eps || '—') },
     ];
     if (this._verDiagnostico) {
-      cols.push({ k: 'diagnostico_codigo', t: 'Dx', f: (f) => incEscapeHtml(f.diagnostico_codigo || '—') });
+      cols.push({
+        k: 'diagnostico_codigo',
+        t: 'Dx',
+        f: (f) => (f.diagnostico_pendiente
+          ? '<span class="inc-dx-estado" data-estado="pendiente">Pendiente</span>'
+          : incEscapeHtml(f.diagnostico_codigo)),
+      });
       cols.push({
         k: 'diagnostico_descripcion',
         t: 'Diagnóstico',
-        f: (f) => incEscapeHtml(f.diagnostico_descripcion || '—'),
+        f: (f) => {
+          if (f.diagnostico_pendiente) return '—';
+          const cat = f.diagnostico_categoria && f.diagnostico_categoria !== f.diagnostico_descripcion
+            ? `<span class="inc-dx-cat">${incEscapeHtml(f.diagnostico_categoria)}</span>` : '';
+          return `<span class="inc-dx-texto">${incEscapeHtml(f.diagnostico_descripcion || '—')}${cat}</span>`;
+        },
+      });
+    } else {
+      // Sin el diagnóstico: solo si ya está puesto. Es lo que Nómina necesita
+      // saber de las que registró, y no dice nada de la salud de nadie.
+      cols.push({
+        k: 'diagnostico_pendiente',
+        t: 'Diagnóstico',
+        f: (f) => (f.diagnostico_pendiente
+          ? '<span class="inc-dx-estado" data-estado="pendiente">Pendiente (SST)</span>'
+          : '<span class="inc-dx-estado" data-estado="puesto">Puesto</span>'),
+        x: (f) => (f.diagnostico_pendiente ? 'Pendiente (SST)' : 'Puesto'),
       });
     }
     cols.push({
       k: 'origen',
       t: 'Origen',
       f: (f) => {
-        const o = f.origen === 'KARDEX' ? 'KARDEX' : 'SHEET';
-        const texto = o === 'KARDEX' ? 'Kardex' : 'Histórica';
-        const ayuda = o === 'KARDEX'
-          ? 'Registrada en Kardex.'
-          : 'Venía del Google Sheet que Gestión Humana usó hasta el 17/11/2026.'
-            + ' Se corrige aquí, como cualquier otra.';
+        const o = ['KARDEX', 'BUK'].includes(f.origen) ? f.origen : 'SHEET';
+        const texto = { KARDEX: 'Kardex', BUK: 'Buk', SHEET: 'Histórica' }[o];
+        const ayuda = {
+          KARDEX: 'Registrada en Kardex.',
+          BUK: 'Traída del reporte de novedades de Buk (Nómina). Buk no trae diagnóstico ni EPS.'
+            + ' Se corrige aquí, como cualquier otra.',
+          SHEET: 'Venía del Google Sheet que Gestión Humana usó hasta el 17/11/2026.'
+            + ' Se corrige aquí, como cualquier otra.',
+        }[o];
         return `<span class="inc-origen" data-origen="${o}" title="${incEscapeHtml(ayuda)}">${texto}</span>`;
       },
     });
@@ -323,7 +416,7 @@ Router.register('incapacidades', {
   _renderTabla(filas) {
     const tabla = document.getElementById('inc-tabla');
     const cols = this._columnas();
-    const hayAcciones = !!(this._permisos.editar || this._permisos.borrar);
+    const hayAcciones = !!(this._permisos.editar || this._permisos.borrar || this._permisos.diagnostico);
     const totalCols = cols.length + (hayAcciones ? 1 : 0);
 
     tabla.querySelector('thead').innerHTML = '<tr>'
@@ -347,6 +440,9 @@ Router.register('incapacidades', {
       if (alReves) {
         marca = ' data-revisar="fechas" title="La fecha final es anterior a la inicial:'
           + ' sus días no se están sumando. Corrígela con el botón Corregir."';
+      } else if (!(f.tipo_evento || '').trim()) {
+        marca = ' data-revisar="tipo" title="Falta el tipo de evento (EG, AT o EL).'
+          + ' Ábrela con «Corregir» y escógelo."';
       } else if (!f.en_nomina) {
         marca = ' data-revisar="cedula" title="Esta cédula no está en Empleados."'
           + ' style="opacity:.72"';
@@ -355,6 +451,11 @@ Router.register('incapacidades', {
       let acciones = '';
       if (hayAcciones) {
         const botones = [];
+        if (this._permisos.diagnostico) {
+          botones.push(f.diagnostico_pendiente
+            ? `<button type="button" class="inc-dx inc-dx--pendiente" data-id="${f.id}">Poner diagnóstico</button>`
+            : `<button type="button" class="inc-dx" data-id="${f.id}">Diagnóstico</button>`);
+        }
         if (this._editable(f)) {
           if (this._permisos.editar) {
             botones.push(`<button type="button" class="inc-editar" data-id="${f.id}">Corregir</button>`);
@@ -374,6 +475,10 @@ Router.register('incapacidades', {
 
     tabla.querySelectorAll('.inc-editar').forEach((b) => {
       b.addEventListener('click', () => this._abrirFormulario(
+        this._filas.find((f) => String(f.id) === b.dataset.id)));
+    });
+    tabla.querySelectorAll('.inc-dx').forEach((b) => {
+      b.addEventListener('click', () => this._abrirDiagnostico(
         this._filas.find((f) => String(f.id) === b.dataset.id)));
     });
     tabla.querySelectorAll('.inc-borrar').forEach((b) => {
@@ -398,8 +503,13 @@ Router.register('incapacidades', {
       const o = {};
       cols.forEach((c) => {
         // Para el Excel se quiere el valor crudo, no el HTML de la tabla.
+        if (c.x) { o[c.t] = c.x(f); return; }
         o[c.t] = c.k.startsWith('fecha_') ? incFecha(f[c.k]) : (f[c.k] ?? '');
       });
+      if (this._verDiagnostico) {
+        o['Categoría CIE-10'] = f.diagnostico_categoria || '';
+        o['Diagnóstico puesto por'] = f.diagnostico_por || '';
+      }
       o['En Empleados'] = f.en_nomina ? 'Sí' : 'No';
       return o;
     }));
@@ -432,7 +542,7 @@ Router.register('incapacidades', {
         <div class="detalle-header-info">
           <div class="detalle-nombre">${esNueva ? 'Registrar incapacidad' : 'Corregir incapacidad'}</div>
           <div class="detalle-sub">${esNueva
-            ? 'Queda guardada en Kardex. La sincronización del Google Sheet no la toca.'
+            ? 'Nómina registra a la persona, el tipo y las fechas. El diagnóstico lo pone SST.'
             : `${incEscapeHtml(fila.nombre || '')} · CC ${incEscapeHtml(fila.cedula || '')}`}</div>
         </div>
       </div>
@@ -453,6 +563,7 @@ Router.register('incapacidades', {
           <div class="form-row">
             <label>${incReq('Tipo de evento')}
               <select id="inc-f-tipo">
+                ${(!esNueva && !(fila.tipo_evento || '').trim()) ? '<option value="">— Escoge el tipo —</option>' : ''}
                 <option value="EG">EG — enfermedad general</option>
                 <option value="AT">AT — accidente de trabajo</option>
                 <option value="EL">EL — enfermedad laboral</option>
@@ -467,6 +578,11 @@ Router.register('incapacidades', {
             </label>
           </div>
 
+          ${(!esNueva && !(fila.tipo_evento || '').trim()) ? `<p class="inc-dx-nota">${fila.origen === 'BUK'
+            ? 'Buk la registra como «enfermedad laboral o accidente» sin decir cuál. Escoge <strong>AT</strong> si fue'
+              + ' un accidente de trabajo o <strong>EL</strong> si es una enfermedad laboral.'
+            : 'Esta incapacidad no tiene tipo de evento: escógelo antes de guardar.'}</p>` : ''}
+
           <div class="form-row">
             <label>${incReq('Desde')}
               <input type="date" id="inc-f-inicio" value="${esNueva ? '' : incEscapeHtml(fila.fecha_inicio || '')}" required />
@@ -478,18 +594,14 @@ Router.register('incapacidades', {
           <p class="inc-dias-nota" id="inc-f-dias">Pon las dos fechas para calcular los días.</p>
 
           ${verDx ? `
-          <div class="form-row">
-            <label>Código del diagnóstico
-              <input type="text" id="inc-f-dx-cod" placeholder="Ej. J00"
-                     value="${esNueva ? '' : incEscapeHtml(fila.diagnostico_codigo || '')}" />
-            </label>
-            <label>Diagnóstico
-              <input type="text" id="inc-f-dx-desc"
-                     value="${esNueva ? '' : incEscapeHtml(fila.diagnostico_descripcion || '')}" />
-            </label>
-          </div>
-          <p class="empty-note">Dato de salud: solo lo ven las cuentas de Gestión Humana y los administradores.</p>
-          ` : ''}
+          <div id="inc-f-dx"></div>
+          <p class="empty-note">Dato de salud: solo lo ven SST, Gestión Humana y los administradores. Si todavía
+            no lo tienes, déjalo en blanco: la incapacidad queda «pendiente» y se completa después con
+            «Poner diagnóstico».</p>
+          ` : `
+          <p class="inc-dx-nota">El diagnóstico no se pone aquí: lo completa SST después de que guardes,
+            con el código CIE-10 del certificado. Tú registra a la persona, el tipo y las fechas.</p>
+          `}
 
           <label>Observaciones
             <textarea id="inc-f-obs" rows="2">${esNueva ? '' : incEscapeHtml(fila.observaciones || '')}</textarea>
@@ -505,11 +617,17 @@ Router.register('incapacidades', {
       </div>
     `;
 
+    // Sin tipo se queda en «Escoge el tipo»: proponer EG aquí haría que una
+    // incapacidad laboral se guardara como enfermedad general con solo abrirla
+    // y darle Guardar.
     document.getElementById('inc-f-tipo').value = esNueva
       ? 'EG'
-      : ((fila.tipo_evento || 'EG').trim().toUpperCase());
+      : (fila.tipo_evento || '').trim().toUpperCase();
 
     this._montarCombobox(esNueva, fila);
+    this._dxForm = verDx
+      ? this._montarCie10(document.getElementById('inc-f-dx'), 'inc-f-cie', esNueva ? null : fila)
+      : null;
 
     const inicio = document.getElementById('inc-f-inicio');
     const fin = document.getElementById('inc-f-fin');
@@ -534,11 +652,16 @@ Router.register('incapacidades', {
     const partes = [];
     if (fila.creado_por) {
       partes.push('Registrada por ' + fila.creado_por
-        + (fila.creado_en ? ' el ' + incFecha(fila.creado_en) : ''));
+        + (fila.creado_en ? ' el ' + incFechaHora(fila.creado_en) : ''));
     }
     if (fila.actualizado_por) {
       partes.push('última corrección de ' + fila.actualizado_por
-        + (fila.actualizado_en ? ' el ' + incFecha(fila.actualizado_en) : ''));
+        + (fila.actualizado_en ? ' el ' + incFechaHora(fila.actualizado_en) : ''));
+    }
+    if (fila.diagnostico_por) {
+      partes.push((fila.diagnostico_pendiente ? 'diagnóstico quitado por ' : 'diagnóstico de ')
+        + fila.diagnostico_por
+        + (fila.diagnostico_en ? ' el ' + incFechaHora(fila.diagnostico_en) : ''));
     }
     return partes.join(' · ');
   },
@@ -626,6 +749,7 @@ Router.register('incapacidades', {
     const fin = document.getElementById('inc-f-fin').value;
 
     if (!cedula) return fallar('Busca y selecciona a la persona en la lista.');
+    if (!document.getElementById('inc-f-tipo').value) return fallar('Escoge el tipo de evento: EG, AT o EL.');
     if (!inicio || !fin) return fallar('Hacen falta la fecha de inicio y la de fin.');
     if (fin < inicio) return fallar('La fecha de fin no puede ser anterior a la de inicio.');
 
@@ -642,9 +766,14 @@ Router.register('incapacidades', {
     // Mandarlas vacías desde una cuenta que no lo ve borraría el diagnóstico
     // de una incapacidad ya registrada con solo abrirla y guardarla. El
     // servidor también se protege de eso, pero no hay por qué mandarlo.
-    if (this._permisos.diagnostico) {
-      datos.diagnostico_codigo = document.getElementById('inc-f-dx-cod').value;
-      datos.diagnostico_descripcion = document.getElementById('inc-f-dx-desc').value;
+    // Solo el código: el nombre del diagnóstico lo pone el catálogo en el
+    // servidor, así que mandarlo no serviría de nada.
+    if (this._permisos.diagnostico && this._dxForm) {
+      if (this._dxForm.sinEscoger()) {
+        return fallar('Escogiste un diagnóstico a medias: elige uno de la lista, o borra lo que'
+          + ' escribiste en el buscador del diagnóstico.');
+      }
+      datos.diagnostico_codigo = this._dxForm.valor();
     }
 
     const btn = document.getElementById('inc-f-guardar');
@@ -659,6 +788,223 @@ Router.register('incapacidades', {
     } finally {
       btn.disabled = false;
     }
+  },
+
+  // ---- El paso de SST ---------------------------------------------------------
+
+  _abrirDiagnostico(fila) {
+    if (!fila) return;
+    const tipo = (fila.tipo_evento || '').trim().toUpperCase();
+    document.getElementById('modal-box').classList.add('modal-wide');
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+    document.getElementById('modal-body').innerHTML = `
+      <div class="detalle-header">
+        <div class="detalle-header-info">
+          <div class="detalle-nombre">${fila.diagnostico_pendiente ? 'Poner diagnóstico' : 'Diagnóstico'}</div>
+          <div class="detalle-sub">${incEscapeHtml(fila.nombre || '')} · CC ${incEscapeHtml(fila.cedula || '')}</div>
+        </div>
+      </div>
+      <div class="modal-section">
+        <dl class="inc-dx-resumen">
+          <div><dt>Tipo</dt><dd>${incEscapeHtml(INC_TIPOS[tipo] || tipo || '—')}</dd></div>
+          <div><dt>Fechas</dt><dd>${incFecha(fila.fecha_inicio)} al ${incFecha(fila.fecha_fin)}</dd></div>
+          <div><dt>Días</dt><dd>${fila.dias == null ? '—' : incEscapeHtml(fila.dias)}</dd></div>
+          <div><dt>EPS</dt><dd>${incEscapeHtml(fila.eps || '—')}</dd></div>
+        </dl>
+        <form class="form" id="inc-dx-form">
+          <div id="inc-dx-campo"></div>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.8rem">
+            <button type="submit" id="inc-dx-guardar">Guardar diagnóstico</button>
+            <button type="button" class="btn-secondary" id="inc-dx-cerrar">Cancelar</button>
+          </div>
+          <p id="inc-dx-msg" class="form-msg"></p>
+          ${this._pie(fila) ? `<p class="inc-meta">${incEscapeHtml(this._pie(fila))}</p>` : ''}
+        </form>
+      </div>
+    `;
+    const campo = this._montarCie10(document.getElementById('inc-dx-campo'), 'inc-dx-cie', fila);
+    setTimeout(() => document.getElementById('inc-dx-cie-buscar')?.focus(), 50);
+
+    document.getElementById('inc-dx-cerrar').addEventListener('click', () => {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+    });
+    document.getElementById('inc-dx-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('inc-dx-msg');
+      const fallar = (texto) => { msg.textContent = texto; msg.className = 'form-msg error'; };
+      msg.textContent = '';
+      msg.className = 'form-msg';
+      if (campo.sinEscoger()) return fallar('Elige el diagnóstico de la lista que sale al escribir.');
+      const codigo = campo.valor();
+      const habia = (fila.diagnostico_codigo || '').trim();
+      if (!codigo && !habia) return fallar('Busca el diagnóstico por el código o por el nombre y elígelo de la lista.');
+      if (codigo === habia) {
+        document.getElementById('modal-backdrop').classList.add('hidden');
+        return;
+      }
+      if (!codigo && !confirm('¿Quitar el diagnóstico? La incapacidad vuelve a quedar pendiente.')) return;
+      const btn = document.getElementById('inc-dx-guardar');
+      btn.disabled = true;
+      try {
+        const r = await DB.ponerDiagnosticoIncapacidad(fila.id, codigo);
+        document.getElementById('modal-backdrop').classList.add('hidden');
+        await this._load();
+        this._avisar(r && r.codigo
+          ? `Diagnóstico guardado: ${r.codigo} ${r.descripcion} (${fila.nombre || fila.cedula}).`
+          : `Se quitó el diagnóstico de ${fila.nombre || fila.cedula}: vuelve a quedar pendiente.`, 'success');
+      } catch (err) {
+        fallar(err.message || 'No se pudo guardar el diagnóstico.');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  },
+
+  // Buscador de la CIE-10. Lo usan el formulario completo y el modal de SST.
+  // Devuelve { valor(), sinEscoger() }: el código elegido ('' = ninguno) y si
+  // quedó texto en el buscador sin escoger nada -- guardar en ese caso
+  // guardaría el diagnóstico anterior mientras la pantalla parece decir otro.
+  _montarCie10(cont, prefijo, fila) {
+    const inicial = fila && !fila.diagnostico_pendiente ? {
+      codigo: (fila.diagnostico_codigo || '').trim(),
+      nombre: fila.diagnostico_descripcion || '',
+      categoria: fila.diagnostico_categoria || '',
+      capitulo: fila.diagnostico_capitulo || '',
+      fuera: fila.diagnostico_en_catalogo === false,
+    } : null;
+    let elegido = inicial;
+    let resultados = [];
+    let activo = -1;
+    let turno = 0;
+    let espera = null;
+
+    cont.innerHTML = `
+      <label>Diagnóstico (CIE-10)
+        <div class="combobox">
+          <input type="text" id="${prefijo}-buscar" autocomplete="off" spellcheck="false"
+                 placeholder="Código (M545) o palabras del diagnóstico (lumbago, cefalea…)" />
+          <ul class="combobox-list hidden inc-cie-lista" id="${prefijo}-lista"></ul>
+        </div>
+      </label>
+      <div class="inc-cie-elegido" id="${prefijo}-elegido"></div>
+    `;
+    const buscar = document.getElementById(`${prefijo}-buscar`);
+    const lista = document.getElementById(`${prefijo}-lista`);
+    const caja = document.getElementById(`${prefijo}-elegido`);
+
+    const pintarElegido = () => {
+      if (!elegido || !elegido.codigo) {
+        caja.innerHTML = '<p class="inc-cie-vacio">Sin diagnóstico todavía.</p>';
+        return;
+      }
+      const notas = [];
+      if (elegido.fuera) {
+        notas.push('Este código no está en la CIE-10 del Ministerio (viene del histórico). Se puede'
+          + ' dejar así, o buscar el bueno para cambiarlo.');
+      }
+      if (INC_SEXO_CIE[elegido.sexo]) notas.push(INC_SEXO_CIE[elegido.sexo]);
+      const detalle = [elegido.categoria, elegido.capitulo].filter(Boolean)
+        .filter((x, i, a) => a.indexOf(x) === i && x !== elegido.nombre);
+      caja.innerHTML = `
+        <div class="inc-cie-ficha">
+          <span class="inc-cie-cod">${incEscapeHtml(elegido.codigo)}</span>
+          <div>
+            <div class="inc-cie-nombre">${incEscapeHtml(elegido.nombre || '—')}</div>
+            ${detalle.length ? `<div class="inc-cie-det">${detalle.map(incEscapeHtml).join(' · ')}</div>` : ''}
+            ${notas.map((n) => `<div class="inc-cie-aviso">${incEscapeHtml(n)}</div>`).join('')}
+          </div>
+          <button type="button" class="btn-secondary btn-sm" id="${prefijo}-quitar">Quitar</button>
+        </div>`;
+      document.getElementById(`${prefijo}-quitar`).addEventListener('click', () => {
+        elegido = null;
+        pintarElegido();
+        buscar.focus();
+      });
+    };
+
+    const cerrar = () => { lista.classList.add('hidden'); activo = -1; };
+    const escoger = (i) => {
+      const r = resultados[i];
+      if (!r) return;
+      elegido = { codigo: r.codigo, nombre: r.nombre, categoria: r.categoria, capitulo: r.capitulo, sexo: r.sexo };
+      buscar.value = '';
+      cerrar();
+      pintarElegido();
+    };
+    const marcar = () => {
+      lista.querySelectorAll('[data-i]').forEach((li) => {
+        li.classList.toggle('activo', Number(li.dataset.i) === activo);
+      });
+      const li = lista.querySelector('.activo');
+      if (li) li.scrollIntoView({ block: 'nearest' });
+    };
+    const pintarLista = (q) => {
+      if (!resultados.length) {
+        lista.innerHTML = `<li class="combobox-empty">Nada en la CIE-10 con «${incEscapeHtml(q)}». Prueba con otra palabra o con el código del certificado.</li>`;
+      } else {
+        lista.innerHTML = resultados.map((r, i) => `
+          <li data-i="${i}">
+            <span class="inc-cie-cod">${incEscapeHtml(r.codigo)}</span>
+            <span class="inc-cie-nombre">${incEscapeHtml(r.nombre)}</span>
+            ${r.categoria && r.categoria !== r.nombre ? `<span class="inc-cie-det">${incEscapeHtml(r.categoria)}</span>` : ''}
+          </li>`).join('');
+        lista.querySelectorAll('[data-i]').forEach((li) => {
+          // mousedown y no click: el click llega después del blur del
+          // buscador, y para entonces la lista ya se cerró.
+          li.addEventListener('mousedown', (e) => { e.preventDefault(); escoger(Number(li.dataset.i)); });
+        });
+      }
+      activo = resultados.length ? 0 : -1;
+      marcar();
+      lista.classList.remove('hidden');
+    };
+
+    buscar.addEventListener('input', () => {
+      const q = buscar.value.trim();
+      clearTimeout(espera);
+      if (q.length < 2) { resultados = []; cerrar(); return; }
+      espera = setTimeout(async () => {
+        const mio = ++turno;
+        try {
+          const r = await DB.buscarCie10(q, 30);
+          // Si mientras tanto escribió otra cosa, esta respuesta ya no sirve.
+          if (mio !== turno) return;
+          resultados = r;
+          pintarLista(q);
+        } catch (err) {
+          if (mio !== turno) return;
+          resultados = [];
+          lista.innerHTML = `<li class="combobox-empty">No se pudo buscar: ${incEscapeHtml(err.message)}</li>`;
+          lista.classList.remove('hidden');
+        }
+      }, 220);
+    });
+    buscar.addEventListener('keydown', (e) => {
+      const abierta = !lista.classList.contains('hidden') && resultados.length;
+      if (e.key === 'ArrowDown' && abierta) {
+        e.preventDefault();
+        activo = Math.min(activo + 1, resultados.length - 1);
+        marcar();
+      } else if (e.key === 'ArrowUp' && abierta) {
+        e.preventDefault();
+        activo = Math.max(activo - 1, 0);
+        marcar();
+      } else if (e.key === 'Enter') {
+        // Enter en el buscador escoge; nunca manda el formulario a medias.
+        e.preventDefault();
+        if (abierta) escoger(activo >= 0 ? activo : 0);
+      } else if (e.key === 'Escape' && !lista.classList.contains('hidden')) {
+        e.stopPropagation();
+        cerrar();
+      }
+    });
+    buscar.addEventListener('blur', () => setTimeout(cerrar, 120));
+
+    pintarElegido();
+    return {
+      valor: () => (elegido && elegido.codigo) || '',
+      sinEscoger: () => buscar.value.trim().length > 0,
+    };
   },
 
   async _borrar(fila) {

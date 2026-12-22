@@ -1100,6 +1100,26 @@ const DB = {
     if (error) throw new Error(error.message || 'No se pudo borrar la incapacidad.');
   },
 
+  // Buscar en la CIE-10 del Ministerio de Salud (tabla de referencia de
+  // SISPRO), por código o por palabras. Solo responde a las cuentas que
+  // pueden poner diagnósticos. Ver sql/incapacidades_cie10_2026-12-22.sql.
+  async buscarCie10(q, limite = 30) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_cie10_buscar', { p_q: q, p_limite: limite });
+    if (error) throw new Error(error.message || 'No se pudo buscar en la CIE-10.');
+    return data || [];
+  },
+
+  // El paso de SST: pone, cambia o quita (codigo vacío) el diagnóstico de
+  // una incapacidad que ya registró Nómina. Toca SOLO el diagnóstico, y el
+  // nombre lo pone el catálogo en el servidor, no lo que se mande desde aquí.
+  async ponerDiagnosticoIncapacidad(id, codigo) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_incapacidad_diagnostico', { p_id: id, p_codigo: codigo || null });
+    if (error) throw new Error(error.message || 'No se pudo guardar el diagnóstico.');
+    return data;
+  },
+
   // Aquí vivía sincronizarIncapacidades(), que volvía a bajar el Google
   // Sheet. Se quitó el 2026-11-17: Gestión Humana dejó de usar el sheet y
   // las incapacidades se registran dentro de Kardex. La Edge Function sigue

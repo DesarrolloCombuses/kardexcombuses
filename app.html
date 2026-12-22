@@ -2447,7 +2447,7 @@
 
         <!-- ================= INCAPACIDADES ================= -->
         <section data-view="incapacidades" class="view">
-          <p class="view-intro">Las incapacidades del personal se registran y se corrigen aquí. <strong>El diagnóstico solo lo ven Gestión Humana y los administradores</strong>: a las demás cuentas el servidor ni siquiera se lo envía.</p>
+          <p class="view-intro">Las incapacidades del personal se registran y se corrigen aquí. <strong>Nómina</strong> registra a la persona, el tipo y las fechas; <strong>SST</strong> pone después el diagnóstico, escogido de la CIE-10 del Ministerio de Salud. El diagnóstico solo lo ven SST, Gestión Humana y los administradores: a las demás cuentas el servidor ni siquiera se lo envía.</p>
 
           <!-- Barra de acciones arriba y filtros en su propia caja abajo.
                Antes era un solo .toolbar con todo revuelto: el buscador se
@@ -2488,6 +2488,14 @@
                 <option value="">Todos</option>
                 <option value="KARDEX">Registradas en Kardex</option>
                 <option value="SHEET">Históricas (del sheet)</option>
+                <option value="BUK">Traídas de Buk</option>
+              </select>
+            </label>
+            <label class="inc-campo">Diagnóstico
+              <select id="inc-dx-estado">
+                <option value="">Todos</option>
+                <option value="pendiente">Pendientes (falta SST)</option>
+                <option value="puesto">Ya diagnosticadas</option>
               </select>
             </label>
             <label class="inc-campo inc-campo--ancho">Buscar
