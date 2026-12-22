@@ -819,6 +819,33 @@ th { background: var(--slate-50); color: var(--slate-500); font-weight: 600; fon
 tbody tr:last-child td { border-bottom: none; }
 tbody tr:hover { background: var(--slate-50); }
 
+/* Las dos tablas que se le muestran a Gerencia caben enteras, sin scroll
+   horizontal. Con el nowrap general, una nota larga (la cohorte del
+   indicador 9, por ejemplo) ensanchaba la tabla y el nombre del indicador
+   quedaba fuera de la vista. Aquí el texto pasa de renglón y cada columna
+   tiene su ancho; solo la meta se queda en una línea. */
+.tabla-gerencia { table-layout: fixed; }
+.tabla-gerencia th, .tabla-gerencia td { white-space: normal; overflow-wrap: break-word; padding: 0.65rem 0.85rem; }
+.tabla-gerencia td:nth-child(2) { white-space: nowrap; }
+.tabla-gerencia-anual th:nth-child(1) { width: 28%; }
+.tabla-gerencia-anual th:nth-child(2) { width: 10%; }
+.tabla-gerencia-anual th:nth-child(3) { width: 27%; }
+.tabla-gerencia-anual th:nth-child(4) { width: 19%; }
+.tabla-gerencia-anual th:nth-child(5) { width: 16%; }
+.tabla-gerencia-mes th:nth-child(1) { width: 28%; }
+.tabla-gerencia-mes th:nth-child(2) { width: 10%; }
+.tabla-gerencia-mes th:nth-child(3),
+.tabla-gerencia-mes th:nth-child(4) { width: 23%; }
+.tabla-gerencia-mes th:nth-child(5) { width: 16%; }
+/* Las etiquetas (Cumple / No cumple / Plazo abierto) llevan width:max-content
+   para no estirarse a lo ancho de la celda; el tope evita que, en una
+   ventana angosta, se salgan de su columna. */
+.tabla-gerencia .tag { max-width: 100%; white-space: normal; }
+@media (max-width: 900px) {
+  .tabla-gerencia th, .tabla-gerencia td { padding: 0.6rem 0.5rem; }
+  .tabla-gerencia td:nth-child(2) { white-space: normal; }
+}
+
 /* En celular una tabla ancha obliga a hacer scroll horizontal para leer
    cada dato, que es justo lo que se siente "apretado" y poco de app móvil.
    Cada fila pasa a verse como una tarjeta propia, con el nombre de columna

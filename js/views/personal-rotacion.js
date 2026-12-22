@@ -1559,11 +1559,11 @@ const PersonalRotacion = {
       }
       return `
       <tr>
-        <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
-        <td>${prEscapeHtml(f.meta)}</td>
-        <td>${conOrigen(f.cAnterior)}</td>
-        <td>${conOrigen(f.cActual)}</td>
-        <td>${variacion}</td>
+        <td data-label="Indicador">${f.n}. ${prEscapeHtml(f.nombre)}</td>
+        <td data-label="Meta">${prEscapeHtml(f.meta)}</td>
+        <td data-label="Anterior">${conOrigen(f.cAnterior)}</td>
+        <td data-label="Actual">${conOrigen(f.cActual)}</td>
+        <td data-label="Variación">${variacion}</td>
       </tr>`;
     }).join('');
 
@@ -1970,11 +1970,11 @@ const PersonalRotacion = {
 
       return `
       <tr>
-        <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
-        <td>${prEscapeHtml(f.meta)}</td>
-        <td>${resultado}</td>
-        <td>${esMes ? origenTexto(f) : `${f.mesesConDato} de ${meses.length}`}</td>
-        <td>${cumplimiento}</td>
+        <td data-label="Indicador">${f.n}. ${prEscapeHtml(f.nombre)}</td>
+        <td data-label="Meta">${prEscapeHtml(f.meta)}</td>
+        <td data-label="${esMes ? 'Resultado del mes' : 'Resultado del año'}">${resultado}</td>
+        <td data-label="${esMes ? 'Origen del número' : 'Meses'}">${esMes ? origenTexto(f) : `${f.mesesConDato} de ${meses.length}`}</td>
+        <td data-label="Cumplimiento">${cumplimiento}</td>
       </tr>`;
     }).join('');
 
