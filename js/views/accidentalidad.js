@@ -52,6 +52,19 @@ function acNum(v, dec = 2) {
   return Number(v).toFixed(dec).replace('.', ',');
 }
 
+// Los <datalist> con los catálogos de la norma. Van dentro del formulario,
+// no sueltos en app.html, porque el formulario se pinta y se borra con el
+// modal: un datalist que viva afuera queda huérfano cuando el modal se cierra.
+function acDatalists() {
+  const lista = (id, valores) => `<datalist id="${id}">`
+    + valores.map((v) => `<option value="${acEscapeHtml(v)}"></option>`).join('')
+    + '</datalist>';
+  return lista('acl-cat-accidente', typeof AC_TIPOS_ACCIDENTE !== 'undefined' ? AC_TIPOS_ACCIDENTE : [])
+    + lista('acl-cat-lesion', typeof AC_TIPOS_LESION !== 'undefined' ? AC_TIPOS_LESION : [])
+    + lista('acl-cat-agente', typeof AC_AGENTES !== 'undefined' ? AC_AGENTES : [])
+    + lista('acl-cat-parte', typeof AC_PARTES_CUERPO !== 'undefined' ? AC_PARTES_CUERPO : []);
+}
+
 Router.register('accidentalidad', {
   title: 'Accidentalidad laboral',
 
@@ -128,11 +141,19 @@ Router.register('accidentalidad', {
     const delAnio = (this._accidentes || [])
       .filter((a) => String(a.fecha_accidente).slice(0, 4) === anio);
 
-    // ---- Los tres números de arriba ----
-    const mortales = delAnio.filter((a) => a.mortal).length;
-    const diasPerdidos = delAnio.reduce((s, a) => s + (a.dias_perdidos || 0), 0);
-    const diasCargados = delAnio.reduce((s, a) => s + (a.dias_cargados || 0), 0);
-    document.getElementById('acl-kpi-accidentes').textContent = delAnio.length;
+    // ---- Los números de arriba: SOLO los accidentes ----
+    // Un incidente no tuvo lesionado. Contarlo acá inflaría todo y haría que
+    // registrar lo que casi pasa saliera caro, que es justo lo contrario de
+    // lo que se busca.
+    const soloAT = delAnio.filter((a) => (a.tipo_evento || 'AT') === 'AT');
+    const incidentes = delAnio.length - soloAT.length;
+    const mortales = soloAT.filter((a) => a.mortal).length;
+    const diasPerdidos = soloAT.reduce((s, a) => s + (a.dias_perdidos || 0), 0);
+    const diasCargados = soloAT.reduce((s, a) => s + (a.dias_cargados || 0), 0);
+    document.getElementById('acl-kpi-accidentes').textContent = soloAT.length;
+    document.getElementById('acl-kpi-accidentes-label').textContent = incidentes
+      ? `Accidentes del año (+ ${incidentes} incidente${incidentes === 1 ? '' : 's'})`
+      : 'Accidentes del año';
     document.getElementById('acl-kpi-mortales').textContent = mortales;
     document.getElementById('acl-kpi-dias').textContent = diasPerdidos + diasCargados;
     document.getElementById('acl-kpi-dias-label').textContent =
@@ -140,8 +161,8 @@ Router.register('accidentalidad', {
 
     // La proporción de mortales es del AÑO, no del mes: el denominador son
     // todos los accidentes del año.
-    document.getElementById('acl-kpi-mortales-pct').textContent = delAnio.length
-      ? acNum(mortales * 100 / delAnio.length, 1) + '%' : '—';
+    document.getElementById('acl-kpi-mortales-pct').textContent = soloAT.length
+      ? acNum(mortales * 100 / soloAT.length, 1) + '%' : '—';
 
     // ---- La tabla por mes ----
     const porMes = (this._indicador || []).filter((m) => m.mes.slice(0, 4) === anio);
@@ -194,20 +215,24 @@ Router.register('accidentalidad', {
             <tr>
               <th>Fecha</th><th>Persona</th><th>Cargo</th>
               <th>Lesión</th><th>Días perdidos</th><th>Días cargados</th>
-              <th>ARL</th><th></th>
+              <th>ARL</th><th>Investigado</th><th></th>
             </tr>
           </thead>
           <tbody>
             ${ordenados.map((a) => `
               <tr>
                 <td>${acEscapeHtml(acFecha(a.fecha_accidente))}${a.mortal
-                  ? ' <span class="tag pendiente">MORTAL</span>' : ''}</td>
+                  ? ' <span class="tag pendiente">MORTAL</span>' : ''}${(a.tipo_evento || 'AT') === 'IT'
+                  ? ' <span class="muted">(incidente, no cuenta)</span>' : ''}</td>
                 <td>${acEscapeHtml(a.nombre || '—')}</td>
                 <td>${acEscapeHtml(a.cargo || '—')}</td>
                 <td>${acEscapeHtml([a.parte_cuerpo, a.tipo_lesion].filter(Boolean).join(' · ') || '—')}</td>
                 <td>${a.dias_perdidos || 0}</td>
                 <td>${a.dias_cargados || 0}</td>
                 <td>${a.reportado_arl
+                  ? '<span class="tag activo">Sí</span>'
+                  : '<span class="tag pendiente">No</span>'}</td>
+                <td>${a.investigado
                   ? '<span class="tag activo">Sí</span>'
                   : '<span class="tag pendiente">No</span>'}</td>
                 <td>
@@ -258,6 +283,18 @@ Router.register('accidentalidad', {
           </label>
 
           <div class="form-row">
+            <label>${acReq('Tipo de evento')}
+              <select id="acl-f-tipo-evento">
+                <option value="AT"${esNuevo || (a.tipo_evento || 'AT') === 'AT' ? ' selected' : ''}>AT — accidente de trabajo (cuenta en el indicador)</option>
+                <option value="IT"${!esNuevo && a.tipo_evento === 'IT' ? ' selected' : ''}>IT — incidente (no cuenta, pero queda registrado)</option>
+              </select>
+            </label>
+            <label>Origen del peligro o riesgo
+              <input type="text" id="acl-f-origen" value="${esNuevo ? '' : acEscapeHtml(a.origen_peligro || '')}" />
+            </label>
+          </div>
+
+          <div class="form-row">
             <label>${acReq('Fecha del accidente')}
               <input type="date" id="acl-f-fecha" max="${acHoyIso()}"
                      value="${esNuevo ? '' : acEscapeHtml(String(a.fecha_accidente).slice(0, 10))}" />
@@ -278,13 +315,27 @@ Router.register('accidentalidad', {
           </label>
 
           <div class="form-row">
-            <label>Parte del cuerpo
-              <input type="text" id="acl-f-parte" value="${esNuevo ? '' : acEscapeHtml(a.parte_cuerpo || '')}" />
+            <label>Tipo de accidente
+              <input type="text" id="acl-f-tipo-accidente" list="acl-cat-accidente"
+                     value="${esNuevo ? '' : acEscapeHtml(a.tipo_accidente || '')}" />
             </label>
-            <label>Tipo de lesión
-              <input type="text" id="acl-f-lesion" value="${esNuevo ? '' : acEscapeHtml(a.tipo_lesion || '')}" />
+            <label>Agente del accidente
+              <input type="text" id="acl-f-agente" list="acl-cat-agente"
+                     value="${esNuevo ? '' : acEscapeHtml(a.agente || '')}" />
             </label>
           </div>
+
+          <div class="form-row">
+            <label>Parte del cuerpo
+              <input type="text" id="acl-f-parte" list="acl-cat-parte"
+                     value="${esNuevo ? '' : acEscapeHtml(a.parte_cuerpo || '')}" />
+            </label>
+            <label>Tipo de lesión
+              <input type="text" id="acl-f-lesion" list="acl-cat-lesion"
+                     value="${esNuevo ? '' : acEscapeHtml(a.tipo_lesion || '')}" />
+            </label>
+          </div>
+          ${acDatalists()}
 
           <div class="form-row">
             <label>Días de incapacidad
@@ -317,6 +368,55 @@ Router.register('accidentalidad', {
             <input type="date" id="acl-f-fecha-arl" max="${acHoyIso()}"
                    value="${esNuevo || !a.fecha_reporte_arl ? '' : acEscapeHtml(String(a.fecha_reporte_arl).slice(0, 10))}" />
           </label>
+
+          <div class="section-heading" style="margin-top:1rem"><h3>Investigación</h3></div>
+          <p class="empty-note">Esta parte no entra en el indicador, pero es la que hace que SST
+            pueda dejar su planilla: si el ERP no la tiene, tocaría llevar las dos.</p>
+
+          <div class="form-row">
+            <label class="check-inline">
+              <input type="checkbox" id="acl-f-investigado" ${!esNuevo && a.investigado ? 'checked' : ''} />
+              Accidente investigado
+            </label>
+            <label class="check-inline">
+              <input type="checkbox" id="acl-f-inv-arl" ${!esNuevo && a.investigacion_arl ? 'checked' : ''} />
+              Investigación enviada a la ARL
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>Causas inmediatas
+              <textarea id="acl-f-causas-inm" rows="2">${esNuevo ? '' : acEscapeHtml(a.causas_inmediatas || '')}</textarea>
+            </label>
+            <label>Causas básicas
+              <textarea id="acl-f-causas-bas" rows="2">${esNuevo ? '' : acEscapeHtml(a.causas_basicas || '')}</textarea>
+            </label>
+          </div>
+
+          <label>Acción a implementar
+            <textarea id="acl-f-accion" rows="2">${esNuevo ? '' : acEscapeHtml(a.accion_implementar || '')}</textarea>
+          </label>
+
+          <div class="form-row">
+            <label>Responsable
+              <input type="text" id="acl-f-responsable" value="${esNuevo ? '' : acEscapeHtml(a.responsable || '')}" />
+            </label>
+            <label>Fecha de ejecución esperada
+              <input type="date" id="acl-f-fecha-ejec"
+                     value="${esNuevo || !a.fecha_ejecucion_esperada ? '' : acEscapeHtml(String(a.fecha_ejecucion_esperada).slice(0, 10))}" />
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label>Fecha de seguimiento
+              <input type="date" id="acl-f-fecha-seg"
+                     value="${esNuevo || !a.fecha_seguimiento ? '' : acEscapeHtml(String(a.fecha_seguimiento).slice(0, 10))}" />
+            </label>
+            <label>Plan de acción ejecutado
+              <input type="text" id="acl-f-plan" placeholder="SI / NO / PARCIAL"
+                     value="${esNuevo ? '' : acEscapeHtml(a.plan_ejecutado || '')}" />
+            </label>
+          </div>
 
           <label>Observaciones
             <textarea id="acl-f-observaciones" rows="2">${esNuevo ? '' : acEscapeHtml(a.observaciones || '')}</textarea>
@@ -413,6 +513,19 @@ Router.register('accidentalidad', {
       descripcion: document.getElementById('acl-f-descripcion').value.trim() || null,
       parte_cuerpo: document.getElementById('acl-f-parte').value.trim() || null,
       tipo_lesion: document.getElementById('acl-f-lesion').value.trim() || null,
+      tipo_evento: document.getElementById('acl-f-tipo-evento').value,
+      tipo_accidente: document.getElementById('acl-f-tipo-accidente').value.trim() || null,
+      agente: document.getElementById('acl-f-agente').value.trim() || null,
+      origen_peligro: document.getElementById('acl-f-origen').value.trim() || null,
+      investigado: document.getElementById('acl-f-investigado').checked,
+      investigacion_arl: document.getElementById('acl-f-inv-arl').checked,
+      causas_inmediatas: document.getElementById('acl-f-causas-inm').value.trim() || null,
+      causas_basicas: document.getElementById('acl-f-causas-bas').value.trim() || null,
+      accion_implementar: document.getElementById('acl-f-accion').value.trim() || null,
+      responsable: document.getElementById('acl-f-responsable').value.trim() || null,
+      fecha_ejecucion_esperada: document.getElementById('acl-f-fecha-ejec').value || null,
+      fecha_seguimiento: document.getElementById('acl-f-fecha-seg').value || null,
+      plan_ejecutado: document.getElementById('acl-f-plan').value.trim() || null,
       mortal,
       dias_perdidos: perdidos,
       dias_cargados: cargados,

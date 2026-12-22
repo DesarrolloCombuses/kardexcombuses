@@ -1663,7 +1663,7 @@
               <span class="card-icon" data-tone="amber">
                 <svg viewBox="0 0 20 20" fill="none"><path d="M10 3.2l7 12.3H3L10 3.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 8.2v3.1M10 13.3v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
               </span>
-              <div><div class="card-value" id="acl-kpi-accidentes">—</div><div class="card-label">Accidentes del año</div></div>
+              <div><div class="card-value" id="acl-kpi-accidentes">—</div><div class="card-label" id="acl-kpi-accidentes-label">Accidentes del año</div></div>
             </div>
             <div class="card">
               <span class="card-icon" data-tone="red">
@@ -4647,6 +4647,9 @@
             <p class="prose-p"><strong>Los tres números que calcula.</strong> La <strong>frecuencia</strong> es cuánta gente se accidentó: accidentes del mes ÷ planta promedio × 100. La <strong>severidad</strong> es cuánto costó: (días perdidos + días cargados) ÷ planta promedio × 100. Y la <strong>proporción de mortales</strong> es del año, no del mes, porque su denominador son todos los accidentes del año. Al tablero sube la frecuencia; la severidad y los mortales se ven en esta pantalla.</p>
             <p class="prose-p"><strong>Días de incapacidad y días cargados no son lo mismo.</strong> Los <strong>días de incapacidad</strong> son los que la persona de verdad no trabajó. Los <strong>días cargados</strong> son la penalización que fija la norma cuando hubo muerte o pérdida de capacidad laboral — si no hubo ninguna de las dos, van en cero. Confundirlos infla la severidad al doble.</p>
             <p class="prose-p"><strong>Por qué un mes puede tener severidad sin accidentes.</strong> Los días de incapacidad se reparten en el calendario desde la fecha del accidente, no se le cargan todos al mes en que ocurrió. Un accidente de octubre con 100 días de incapacidad le pone días a octubre, noviembre, diciembre y enero. Por eso un mes sin ningún accidente nuevo puede aparecer con días y con severidad alta: son los de una incapacidad que viene de atrás, y la pantalla lo dice en la fila para que no parezca un error.</p>
+            <p class="prose-p"><strong>Accidente o incidente.</strong> Un <strong>accidente de trabajo (AT)</strong> dejó una persona lesionada; un <strong>incidente (IT)</strong> es el que estuvo a punto y no la dejó. Los dos se registran acá, pero <strong>el incidente no suma en ningún índice</strong>: ni en frecuencia, ni en severidad, ni en el indicador 8. Se cuentan aparte, al lado del número de accidentes del año. Si los incidentes contaran, registrar lo que casi pasa saldría caro &mdash; y es justo lo que conviene que la gente reporte.</p>
+            <p class="prose-p"><strong>La investigación.</strong> El formulario trae el bloque completo del formato de SST: tipo de accidente, agente, origen del peligro, causas inmediatas y básicas, la acción a implementar con su responsable y su fecha, y el seguimiento. Los campos con lista desplegable traen los catálogos de la norma, pero no obligan: si lo que pasó no está en la lista, se puede escribir. Nada de esto es obligatorio para guardar el accidente &mdash; la fecha, la persona y los días sí &mdash; porque la investigación casi nunca está lista el mismo día.</p>
+            <p class="prose-p"><strong>La meta.</strong> La matriz de indicadores de SST pide frecuencia por debajo de <strong>0,01</strong> y severidad por debajo de <strong>0,05</strong>, escritas en tanto por uno; en esta pantalla y en el tablero los índices van en porcentaje, así que esa meta es <strong>1%</strong> de frecuencia. Falta que SST lo confirme por escrito.</p>
             <p class="prose-p"><strong>Corregir.</strong> La incapacidad casi nunca se sabe el día del accidente: se registra el accidente con cero días y después se edita para ponerle los que fueron. Una persona no puede tener dos accidentes el mismo día — si se intenta, la pantalla avisa en vez de duplicarlo, porque eso inflaría la frecuencia.</p>
           </div>
 
@@ -4860,6 +4863,7 @@
   <script src="js/views/organigrama.js"></script>
   <script src="js/views/evaluaciones.js"></script>
   <script src="js/views/planes-mejora.js"></script>
+  <script src="js/accidentalidad-catalogos.js"></script>
   <script src="js/views/accidentalidad.js"></script>
   <script src="js/views/capacitacion.js"></script>
   <script src="js/views/entrevistas-retiro.js"></script>

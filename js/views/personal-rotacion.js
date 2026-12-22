@@ -363,7 +363,11 @@ const PR_FICHAS = {
       + 'los días de incapacidad se reparten en el calendario desde la fecha del accidente, así '
       + 'que un mes puede tener severidad sin ningún accidente nuevo. '
       + 'Antes se intentó medir desde Incapacidades: de los 9 accidentes de 2026 solo tenía 4, '
-      + 'porque ahí únicamente llegan los que generaron incapacidad y alguien registró.',
+      + 'porque ahí únicamente llegan los que generaron incapacidad y alguien registró. '
+      + 'Los <strong>incidentes</strong> (los que no dejaron lesionado) se registran igual, pero '
+      + 'no suman en ningún índice: si contaran, registrar lo que casi pasa saldría caro.',
+    meta_nota: 'La meta sale de la matriz de indicadores de SST, que la escribe como 0,01; '
+      + 'en la escala de esta pantalla eso es 1%. Falta que SST lo confirme.',
   },
   9: {
     mide: 'De los que entraron en un mes, cuántos seguían a los 90 días.',
@@ -999,7 +1003,7 @@ const PersonalRotacion = {
     // accidentó". La severidad vive en la pantalla de Accidentalidad: mide
     // otra cosa (cuántos días costaron) y un solo accidente grave la dispara,
     // así que como número único del tablero diría más del caso que del mes.
-    { n: 8, nombre: 'Accidentalidad laboral', meta: 'Decreciente', unidad: '%', mejor: 'menor', fuente: 'accidentalidad' },
+    { n: 8, nombre: 'Accidentalidad laboral', meta: '≤ 1%', unidad: '%', mejor: 'menor', fuente: 'accidentalidad' },
     { n: 9, nombre: 'Retención de personal nuevo', meta: '≥ 90%', unidad: '%', mejor: 'mayor', fuente: 'retencion' },
     { n: 10, nombre: 'Rotación temprana del personal contratado', meta: '≤ 10%', unidad: '%', mejor: 'menor', fuente: 'temprana' },
   ],
@@ -1025,6 +1029,7 @@ const PersonalRotacion = {
       caja.innerHTML = `
         <div class="ind-ficha-meta">
           <span class="ind-ficha-rot">Meta</span><strong>${prEscapeHtml(meta)}</strong>
+          ${f.meta_nota ? `<p class="muted small">${prEscapeHtml(f.meta_nota)}</p>` : ''}
         </div>
         ${celda('Qué mide', prEscapeHtml(f.mide))}
         ${celda('Cómo se calcula', f.formula)}
@@ -1471,11 +1476,17 @@ const PersonalRotacion = {
   // «cumplimos» encima de un incumplimiento.
   //
   // QUE QUEDA POR FUERA DEL PROMEDIO
-  // El 8 (accidentalidad) tiene meta «Decreciente», que no es un número: no
-  // hay contra qué medirle un porcentaje, así que va aparte -- igual que en
-  // el informe de SST, donde la accidentalidad tampoco entra al promedio de
-  // gestión. Y un indicador sin un solo mes con dato tampoco entra: meterlo
-  // como cero afirmaría que no se cumplió, que es distinto de no saberlo.
+  // Un indicador sin un solo mes con dato no entra: meterlo como cero
+  // afirmaría que no se cumplió, que es distinto de no saberlo. Tampoco
+  // entra uno cuya meta no sea un número, porque no hay contra qué medirle
+  // un porcentaje.
+  //
+  // El 8 (accidentalidad) estuvo en ese segundo grupo mientras su meta decía
+  // «Decreciente». Desde que se le puso la meta real de SST (1% de
+  // frecuencia) sí entra, y conviene saber qué hace: viene cumpliéndola con
+  // holgura, así que mete un 100% al promedio y lo sube. No es un truco --
+  // es un indicador que se está cumpliendo -- pero sí significa que el
+  // general del año no es comparable con el de antes del cambio.
 
   // La meta numérica se saca del MISMO texto que se imprime en la columna
   // «Meta», no de un campo aparte: así no puede pasar que la tabla diga

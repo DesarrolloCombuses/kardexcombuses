@@ -89,3 +89,4 @@ kit_descomprimido/
 
 # El SQL que genera scripts/cargar_novedades.py lleva cedulas y nombres.
 carga_novedades.sql
+carga_accidentes.sql
