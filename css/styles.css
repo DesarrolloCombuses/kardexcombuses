@@ -841,6 +841,54 @@ tbody tr:hover { background: var(--slate-50); }
    para no estirarse a lo ancho de la celda; el tope evita que, en una
    ventana angosta, se salgan de su columna. */
 .tabla-gerencia .tag { max-width: 100%; white-space: normal; }
+
+/* Acciones de los planes de mejora: una tabla de verdad, que cabe entera.
+   El nombre y los participantes pasan de renglón y los botones van
+   apilados en su propia columna, siempre a la vista. */
+.tabla-acciones { table-layout: fixed; }
+.tabla-acciones th, .tabla-acciones td { white-space: normal; overflow-wrap: break-word; vertical-align: top; }
+.tabla-acciones .pm-accion-nombre { display: block; font-weight: 600; color: var(--slate-900); }
+.tabla-acciones .pm-detalle { display: block; margin-top: 0.2rem; font-size: 0.8rem; line-height: 1.4; color: var(--slate-500); }
+.tabla-acciones .tag { max-width: 100%; white-space: normal; }
+.tabla-acciones td:nth-child(3),
+.tabla-acciones td:nth-child(4) { font-variant-numeric: tabular-nums; }
+/* Anchos y relleno solo en pantalla de computador: en celular la tabla ya
+   se ve como tarjetas y estos valores le quitarían su formato. */
+@media (min-width: 641px) {
+  .tabla-acciones th, .tabla-acciones td { padding: 0.75rem 0.8rem; }
+  .tabla-acciones th:nth-child(1) { width: 25%; }
+  .tabla-acciones th:nth-child(2) { width: 28%; }
+  .tabla-acciones th:nth-child(3),
+  .tabla-acciones th:nth-child(4) { width: 10%; }
+  .tabla-acciones th:nth-child(5) { width: 13%; }
+  .tabla-acciones th:nth-child(6) { width: 14%; }
+}
+/* Ventana mediana: la etiqueta de estado ("CUMPLIDA EN PLAZO") y la fecha
+   no caben en el 10-12 %; se le quita a los participantes, que sí pueden
+   bajar de renglón. */
+@media (min-width: 641px) and (max-width: 900px) {
+  .tabla-acciones th, .tabla-acciones td { padding: 0.65rem 0.45rem; }
+  .tabla-acciones th:nth-child(1) { width: 22%; }
+  .tabla-acciones th:nth-child(2) { width: 20%; }
+  .tabla-acciones th:nth-child(3),
+  .tabla-acciones th:nth-child(4) { width: 13%; }
+  .tabla-acciones th:nth-child(5) { width: 17%; }
+  .tabla-acciones th:nth-child(6) { width: 15%; }
+  .tabla-acciones td:nth-child(3),
+  .tabla-acciones td:nth-child(4) { font-size: 0.8rem; }
+}
+/* Botones de dos en dos, con el de fotos a lo ancho arriba: apilados de a
+   uno hacían cada fila de cinco botones de alto. */
+.pm-botones { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem; }
+.pm-botones button { width: 100%; justify-content: center; padding-left: 0.4rem; padding-right: 0.4rem; }
+.pm-botones button[data-pm-fotos] { grid-column: 1 / -1; }
+@media (min-width: 641px) and (max-width: 900px) {
+  .pm-botones { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .pm-botones { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+  .pm-botones button { width: auto; }
+}
 @media (max-width: 900px) {
   .tabla-gerencia th, .tabla-gerencia td { padding: 0.6rem 0.5rem; }
   .tabla-gerencia td:nth-child(2) { white-space: normal; }

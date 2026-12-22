@@ -184,7 +184,7 @@ Router.register('planes-mejora', {
 
     const filas = acciones.length
       ? acciones.map((a) => this._filaAccion(a, hoy, puede)).join('')
-      : `<tr><td colspan="5" class="muted">Este plan todavía no tiene acciones.
+      : `<tr><td colspan="6" class="muted">Este plan todavía no tiene acciones.
            Sin acciones no entra al indicador: lo que se mide son las acciones.</td></tr>`;
 
     const estadoTag = p.estado === 'cerrado'
@@ -216,11 +216,12 @@ Router.register('planes-mejora', {
       </p>
 
       <div class="table-wrap">
-        <table>
+        <table class="tabla-acciones">
           <thead>
             <tr>
               <th>Acción</th>
-              <th>Vence</th>
+              <th>Participantes y detalle</th>
+              <th>Fecha</th>
               <th>Cerrada</th>
               <th>Estado</th>
               <th></th>
@@ -257,46 +258,58 @@ Router.register('planes-mejora', {
       : '';
 
     const repro = Number(a.veces_reprogramada) || 0;
-    // El responsable va aquí dentro y no en columna propia: con columna, la
-    // tabla se pasaba de ancho y los botones quedaban detrás de un scroll.
     const conFotos = !!a.actividad_id;
     const nFotos = Number(a.fotos) || 0;
+    // Cada dato en su renglón y en su columna: todo seguido en una línea
+    // ensanchaba la tabla y dejaba los botones detrás de un scroll.
     const detalle = [
-      a.responsable ? pmEscapeHtml(a.responsable) : '',
       a.observacion ? pmEscapeHtml(a.observacion) : '',
       a.empleado_nombre ? `Compromiso de ${pmEscapeHtml(a.empleado_nombre)}` : '',
       a.evidencia ? `Evidencia: ${pmEscapeHtml(a.evidencia)}` : '',
-      // La acción que se prueba con fotos dice cuántas tiene y qué le falta:
-      // una pendiente sin fotos es justo la que hay que ir a completar.
-      conFotos && a.estado === 'pendiente'
-        ? (nFotos ? `${nFotos} foto${nFotos === 1 ? '' : 's'}`
-                  : 'Sin fotos todavía: con la primera queda cumplida')
-        : '',
       repro ? `Reprogramada ${repro} ${repro === 1 ? 'vez' : 'veces'}`
         + (a.fecha_compromiso_original ? ` (era ${pmFecha(a.fecha_compromiso_original)})` : '') : '',
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean).join('<br>');
+
+    // La acción que se prueba con fotos dice cuántas tiene: la que dice "Sin
+    // fotos" es justo la que hay que ir a completar.
+    const fotosEstado = conFotos
+      ? `<span class="pm-detalle">${nFotos ? `${nFotos} foto${nFotos === 1 ? '' : 's'}` : 'Sin fotos todavía'}</span>`
+      : '';
 
     // El botón de fotos lo ve también quien solo consulta: la evidencia es
-    // justo lo que Gerencia quiere poder abrir.
-    const btnFotos = conFotos
-      ? `<button type="button" class="btn-secondary" data-pm-fotos="${a.id}">Fotos (${nFotos})</button> `
-      : '';
-    const acciones = btnFotos + (!puede ? '' : (a.estado === 'pendiente'
-      ? `<button type="button" class="btn-secondary" data-pm-cerrar="${a.id}">Cerrar</button>
-         <button type="button" class="btn-secondary" data-pm-reprogramar="${a.id}">Aplazar</button>
-         <button type="button" class="btn-secondary" data-pm-editar-accion="${a.id}">Editar</button>`
-      : `<button type="button" class="btn-secondary" data-pm-cerrar="${a.id}">Corregir</button>
-         <button type="button" class="btn-secondary" data-pm-reabrir="${a.id}">Reabrir</button>`))
-      + (this._puedeBorrar()
-        ? ` <button type="button" class="btn-secondary" data-pm-borrar-accion="${a.id}">Borrar</button>` : '');
+    // justo lo que Gerencia quiere poder abrir. Sin fotos y con permiso de
+    // editar va en verde, porque es lo único que le falta a esa acción.
+    const btnFotos = !conFotos ? ''
+      : (puede && !nFotos && a.estado === 'pendiente'
+        ? `<button type="button" class="btn-sm" data-pm-fotos="${a.id}">Subir fotos</button>`
+        : `<button type="button" class="btn-secondary btn-sm" data-pm-fotos="${a.id}">Fotos (${nFotos})</button>`);
+    const botones = [btnFotos];
+    if (puede) {
+      if (a.estado === 'pendiente') {
+        botones.push(`<button type="button" class="btn-secondary btn-sm" data-pm-cerrar="${a.id}">Cerrar</button>`,
+          `<button type="button" class="btn-secondary btn-sm" data-pm-reprogramar="${a.id}">Aplazar</button>`,
+          `<button type="button" class="btn-secondary btn-sm" data-pm-editar-accion="${a.id}">Editar</button>`);
+      } else {
+        botones.push(`<button type="button" class="btn-secondary btn-sm" data-pm-cerrar="${a.id}">Corregir</button>`,
+          `<button type="button" class="btn-secondary btn-sm" data-pm-reabrir="${a.id}">Reabrir</button>`);
+      }
+    }
+    if (this._puedeBorrar()) {
+      botones.push(`<button type="button" class="btn-secondary btn-sm" data-pm-borrar-accion="${a.id}">Borrar</button>`);
+    }
+    const acciones = botones.filter(Boolean).join('');
 
     return `
     <tr>
-      <td>${pmEscapeHtml(a.descripcion)}${detalle ? `<br><span class="muted">${detalle}</span>` : ''}</td>
-      <td>${pmFecha(a.fecha_compromiso)}</td>
-      <td>${a.fecha_verificacion ? pmFecha(a.fecha_verificacion) : '<span class="muted">—</span>'}</td>
-      <td>${tag}${motivoNoCuenta}</td>
-      <td style="white-space:nowrap">${acciones}</td>
+      <td data-label="Acción"><div>
+        <span class="pm-accion-nombre">${pmEscapeHtml(a.descripcion)}</span>
+        ${a.responsable ? `<span class="pm-detalle">${pmEscapeHtml(a.responsable)}</span>` : ''}
+      </div></td>
+      <td data-label="Participantes y detalle"><div>${detalle ? `<span class="pm-detalle">${detalle}</span>` : '<span class="muted">—</span>'}</div></td>
+      <td data-label="Fecha">${pmFecha(a.fecha_compromiso)}</td>
+      <td data-label="Cerrada">${a.fecha_verificacion ? pmFecha(a.fecha_verificacion) : '<span class="muted">—</span>'}</td>
+      <td data-label="Estado"><div>${tag}${motivoNoCuenta}${fotosEstado}</div></td>
+      <td>${acciones ? `<div class="pm-botones">${acciones}</div>` : ''}</td>
     </tr>`;
   },
 
