@@ -1928,18 +1928,25 @@ const DB = {
     return data;
   },
 
+  // conFotos: la acción se prueba con fotos, así que nace con su actividad
+  // en el módulo Actividades (ver sql/planes_actividades_fotos_2026-12-22.sql).
+  // Solo viaja cuando es true: mandar p_con_fotos a una base que todavía no
+  // tiene ese parámetro rompería también el guardado normal.
   async guardarAccionPlan({ id = null, planId = null, descripcion, responsable = null,
-                            employeeId = null, fechaCompromiso, observacion = null }) {
+                            employeeId = null, fechaCompromiso, observacion = null,
+                            conFotos = false }) {
+    const params = {
+      p_id: id,
+      p_plan_id: planId,
+      p_descripcion: descripcion,
+      p_responsable: responsable,
+      p_employee_id: employeeId,
+      p_fecha_compromiso: fechaCompromiso,
+      p_observacion: observacion,
+    };
+    if (conFotos) params.p_con_fotos = true;
     const { data, error } = await window.supabaseClient
-      .rpc('kardex_accion_guardar', {
-        p_id: id,
-        p_plan_id: planId,
-        p_descripcion: descripcion,
-        p_responsable: responsable,
-        p_employee_id: employeeId,
-        p_fecha_compromiso: fechaCompromiso,
-        p_observacion: observacion,
-      });
+      .rpc('kardex_accion_guardar', params);
     if (error) throw error;
     return data;
   },
@@ -2119,6 +2126,19 @@ const DB = {
       .single();
     if (error) throw error;
     return data;
+  },
+
+  // La acción del plan de mejora de la que esta actividad es evidencia, si la
+  // hay. Sin permiso de ver los planes la consulta vuelve vacía, y la
+  // pantalla simplemente no muestra la línea: es un dato de contexto, no uno
+  // cuya ausencia se pueda leer como "no hay".
+  async getAccionesDeActividad(actividadId) {
+    const { data, error } = await window.supabaseClient
+      .from('kardex_plan_acciones')
+      .select('id, descripcion, estado, fecha_compromiso, plan:kardex_planes_mejora(nombre, mes)')
+      .eq('actividad_id', actividadId);
+    if (error) throw error;
+    return data || [];
   },
 
   // Solo la fila; el archivo se queda en el bucket. Mismo criterio que las

@@ -126,6 +126,7 @@ Router.register('actividades', {
           <div class="detalle-sub">${acFormatFecha(actividad.fecha)}${actividad.descripcion ? ' — ' + acEscapeHtml(actividad.descripcion) : ''}</div>
         </div>
       </div>
+      <p class="callout ok hidden" id="ac-plan-vinculo" style="margin:0.6rem 0 0"></p>
 
       <div class="modal-section">
         <h3 class="modal-section-title">Fotos de la actividad</h3>
@@ -191,7 +192,35 @@ Router.register('actividades', {
     document.getElementById('ac-collage-btn').addEventListener('click', () => this._collage());
     document.getElementById('ac-galeria-picker').classList.toggle('hidden', !acPuede('agregar'));
 
-    await Promise.all([this._cargarRegistros(), this._cargarGaleria()]);
+    await Promise.all([this._cargarRegistros(), this._cargarGaleria(), this._pintarVinculoPlan()]);
+  },
+
+  // Si la actividad es la evidencia de una acción de un plan de mejora
+  // (indicador 5), se dice aquí: subir la primera foto la deja cumplida, y
+  // quien sube fotos desde este módulo tiene que saber que eso cuenta.
+  async _pintarVinculoPlan() {
+    const caja = document.getElementById('ac-plan-vinculo');
+    if (!caja || !this._actividadAbierta) return;
+    let acciones = [];
+    try {
+      acciones = await DB.getAccionesDeActividad(this._actividadAbierta.id);
+    } catch (err) {
+      acciones = [];
+    }
+    if (!acciones.length) {
+      caja.classList.add('hidden');
+      return;
+    }
+    caja.innerHTML = acciones.map((x) => {
+      const plan = x.plan && x.plan.nombre ? ` del plan «${acEscapeHtml(x.plan.nombre)}»` : '';
+      const estado = x.estado === 'cumplida'
+        ? 'ya está <strong>cumplida</strong>: estas fotos son su evidencia.'
+        : x.estado === 'no_cumplida'
+          ? 'se cerró como no cumplida.'
+          : 'está <strong>pendiente</strong>: con la primera foto queda cumplida en la fecha de la actividad.';
+      return `Esta actividad es la evidencia de una acción${plan} (planes de mejora, indicador 5). La acción ${estado}`;
+    }).join('<br>');
+    caja.classList.remove('hidden');
   },
 
   // ---- Tira de miniaturas del listado ------------------------------------
@@ -433,6 +462,7 @@ Router.register('actividades', {
     } finally {
       Loading.hide();
       await this._cargarGaleria();
+      await this._pintarVinculoPlan();
     }
   },
 
@@ -442,6 +472,7 @@ Router.register('actividades', {
     try {
       await DB.borrarFotoActividad(id);
       await this._cargarGaleria();
+      await this._pintarVinculoPlan();
     } catch (err) {
       const msg = document.getElementById('ac-galeria-msg');
       msg.textContent = acMensajeFotos(err);

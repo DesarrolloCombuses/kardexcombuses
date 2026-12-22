@@ -329,7 +329,9 @@ const PR_FICHAS = {
     origen: '<strong>Planes de mejora</strong>. Cerrar tarde y cerrar sin evidencia cuentan los dos '
       + 'como incumplimiento, pero salen en columnas distintas porque son problemas distintos: uno '
       + 'de tiempo y otro de soporte. Las reprogramadas se cuentan debajo del mes, para que un '
-      + '100% conseguido corriendo plazos no se lea igual que uno limpio.',
+      + '100% conseguido corriendo plazos no se lea igual que uno limpio. Cuando la acción es una '
+      + 'actividad (un compartir, una capacitación, una entrega), su evidencia son las <strong>fotos de '
+      + 'la actividad</strong>: la primera foto la deja cumplida en la fecha de la actividad.',
   },
   6: {
     mide: 'Cuánto se demora llenar una vacante desde que se aprueba.',

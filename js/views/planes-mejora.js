@@ -37,6 +37,14 @@ function pmHoyIso() {
   return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
 }
 
+function pmMensajeFotos(err) {
+  const m = String((err && err.message) || err || '');
+  if (/permission denied|row-level security|policy|Unauthorized|42501/i.test(m)) {
+    return 'Tu cuenta no tiene permiso para subir fotos a esta actividad.';
+  }
+  return m || 'No se pudo completar.';
+}
+
 Router.register('planes-mejora', {
   title: 'Planes de mejora',
 
@@ -164,7 +172,8 @@ Router.register('planes-mejora', {
     document.getElementById('pm-nota').textContent =
       'Indicador 5 = acciones que vencían en el mes cerradas en plazo y con evidencia ÷ acciones que vencían en el mes. '
       + 'Cerrar una acción después de su fecha de compromiso cuenta como incumplimiento, y marcarla cumplida sin evidencia no cuenta. '
-      + 'Reprogramar mueve la acción al mes nuevo: por eso se cuenta aparte, para que un 100% logrado moviendo fechas no se lea como un 100% limpio.'
+      + 'Reprogramar mueve la acción al mes nuevo: por eso se cuenta aparte, para que un 100% logrado moviendo fechas no se lea como un 100% limpio. '
+      + 'Las acciones que se prueban con fotos quedan cumplidas con la primera foto de su actividad, en la fecha de la actividad.'
       + (curso ? ' El mes en curso todavía tiene acciones con plazo por delante, así que su porcentaje va a cambiar.' : '');
   },
 
@@ -250,20 +259,34 @@ Router.register('planes-mejora', {
     const repro = Number(a.veces_reprogramada) || 0;
     // El responsable va aquí dentro y no en columna propia: con columna, la
     // tabla se pasaba de ancho y los botones quedaban detrás de un scroll.
+    const conFotos = !!a.actividad_id;
+    const nFotos = Number(a.fotos) || 0;
     const detalle = [
       a.responsable ? pmEscapeHtml(a.responsable) : '',
+      a.observacion ? pmEscapeHtml(a.observacion) : '',
       a.empleado_nombre ? `Compromiso de ${pmEscapeHtml(a.empleado_nombre)}` : '',
       a.evidencia ? `Evidencia: ${pmEscapeHtml(a.evidencia)}` : '',
+      // La acción que se prueba con fotos dice cuántas tiene y qué le falta:
+      // una pendiente sin fotos es justo la que hay que ir a completar.
+      conFotos && a.estado === 'pendiente'
+        ? (nFotos ? `${nFotos} foto${nFotos === 1 ? '' : 's'}`
+                  : 'Sin fotos todavía: con la primera queda cumplida')
+        : '',
       repro ? `Reprogramada ${repro} ${repro === 1 ? 'vez' : 'veces'}`
         + (a.fecha_compromiso_original ? ` (era ${pmFecha(a.fecha_compromiso_original)})` : '') : '',
     ].filter(Boolean).join(' · ');
 
-    const acciones = !puede ? '' : (a.estado === 'pendiente'
+    // El botón de fotos lo ve también quien solo consulta: la evidencia es
+    // justo lo que Gerencia quiere poder abrir.
+    const btnFotos = conFotos
+      ? `<button type="button" class="btn-secondary" data-pm-fotos="${a.id}">Fotos (${nFotos})</button> `
+      : '';
+    const acciones = btnFotos + (!puede ? '' : (a.estado === 'pendiente'
       ? `<button type="button" class="btn-secondary" data-pm-cerrar="${a.id}">Cerrar</button>
          <button type="button" class="btn-secondary" data-pm-reprogramar="${a.id}">Aplazar</button>
          <button type="button" class="btn-secondary" data-pm-editar-accion="${a.id}">Editar</button>`
       : `<button type="button" class="btn-secondary" data-pm-cerrar="${a.id}">Corregir</button>
-         <button type="button" class="btn-secondary" data-pm-reabrir="${a.id}">Reabrir</button>`)
+         <button type="button" class="btn-secondary" data-pm-reabrir="${a.id}">Reabrir</button>`))
       + (this._puedeBorrar()
         ? ` <button type="button" class="btn-secondary" data-pm-borrar-accion="${a.id}">Borrar</button>` : '');
 
@@ -288,7 +311,8 @@ Router.register('planes-mejora', {
   _click(e) {
     const btn = e.target.closest('button[data-pm-editar-plan], button[data-pm-nueva-accion],'
       + 'button[data-pm-borrar-plan], button[data-pm-cerrar], button[data-pm-reprogramar],'
-      + 'button[data-pm-editar-accion], button[data-pm-reabrir], button[data-pm-borrar-accion]');
+      + 'button[data-pm-editar-accion], button[data-pm-reabrir], button[data-pm-borrar-accion],'
+      + 'button[data-pm-fotos]');
     if (!btn) return;
     const d = btn.dataset;
     if (d.pmEditarPlan) return this._abrirPlan(d.pmEditarPlan);
@@ -302,11 +326,139 @@ Router.register('planes-mejora', {
     }
     if (d.pmReabrir) return this._mover(d.pmReabrir, 'pendiente');
     if (d.pmBorrarAccion) return this._borrarAccion(d.pmBorrarAccion);
+    if (d.pmFotos) return this._abrirFotos(d.pmFotos);
     return undefined;
   },
 
   _cerrarModal() {
     document.getElementById('modal-backdrop').classList.add('hidden');
+    document.getElementById('modal-box').classList.remove('modal-wide');
+  },
+
+  // ---- Fotos de la actividad ----------------------------------------------
+  // Las fotos viven en la galería del módulo Actividades (una sola copia):
+  // aquí se ven y se suben sin salir del plan. La primera foto deja la
+  // acción cumplida en la fecha de la actividad -- lo hace la base de datos,
+  // no esta pantalla (sql/planes_actividades_fotos_2026-12-22.sql).
+  async _abrirFotos(id, aviso = null) {
+    const a = this._accionPorId(id);
+    if (!a || !a.actividad_id) return;
+    const puede = this._puedeEditar();
+    const fechaAct = a.actividad_fecha || a.fecha_compromiso;
+    const futura = String(fechaAct) > pmHoyIso();
+
+    let estado;
+    if (a.estado === 'cumplida' && a.cuenta_en_el_indicador) {
+      estado = `Cumplida en plazo el ${pmFecha(a.fecha_verificacion)}: estas fotos son su evidencia.`;
+    } else if (a.estado === 'cumplida') {
+      estado = 'Cumplida, pero no cuenta para el indicador (se cerró después de su fecha).';
+    } else if (a.estado === 'no_cumplida') {
+      estado = 'Cerrada como no cumplida.';
+    } else if (futura) {
+      estado = `La actividad es el ${pmFecha(fechaAct)}. Las fotos que se suban desde ese día la dejan cumplida.`;
+    } else {
+      estado = `Pendiente: con la primera foto queda cumplida el ${pmFecha(fechaAct)}, que es la fecha de la actividad.`;
+    }
+
+    document.getElementById('modal-box').classList.add('modal-wide');
+    document.getElementById('modal-body').innerHTML = `
+      <div class="modal-header">
+        <span class="modal-header-fecha">Fotos de la actividad</span>
+      </div>
+      <div class="modal-section">
+        <p class="prose-p"><strong>${pmEscapeHtml(a.descripcion)}</strong> · ${pmFecha(fechaAct)}</p>
+        ${a.observacion ? `<p class="empty-note">${pmEscapeHtml(a.observacion)}</p>` : ''}
+        <p class="empty-note">${estado}</p>
+        ${puede ? `
+        <label class="file-picker" for="pm-fotos-input">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M3.5 14.5V5.5a1 1 0 011-1h11a1 1 0 011 1v9a1 1 0 01-1 1h-11a1 1 0 01-1-1z" stroke="currentColor" stroke-width="1.5"/><path d="M3.5 12.5l3.2-3a1 1 0 011.3 0l3 2.8M12 10.6l1.4-1.2a1 1 0 011.3 0l1.8 1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12.6" cy="7.6" r="1.1" stroke="currentColor" stroke-width="1.3"/></svg>
+          Agregar fotos
+        </label>
+        <input type="file" id="pm-fotos-input" accept="image/*" multiple class="hidden" />` : ''}
+        <p id="pm-fotos-msg" class="form-msg${aviso ? ` ${aviso.tipo}` : ''}">${aviso ? pmEscapeHtml(aviso.texto) : ''}</p>
+        <div id="pm-fotos-galeria" class="ac-collage"><p class="empty-note">Cargando las fotos…</p></div>
+        <p class="empty-note">Son las mismas fotos de la actividad en el módulo Actividades: allá se arma el collage y se quitan las que sobren.</p>
+      </div>`;
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    const input = document.getElementById('pm-fotos-input');
+    if (input) input.addEventListener('change', (e) => this._subirFotos(a, e));
+    await this._pintarFotos(a);
+  },
+
+  async _pintarFotos(a) {
+    const caja = document.getElementById('pm-fotos-galeria');
+    if (!caja) return;
+    try {
+      const fotos = await DB.getFotosActividad(a.actividad_id);
+      this._fotosAbiertas = fotos;
+      if (!fotos.length) {
+        caja.innerHTML = '<p class="empty-note">Esta actividad todavía no tiene fotos.</p>';
+        return;
+      }
+      const urls = await DB.getSignedUrls('actividades-fotos', fotos.map((f) => f.storage_path));
+      caja.innerHTML = fotos.map((f, i) => `
+        <figure class="ac-foto">
+          <img src="${urls[f.storage_path] || ''}" loading="lazy" data-pm-ver
+               alt="${pmEscapeHtml(f.descripcion || `Foto ${i + 1} de la actividad`)}" />
+          ${f.descripcion ? `<figcaption>${pmEscapeHtml(f.descripcion)}</figcaption>` : ''}
+        </figure>`).join('');
+      caja.querySelectorAll('[data-pm-ver]').forEach((img) => {
+        img.addEventListener('click', () => this._verFoto(img.src, img.alt));
+      });
+    } catch (err) {
+      caja.innerHTML = `<p class="empty-note">${pmEscapeHtml(pmMensajeFotos(err))}</p>`;
+    }
+  },
+
+  async _subirFotos(a, e) {
+    const archivos = [...(e.target.files || [])];
+    e.target.value = '';
+    if (!archivos.length) return;
+    const base = (this._fotosAbiertas || []).length;
+    let subidas = 0;
+    let aviso;
+    Loading.show(`Subiendo 1 de ${archivos.length}…`);
+    try {
+      // De a una, como en Actividades: si la quinta falla, las cuatro
+      // anteriores quedan guardadas.
+      for (const file of archivos) {
+        Loading.setMessage(`Subiendo ${subidas + 1} de ${archivos.length}…`);
+        await DB.subirFotoActividad({ actividadId: a.actividad_id, file, orden: base + subidas });
+        subidas += 1;
+      }
+      aviso = { tipo: 'success', texto: `${subidas} foto(s) agregada(s).` };
+    } catch (err) {
+      aviso = {
+        tipo: 'error',
+        texto: subidas
+          ? `Se subieron ${subidas} de ${archivos.length}. La siguiente falló: ${pmMensajeFotos(err)}`
+          : pmMensajeFotos(err),
+      };
+    } finally {
+      Loading.hide();
+    }
+    // La primera foto pudo cerrar la acción: se recarga el plan para que la
+    // fila y el porcentaje del mes lo digan, y se vuelve a abrir la galería.
+    await this._load();
+    await this._abrirFotos(a.id, aviso);
+  },
+
+  _verFoto(src, alt) {
+    const previo = document.getElementById('ac-lightbox');
+    if (previo) previo.remove();
+    const caja = document.createElement('div');
+    caja.id = 'ac-lightbox';
+    caja.className = 'ac-lightbox';
+    caja.innerHTML = `<img src="${src}" alt="${pmEscapeHtml(alt || '')}" /><button type="button" class="ac-lightbox-cerrar" aria-label="Cerrar">×</button>`;
+    const cerrar = () => {
+      caja.remove();
+      document.removeEventListener('keydown', alTeclear);
+    };
+    const alTeclear = (ev) => { if (ev.key === 'Escape') cerrar(); };
+    caja.addEventListener('click', cerrar);
+    document.addEventListener('keydown', alTeclear);
+    document.body.appendChild(caja);
   },
 
   _abrirPlan(id) {
@@ -428,6 +580,12 @@ Router.register('planes-mejora', {
           <label>Observación
             <input type="text" id="pm-a-obs" value="${pmEscapeHtml(a ? (a.observacion || '') : '')}" placeholder="Opcional" />
           </label>
+          ${a && a.actividad_id
+            ? `<p class="empty-note">Se prueba con las fotos de la actividad «${pmEscapeHtml(a.actividad_nombre || a.descripcion)}» del módulo Actividades. Si corriges aquí el nombre o la fecha, la actividad se corrige igual.</p>`
+            : `<label class="checkbox-label">
+                 <input type="checkbox" id="pm-a-fotos" />
+                 Se prueba con fotos: crea también la actividad en el módulo Actividades, para subirle las fotos
+               </label>`}
           ${a && a.estado !== 'pendiente'
             ? '<p class="empty-note">La fecha de compromiso no se puede cambiar aquí porque la acción ya está cerrada: reábrela, o usa "Reprogramar" si se corrió el plazo.</p>'
             : ''}
@@ -458,6 +616,7 @@ Router.register('planes-mejora', {
           responsable: document.getElementById('pm-a-resp').value.trim() || null,
           fechaCompromiso: fecha,
           observacion: document.getElementById('pm-a-obs').value.trim() || null,
+          conFotos: !!(document.getElementById('pm-a-fotos') || {}).checked,
         });
         this._cerrarModal();
         await this._load();
