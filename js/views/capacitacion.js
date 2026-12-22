@@ -344,7 +344,14 @@ Router.register('capacitacion', {
           <td>${capEscapeHtml(capMesLargo(f.mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
           <td>${f.ingresaron}</td>
           <td>${f.capacitados}</td>
-          <td>${f.pendientes}</td>
+          <td>${f.pendientes}${
+            // Los que entraron hoy no están atrasados: la inducción vence el
+            // día de ingreso y la constancia la crea el sistema a la 1 a. m.
+            // Con sql/indicadores_solo_lo_vencido_2026-12-22.sql no entran al
+            // porcentaje hasta mañana; sin ese arreglo no llega la columna.
+            Number(f.por_vencer) > 0
+              ? ` <span class="muted" style="font-size:0.78rem">(${f.por_vencer} de hoy, se cuentan desde mañana)</span>`
+              : ''}</td>
           <td>${f.dias_promedio === null || f.dias_promedio === undefined
             ? '<span class="muted" title="Ninguna inducción de ese mes tiene fecha real: todas vienen del cargue en bloque.">—</span>'
             : `${String(f.dias_promedio).replace('.', ',')}${

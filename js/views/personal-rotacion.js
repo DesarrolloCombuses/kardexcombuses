@@ -310,7 +310,9 @@ const PR_FICHAS = {
     origen: 'Las evaluaciones registradas en <strong>Evaluaciones de desempeño</strong>. Quién '
       + 'evalúa a quién sale del organigrama, no se digita. Las que hoy no tienen a quién '
       + 'pedírselas se cuentan en columna aparte: no es lo mismo que un jefe no evalúe a que no '
-      + 'haya jefe que evalúe.',
+      + 'haya jefe que evalúe. <strong>Se mide desde diciembre de 2026</strong>, el primer mes completo '
+      + 'con el módulo. Y el mes en curso no tiene porcentaje hasta el último día: antes de esa fecha '
+      + 'ninguna evaluación ha vencido, así que no hay nada que juzgar todavía.',
   },
   4: {
     mide: 'Si la evaluación de período de prueba se hizo a tiempo para poder decidir la renovación.',
@@ -347,6 +349,8 @@ const PR_FICHAS = {
       + 'crea la constancia a cada ingreso una vez al día. La constancia individual sigue siendo la '
       + '<strong>planilla firmada que reposa en el archivo físico</strong>; la del ERP lleva la fecha '
       + 'de ingreso y queda marcada como cargue en bloque, por eso no entra en el promedio de días. '
+      + 'Quien entró hoy se cuenta desde mañana: la inducción vence el día de ingreso y la constancia '
+      + 'se crea a la 1 a. m. '
       + '<strong>Este indicador dará 100% todos los meses</strong>, y eso no es un logro del mes: es '
       + 'la política, que no cambia. Lo que sí podrá salir mal — y medirse de verdad — son las '
       + 'capacitaciones con prueba, cuando entren al ERP.',
@@ -1092,6 +1096,95 @@ const PersonalRotacion = {
     return null;
   },
 
+  // Por qué un indicador no tiene valor en un mes, cuando se sabe. Un null
+  // del tablero puede querer decir tres cosas muy distintas, y una raya muda
+  // las pinta iguales:
+  //   - 'plazo': hay compromisos, pero ninguno ha vencido. No es ni
+  //     cumplimiento ni incumplimiento TODAVÍA, y si no se hacen a tiempo lo
+  //     será. Es la que más importa decir, porque sacarla del promedio sin
+  //     avisar se lee como "todo bien".
+  //   - 'sin_medicion': el mes es anterior a que existiera dónde registrarlo.
+  //   - 'sin_registro': nadie ha cargado nada (accidentalidad).
+  // Desde sql/indicadores_solo_lo_vencido_2026-12-22.sql las funciones de
+  // los indicadores 3, 4, 5 y 7 solo juzgan lo que ya venció y traen la
+  // columna `vencieron`. Si la base todavía no tiene ese arreglo, la columna
+  // no llega y esto devuelve null: la pantalla queda como estaba.
+  _motivoSinValor(fuente, key) {
+    if (!fuente || !key) return null;
+    const delMes = (lista) => (lista || []).find(
+      (m) => String(m.mes || '').slice(0, 7) === key);
+    const n = (v) => Number(v) || 0;
+    const plural = (k, uno, varios) => `${k} ${k === 1 ? uno : varios}`;
+    // "31 de diciembre", sin el año: el mes ya está en la fila.
+    const finDeMes = () => {
+      const [a, m] = key.split('-').map(Number);
+      const d = new Date(a, m, 0);
+      return d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
+    };
+
+    if (fuente === 'evaluaciones') {
+      const f = delMes(this._evaluacionesMeses);
+      if (!f || f.vencieron === undefined) return null;
+      if (f.antes_del_corte) {
+        return {
+          tipo: 'sin_medicion',
+          corto: 'Se mide desde diciembre de 2026',
+          largo: 'la medición empieza en diciembre de 2026, el primer mes completo con el módulo '
+            + 'de evaluaciones (se creó el 29 de noviembre)',
+        };
+      }
+      if (n(f.vencieron) === 0 && n(f.debian) > 0) {
+        const hechas = n(f.en_plazo) + n(f.tarde);
+        return {
+          tipo: 'plazo',
+          corto: `Van ${hechas} de ${n(f.debian)} · vence el ${finDeMes()}`,
+          largo: `van ${hechas} de ${n(f.debian)} evaluaciones y el plazo vence el ${finDeMes()}`,
+        };
+      }
+      return null;
+    }
+    if (fuente === 'planes' || fuente === 'contratos') {
+      const f = delMes(fuente === 'planes' ? this._planesMeses : this._evalMeses);
+      if (!f || f.vencieron === undefined) return null;
+      if (n(f.vencieron) === 0 && n(f.debian) > 0) {
+        const cosa = fuente === 'planes'
+          ? plural(n(f.debian), 'acción', 'acciones')
+          : plural(n(f.debian), 'evaluación de contrato', 'evaluaciones de contrato');
+        return {
+          tipo: 'plazo',
+          corto: 'Ninguna ha vencido todavía',
+          largo: `tiene ${cosa} en el mes y ninguna ha vencido todavía`,
+        };
+      }
+      return null;
+    }
+    if (fuente === 'capacitacion') {
+      const f = delMes(this._capacitacionMeses);
+      if (!f || f.vencieron === undefined) return null;
+      if (n(f.vencieron) === 0 && n(f.por_vencer) > 0) {
+        return {
+          tipo: 'plazo',
+          corto: 'Los ingresos son de hoy',
+          largo: `${plural(n(f.por_vencer), 'persona ingresó', 'personas ingresaron')} hoy y la `
+            + 'inducción vence el día de ingreso: se cuentan desde mañana',
+        };
+      }
+      return null;
+    }
+    if (fuente === 'accidentalidad') {
+      const f = (this._accidentalidadMeses || []).find((m) => m.mes === key);
+      if (f && f.sin_registro) {
+        return {
+          tipo: 'sin_registro',
+          corto: 'Sin accidentes registrados',
+          largo: 'todavía no hay accidentes registrados en el ERP',
+        };
+      }
+      return null;
+    }
+    return null;
+  },
+
   _mesAnterior(key) {
     const [a, m] = key.split('-').map(Number);
     const d = new Date(a, m - 2, 1);
@@ -1572,6 +1665,9 @@ const PersonalRotacion = {
         valor,
         mesesConDato: celdas.length,
         todoMedido: celdas.length > 0 && celdas.every((c) => c.fuente === 'medido'),
+        // Sin ningún mes con dato, el porqué se busca en el mes de corte: es
+        // el último del rango y el que decide si el plazo sigue abierto.
+        motivo: valor === null ? this._motivoSinValor(ind.fuente, corte) : null,
         cumple: (valor === null || metaNum === null)
           ? null
           : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum),
@@ -1635,6 +1731,7 @@ const PersonalRotacion = {
         // para lo mismo terminan en dos pinturas que se contradicen.
         mesesConDato: valor === null ? 0 : 1,
         todoMedido: c.fuente === 'medido',
+        motivo: valor === null ? this._motivoSinValor(ind.fuente, key) : null,
         cumple: (valor === null || metaNum === null)
           ? null
           : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum),
@@ -1775,7 +1872,7 @@ const PersonalRotacion = {
     // ---- La tabla: de dónde sale cada sumando ----
     tbody.innerHTML = filas.map((f) => {
       const resultado = f.valor === null
-        ? vacia
+        ? (f.motivo ? `<span class="muted">${prEscapeHtml(f.motivo.corto)}</span>` : vacia)
         : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2))
           // El aviso va en renglón aparte y no pegado al número: pegado
           // ensancha la columna del resultado y aprieta a las demás.
@@ -1788,6 +1885,15 @@ const PersonalRotacion = {
       let cumplimiento = vacia;
       if (f.metaNum === null) {
         cumplimiento = '<span class="muted">Se analiza aparte</span>';
+      } else if (f.cumplMostrado === null && f.motivo && f.motivo.tipo === 'plazo') {
+        // Ni "Cumple" ni "No cumple": todavía no venció. La etiqueta va en
+        // ámbar y no en gris porque es lo único de la tabla que todavía se
+        // puede cambiar.
+        cumplimiento = '<span class="tag pendiente" style="display:block; width:max-content">'
+          + 'Plazo abierto</span>';
+      } else if (f.cumplMostrado === null && f.motivo) {
+        cumplimiento = '<span class="tag anulado-tag" style="display:block; width:max-content">'
+          + 'Sin medición</span>';
       } else if (f.cumplMostrado !== null) {
         // El veredicto va debajo del porcentaje y no al lado para que la
         // columna quepa sin scroll horizontal en una pantalla angosta:
@@ -1847,12 +1953,27 @@ const PersonalRotacion = {
         + 'Su meta no es un número contra el cual medir un porcentaje de cumplimiento, así que no entra '
         + `al promedio de gestión. ${valores}.</span></p>`);
     }
-    if (sinDato.length) {
+    // Los de plazo abierto van primero y en su propio recuadro: son los
+    // únicos que todavía se pueden cambiar, y si se mezclaran con los "sin
+    // dato" el que lee concluiría que no hay nada que hacer.
+    const abiertos = sinDato.filter((f) => f.motivo && f.motivo.tipo === 'plazo');
+    const sinDatoReal = sinDato.filter((f) => !(f.motivo && f.motivo.tipo === 'plazo'));
+    if (abiertos.length) {
+      trozos.push('<p class="callout warn"><span><strong>Con plazo abierto: todavía no se juzgan</strong>'
+        + abiertos.map((f) => `${f.n}. ${prEscapeHtml(f.nombre)}: ${prEscapeHtml(f.motivo.largo)}.`).join(' ')
+        + ' Lo que no ha vencido no cuenta ni como cumplido ni como incumplido, así que no entra al '
+        + `promedio. <strong>Cuando venza, entra</strong>: lo que no esté hecho para esa fecha contará `
+        + 'como incumplido.</span></p>');
+    }
+    if (sinDatoReal.length) {
+      const porque = sinDatoReal.filter((f) => f.motivo)
+        .map((f) => `el ${f.n}, porque ${prEscapeHtml(f.motivo.largo)}`);
       trozos.push('<p class="callout warn"><span><strong>Fuera del promedio por falta de dato</strong>'
-        + `${sinDato.length === 1 ? 'El indicador' : 'Los indicadores'} ${lista(sinDato.map((f) => f.n))} `
+        + `${sinDatoReal.length === 1 ? 'El indicador' : 'Los indicadores'} ${lista(sinDatoReal.map((f) => f.n))} `
         + (esMes
-          ? `${sinDato.length === 1 ? 'no tiene' : 'no tienen'} dato en ${prEtiquetaMesLarga(periodo)}. `
-          : `${sinDato.length === 1 ? 'no tiene' : 'no tienen'} ningún mes con dato en el año corrido. `)
+          ? `${sinDatoReal.length === 1 ? 'no tiene' : 'no tienen'} dato en ${prEtiquetaMesLarga(periodo)}. `
+          : `${sinDatoReal.length === 1 ? 'no tiene' : 'no tienen'} ningún mes con dato en el año corrido. `)
+        + (porque.length ? `Se sabe por qué en ${porque.length === 1 ? 'uno' : 'algunos'}: ${porque.join('; ')}. ` : '')
         + 'Contarlo como cero diría que no se cumplió, que no es lo mismo que no saberlo.</span></p>');
     }
     cajaAparte.innerHTML = trozos.join('');
@@ -2077,7 +2198,10 @@ const PersonalRotacion = {
       + 'la evaluación ya no sirve para decidir si se renueva. '
       + 'El denominador son solo los contratos que TIENEN fecha interna: al que no se le puso, no se le exige y no se cuenta. '
       + (curso && Number(curso.pendientes_por_vencer) > 0
-        ? `El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a subir.`
+        ? (curso.vencieron !== undefined
+          ? `El mes en curso tiene ${curso.pendientes_por_vencer} con plazo por delante: no entran al `
+            + 'porcentaje hasta que venzan, ni como cumplidos ni como incumplidos.'
+          : `El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a subir.`)
         : '');
   },
 
@@ -2126,13 +2250,20 @@ const PersonalRotacion = {
     // sí se invierten porque vienen al revés.
     tbody.innerHTML = filas.map((f) => {
       const pct = f.pct === null || f.pct === undefined ? null : Number(f.pct);
-      const tag = pct === null
-        ? '<span class="muted">—</span>'
-        : `<span class="tag ${pct >= 100 ? 'activo' : 'pendiente'}">${dec(pct)}%</span>`;
+      // Con el arreglo de sql/indicadores_solo_lo_vencido_2026-12-22.sql
+      // llegan `vencieron` y `antes_del_corte`. Sin él, se pinta como antes.
+      const nuevo = f.vencieron !== undefined;
+      const antes = nuevo && !!f.antes_del_corte;
+      const abierto = nuevo && !antes && pct === null && (Number(f.debian) || 0) > 0;
+      let tag;
+      if (antes) tag = '<span class="tag anulado-tag">Sin medición</span>';
+      else if (abierto) tag = '<span class="tag pendiente">Plazo abierto</span>';
+      else if (pct === null) tag = '<span class="muted">—</span>';
+      else tag = `<span class="tag ${pct >= 100 ? 'activo' : 'pendiente'}">${dec(pct)}%</span>`;
       const sinEval = Number(f.sin_evaluador) || 0;
       const mes = String(f.mes || '').slice(0, 7);
       return `
-      <tr>
+      <tr${antes ? ' class="fila-apagada"' : ''}>
         <td>${prEscapeHtml(prEtiquetaMesLarga(mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
         <td>${Number(f.debian) || 0}</td>
         <td>${Number(f.en_plazo) || 0}</td>
@@ -2156,7 +2287,19 @@ const PersonalRotacion = {
         ? ` Este mes hay ${sinEvalCurso} evaluaciones que hoy no tienen a quién pedírselas.`
         : '')
       + (curso && Number(curso.pendientes) > 0
-        ? ' El mes en curso todavía está dentro del plazo, así que su porcentaje va a cambiar.'
+        ? (curso.vencieron !== undefined
+          // Todas las del mes vencen el mismo día, así que hasta ese día no
+          // hay ninguna que juzgar. El avance se dice para que el "Plazo
+          // abierto" no se lea como "va bien".
+          ? ` El mes en curso no tiene porcentaje todavía: todas sus evaluaciones vencen el último día `
+            + 'del mes y hasta entonces ninguna se cuenta, ni como hecha ni como faltante. '
+            + `Van ${(Number(curso.en_plazo) || 0) + (Number(curso.tarde) || 0)} de `
+            + `${Number(curso.debian) || 0}; las que falten ese día contarán como incumplidas.`
+          : ' El mes en curso todavía está dentro del plazo, así que su porcentaje va a cambiar.')
+        : '')
+      + (filas.some((f) => f.antes_del_corte)
+        ? ' Los meses anteriores a diciembre de 2026 no se miden: el módulo de evaluaciones se creó '
+          + 'el 29 de noviembre, y antes no había dónde registrarlas.'
         : '');
   },
 
@@ -2232,7 +2375,10 @@ const PersonalRotacion = {
       + 'Las reprogramadas se cuentan debajo del mes: mover la fecha saca la acción del mes en que vencía, '
       + 'y sin esa cuenta un 100% conseguido corriendo plazos se leería igual que uno limpio.'
       + (curso && Number(curso.pendientes_por_vencer) > 0
-        ? ` El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a cambiar.`
+        ? (curso.vencieron !== undefined
+          ? ` El mes en curso tiene ${curso.pendientes_por_vencer} con plazo por delante: no entran al `
+            + 'porcentaje hasta que venzan, ni como cumplidas ni como incumplidas.'
+          : ` El mes en curso todavía tiene ${curso.pendientes_por_vencer} con plazo por delante, así que su porcentaje va a cambiar.`)
         : '');
   },
 
@@ -2504,7 +2650,18 @@ const PersonalRotacion = {
         ? ` De los ${hechos} capacitados, ${bloque} se registraron en bloque a partir del programa `
           + 'de inducción: ahí la fecha es la de ingreso, no la de la planilla, así que esas '
           + 'personas no entran en el promedio de días. El paréntesis dice sobre cuántas se calculó.'
-        : '');
+        : '')
+      + (() => {
+        // Quien entró hoy no puede estar atrasado: la inducción vence el día
+        // de ingreso y la constancia la crea el sistema a la 1 a. m.
+        const hoy = (filas || []).find((f) => f.mes_en_curso);
+        const k = hoy ? Number(hoy.por_vencer) || 0 : 0;
+        return k > 0
+          ? ` ${k === 1 ? 'Una persona ingresó' : `${k} personas ingresaron`} hoy: la inducción vence el `
+            + 'día de ingreso, así que se cuentan desde mañana, cuando el sistema ya les haya creado la '
+            + 'constancia (lo hace a la 1 a. m.).'
+          : '';
+      })();
   },
 
   _tramosAntiguedad(egresos) {
