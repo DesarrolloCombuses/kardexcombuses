@@ -53,6 +53,19 @@ function prNormalizaMotivo(motivo) {
   return t;
 }
 
+// Una ficha cerrada con motivo "ERROR" o "DUPLICADO" no es una salida: es un
+// registro creado por equivocación o repetido, y la persona (si existe) ya
+// está contada en su otra ficha. En diciembre de 2026 había una "ERROR" con
+// fecha de salida (sola ponía a un área pequeña en 33% de rotación), una
+// "ESTA DUPLICADO" y 172 "DUPLICADO -- MISMO EMPLEADO QUE..." de la fusión de
+// septiembre, que sin salida ni ingreso inflaban el aviso de "gente que ya no
+// está y no se sabe cuándo entró". No cuentan como egreso, planta ni ingreso.
+// "ERROR" se compara entero y "DUPLICADO" por el arranque del texto, no por
+// "contiene", para no tragarse un motivo real que mencione la palabra.
+function prEsRegistroErrado(motivo) {
+  return /^(ERROR\.?|(ESTA )?DUPLICAD[OA]\b.*)$/.test(prNormalizaMotivo(motivo));
+}
+
 function prClasificaMotivo(motivo) {
   const t = prNormalizaMotivo(motivo);
   if (!t) return 'sin_clasificar';
@@ -353,7 +366,9 @@ const PR_FICHAS = {
       + 'días corridos, así que va a parecer el mejor del año hasta que cierre; y a los activos sin '
       + 'fecha de ingreso la planta los cuenta desde el día en que entraron a la base, que es lo más '
       + 'temprano que se sabe de ellos — en los meses anteriores a ese día la planta queda corta y '
-      + 'el porcentaje sale más alto de lo real.',
+      + 'el porcentaje sale más alto de lo real. Una ficha cerrada con motivo de salida '
+      + '<strong>«ERROR»</strong> o <strong>«DUPLICADO»</strong> no cuenta: es un registro repetido '
+      + 'o creado por equivocación, no alguien que se fue.',
   },
   2: {
     mide: 'Qué parte del tiempo disponible no se trabajó.',
@@ -513,7 +528,12 @@ const PersonalRotacion = {
   },
 
   async _load() {
-    const empleados = await DB.getEmployeesConPerfil({ onlyActive: false });
+    const todos = await DB.getEmployeesConPerfil({ onlyActive: false });
+    // Las fichas cerradas como "ERROR" o "DUPLICADO" quedan fuera de todo el
+    // módulo: ni salida, ni planta, ni ingreso, ni el aviso de fechas que
+    // faltan. Un activo nunca se saca. Ver prEsRegistroErrado().
+    const empleados = todos.filter((e) => e.activo || !prEsRegistroErrado(e.motivo_renuncia));
+    this._registrosErrados = todos.length - empleados.length;
     // Se guarda la lista cruda para la pantalla de completar fechas de
     // ingreso: es el dato que le falta justamente a este indicador.
     this._empleadosCrudos = empleados;
