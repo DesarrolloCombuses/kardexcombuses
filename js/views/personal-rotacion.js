@@ -321,18 +321,31 @@ const PR_DIAS_COHORTE = 18;
 //
 // Los textos van al repositorio publico: nada de nombres de personas.
 const PR_DADOS_POR_GH = {
-  // Indicador 6 (tiempo de cobertura de vacantes), decision de Gestion
-  // Humana del 2026-12-23: "todavia no tenemos una funcion para medir las
-  // vacantes por medio del ERP; lo que vamos a hacer es que se cumplio desde
-  // agosto hasta lo que va de diciembre mientras pensamos en una solucion".
-  // Ninguna vacante se ha registrado nunca en Aspirantes.
+  // Indicador 6 (tiempo de cobertura de vacantes), decisiones de Gestion
+  // Humana del 2026-12-23. Primero: "todavia no tenemos una funcion para
+  // medir las vacantes por medio del ERP; lo que vamos a hacer es que se
+  // cumplio desde agosto hasta lo que va de diciembre". Despues, la regla:
+  // "son las contrataciones que superan los 18 dias de prueba [...] todo los
+  // que aprueban estan al dia". Cada contratacion que pasa la prueba es una
+  // vacante cubierta a tiempo; la que se va en la prueba no cubre nada.
+  //
+  // El ERP cuenta a las personas (_vacantesPorRegla); que fueran a tiempo lo
+  // DECLARA Gestion Humana, porque nadie registra la fecha de aprobacion de la
+  // vacante (kardex_vacantes esta vacia). Por eso el mes sale "Cumple" con el
+  // numero de cubiertas y SIN dias: poner 15 o menos como si se hubieran
+  // contado seria fabricar la medicion. No tiene `hasta`: es la definicion
+  // del indicador, no un periodo. Lo medido y lo reportado a mano mandan,
+  // como en los demas (agosto a noviembre de 2026 tienen dias reportados).
   vacantes: {
     desde: '2026-08',
-    hasta: '2026-12',
-    nota: 'El indicador 6 está dado por cumplido por decisión de Gestión Humana (agosto a diciembre '
-      + 'de 2026) mientras se define cómo medirlo en el ERP: cada mes cuenta como 100%, pero no trae '
-      + 'número de días porque nadie lo midió. Si un mes llega a tener vacantes registradas, manda lo '
-      + 'medido.',
+    hasta: null,
+    regla: 'prueba',
+    nota: 'Indicador 6: el ERP no tiene la fecha de aprobación de las vacantes, así que desde agosto '
+      + 'de 2026 Gestión Humana cuenta cada contratación que pasa los 18 días del periodo de prueba '
+      + 'como una vacante cubierta a tiempo, y la que se va durante la prueba no cubre la vacante. El '
+      + 'ERP cuenta a las personas; que fueran a tiempo lo declara Gestión Humana. Por eso un mes así '
+      + 'sale como Cumple, con el número de vacantes cubiertas pero sin número de días, y cuenta como '
+      + '100%. Si el mes tiene vacantes registradas en Aspirantes, o días reportados a mano, manda eso.',
   },
   // Indicador 4 (seguimiento a contratos), decision del 2026-12-23: "si
   // cumplen todos los meses, menos con el vencimiento de contrato de [una
@@ -369,7 +382,10 @@ const PR_SECCIONES = {
   3: { tbody: 'pr-ev-tbody' },
   4: { tbody: 'pr-eval-tbody' },
   5: { tbody: 'pr-plan-tbody' },
-  6: { tbody: 'pr-vac-tbody' },
+  // `alterno`: donde buscar la fila del mes al ir a la sección cuando la
+  // tabla principal no la tiene (el 6 sin vacantes registradas usa la regla
+  // de la prueba, que va en su propia tabla).
+  6: { tbody: 'pr-vac-tbody', alterno: 'pr-vac-regla-tbody' },
   7: { tbody: 'pr-cap-tbody' },
   8: { tbody: 'pr-acc-tbody' },
 };
@@ -455,11 +471,14 @@ const PR_FICHAS = {
     mide: 'Cuánto se demora llenar una vacante desde que se aprueba.',
     formula: 'Promedio de días entre la fecha de aprobación de la requisición y la fecha en que '
       + 'se cubrió.',
-    origen: 'Las vacantes registradas en <strong>Aspirantes</strong>. Solo conoce las que alguien '
-      + 'registró: un mes sin vacantes registradas no tiene medición, y ahí vale el número que '
-      + 'Gestión Humana reporte a mano. <strong>De agosto a diciembre de 2026 está dado por '
-      + 'cumplido</strong> por decisión de Gestión Humana, mientras se define cómo medirlo: cuenta '
-      + 'como Cumple, pero no trae número de días porque nadie lo midió.',
+    origen: 'Las vacantes registradas en <strong>Aspirantes</strong>, que hoy son ninguna: nadie '
+      + 'registra la fecha de aprobación. Un mes sin vacantes registradas toma los días que Gestión '
+      + 'Humana reporte a mano y, si no hay, <strong>la regla de Gestión Humana</strong> (desde '
+      + 'agosto de 2026): cada contratación que pasa los 18 días del periodo de prueba es una vacante '
+      + 'cubierta a tiempo, y la que se va durante la prueba no cubre la vacante. El ERP cuenta a las '
+      + 'personas con la fecha de ingreso del perfil sociodemográfico; que fueran a tiempo lo '
+      + '<strong>declara Gestión Humana</strong>. Por eso ese mes sale como Cumple, con el número de '
+      + 'vacantes cubiertas pero sin número de días. Quien sigue en prueba se cuenta cuando la termine.',
   },
   7: {
     mide: 'Si quedó constancia de la inducción de cada persona que entró.',
@@ -1086,6 +1105,7 @@ const PersonalRotacion = {
     this._renderEvaluaciones();
     this._renderPlanesMejora();
     this._renderCoberturaVacantes();
+    this._renderVacantesRegla();
     this._renderCapacitacion();
     this._renderAccidentalidad();
     this._cargarMedicionesGH();
@@ -1370,6 +1390,35 @@ const PersonalRotacion = {
       }
       return null;
     }
+    // Con la regla de la prueba (PR_DADOS_POR_GH.vacantes), un mes sin nadie
+    // que la haya pasado no tiene vacantes cubiertas que contar. Si hay gente
+    // en prueba es plazo abierto: en cuanto la primera la termine, cumple.
+    if (fuente === 'vacantes') {
+      const v = this._reglaVacantes(key);
+      if (!v || v.pasaron) return null;
+      const fecha = (d) => d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
+      if (v.enPrueba) {
+        return {
+          tipo: 'plazo',
+          corto: `${v.enPrueba} en prueba · la primera termina el ${fecha(v.primerFin)}`,
+          largo: `${plural(v.enPrueba, 'contratación está', 'contrataciones están')} en el periodo de `
+            + `prueba y ninguna lo ha terminado: la primera lo termina el ${fecha(v.primerFin)}`,
+        };
+      }
+      if (v.ingresos) {
+        return {
+          tipo: 'sin_medicion',
+          corto: 'Ninguna pasó la prueba',
+          largo: `${v.ingresos === 1 ? 'la contratación del mes se fue' : `las ${v.ingresos} contrataciones del mes se fueron`} `
+            + 'durante el periodo de prueba, así que no hay vacantes cubiertas que contar',
+        };
+      }
+      return {
+        tipo: 'sin_medicion',
+        corto: 'Sin contrataciones en el mes',
+        largo: 'no hay ingresos con fecha en el mes, así que no hay vacantes cubiertas que contar',
+      };
+    }
     return null;
   },
 
@@ -1433,7 +1482,60 @@ const PersonalRotacion = {
     const texto = rep.es_rango
       ? `${this._numero(rep.valor_min)} a ${this._numero(rep.valor_max)}${unidad === 'días' ? ' días' : (unidad === '%' ? '%' : '')}`
       : this._formatoValor(rep.valor, unidad);
-    return { valor: Number(rep.valor), texto, fuente: rep.origen, rango: rep.es_rango, obs: rep.observacion };
+    const celda = { valor: Number(rep.valor), texto, fuente: rep.origen, rango: rep.es_rango, obs: rep.observacion };
+    // Los días reportados mandan, pero la cuenta de la regla de la prueba va
+    // debajo: es lo que el ERP sí sabe de ese mes.
+    if (ind.fuente === 'vacantes') {
+      const v = this._reglaVacantes(key);
+      if (v && v.ingresos) {
+        celda.nota = `Con la regla de la prueba: ${this._cubiertasTexto(v.pasaron)} (${this._notaReglaVacantes(v)})`;
+      }
+    }
+    return celda;
+  },
+
+  // Indicador 6 con la regla de Gestión Humana (PR_DADOS_POR_GH.vacantes):
+  // las contrataciones del mes y en qué quedó cada una frente al periodo de
+  // prueba, 18 días contando el de ingreso (PR_DIAS_COHORTE). La cuenta es
+  // la misma de _seFueronEnPrueba: salir el día 18 todavía es en prueba.
+  // Quien sigue dentro de la prueba todavía no cubre nada: se cuenta cuando
+  // la termine. null si el mes está antes de la regla.
+  _reglaVacantes(key) {
+    const r = PR_DADOS_POR_GH.vacantes;
+    if (!r || !r.regla || !key || key < r.desde || (r.hasta && key > r.hasta)) return null;
+    const [a, m] = key.split('-').map(Number);
+    const primero = new Date(a, m - 1, 1);
+    const ultimo = new Date(a, m, 0);
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    const v = { ingresos: 0, pasaron: 0, seFueron: 0, enPrueba: 0, primerFin: null, ultimoFin: null };
+    (this._personas || []).forEach((p) => {
+      if (!p.ingreso || p.ingreso < primero || p.ingreso > ultimo) return;
+      v.ingresos += 1;
+      // Último día de la prueba: el de ingreso más 17.
+      const fin = new Date(p.ingreso.getFullYear(), p.ingreso.getMonth(), p.ingreso.getDate() + PR_DIAS_COHORTE - 1);
+      if (p.salida && Math.round((p.salida - p.ingreso) / 86400000) < PR_DIAS_COHORTE) {
+        v.seFueron += 1;
+      } else if (hoy > fin) {
+        v.pasaron += 1;
+      } else {
+        v.enPrueba += 1;
+        if (!v.primerFin || fin < v.primerFin) v.primerFin = fin;
+        if (!v.ultimoFin || fin > v.ultimoFin) v.ultimoFin = fin;
+      }
+    });
+    return v;
+  },
+
+  _cubiertasTexto(n) {
+    return `${n} ${n === 1 ? 'vacante cubierta' : 'vacantes cubiertas'} a tiempo`;
+  },
+
+  // "22 entraron · 2 se fueron en la prueba · 3 todavía en prueba".
+  _notaReglaVacantes(v) {
+    const p = [`${v.ingresos} ${v.ingresos === 1 ? 'entró' : 'entraron'}`];
+    if (v.seFueron) p.push(`${v.seFueron} se ${v.seFueron === 1 ? 'fue' : 'fueron'} en la prueba`);
+    if (v.enPrueba) p.push(`${v.enPrueba} todavía en prueba`);
+    return p.join(' · ');
   },
 
   // De donde sale el resultado del año cuando no todo lo midio el ERP.
@@ -1442,7 +1544,11 @@ const PersonalRotacion = {
     const k = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
     if (f.mesesDeclarados) p.push(`${k(f.mesesDeclarados, 'mes declarado', 'meses declarados')} por Gestión Humana`);
     if (f.mesesReportados) p.push('incluye meses reportados');
-    if (f.mesesDados) p.push(`más ${f.mesesDados} mes(es) dado(s) por cumplido`);
+    if (f.mesesDados) {
+      p.push(f.reglaPrueba
+        ? `más ${k(f.mesesDados, 'mes declarado', 'meses declarados')} con la regla de la prueba`
+        : `más ${f.mesesDados} mes(es) dado(s) por cumplido`);
+    }
     return p.join(' · ');
   },
 
@@ -1451,7 +1557,24 @@ const PersonalRotacion = {
   // numero, y se juzga contra la meta como uno medido.
   _dadoPorGH(ind, key) {
     const r = PR_DADOS_POR_GH[ind.fuente];
-    if (!r || key < r.desde || key > r.hasta) return null;
+    if (!r || key < r.desde || (r.hasta && key > r.hasta)) return null;
+    if (r.regla === 'prueba') {
+      // Sin nadie que haya pasado la prueba no hay nada cubierto que dar por
+      // cumplido: _motivoSinValor dice por qué el mes queda sin dato.
+      const v = this._reglaVacantes(key);
+      if (!v || !v.pasaron) return null;
+      const resultado = this._cubiertasTexto(v.pasaron);
+      return {
+        valor: null,
+        dado: true,
+        texto: `Cumple · ${resultado}`,
+        fuente: 'dado',
+        etiqueta: 'declarado por Gestión Humana',
+        resultado,
+        nota: this._notaReglaVacantes(v),
+        cuenta: v,
+      };
+    }
     const ex = (r.excepciones || {})[key];
     if (ex) {
       const valor = (ex.aTiempo / ex.debian) * 100;
@@ -1721,7 +1844,9 @@ const PersonalRotacion = {
     const conOrigen = (c) => {
       if (!c.texto) return celdaVacia;
       if (c.fuente === 'medido') return prEscapeHtml(c.texto);
-      if (c.fuente === 'dado') return `${prEscapeHtml(c.texto)} <span class="muted">(dado por cumplido)</span>`;
+      if (c.fuente === 'dado') {
+        return `${prEscapeHtml(c.texto)} <span class="muted">(${prEscapeHtml(c.etiqueta || 'dado por cumplido')})</span>`;
+      }
       if (c.fuente === 'declarado') {
         return `${prEscapeHtml(c.texto)} <span class="muted">(declarado por Gestión Humana)</span>`;
       }
@@ -1906,6 +2031,11 @@ const PersonalRotacion = {
       // dias medidos con dias que nadie midio. Entran al CUMPLIMIENTO, cada uno
       // como un mes al 100%.
       const dados = todas.filter((c) => c.dado).length;
+      // Los del 6 con la regla de la prueba traen cuántas vacantes se
+      // cubrieron: sumadas, son el resultado del año cuando ningún mes tiene
+      // días (y si no, van en el aviso).
+      const conCuenta = todas.filter((c) => c.dado && c.cuenta);
+      const cubiertasAnio = conCuenta.reduce((s, c) => s + c.cuenta.pasaron, 0);
       // Los declarados SI tienen numero y entran al promedio como los demas;
       // se cuentan para decir de donde salio el resultado.
       const declarados = celdas.filter((c) => c.fuente === 'declarado').length;
@@ -1938,6 +2068,8 @@ const PersonalRotacion = {
         mesesDeclarados: declarados,
         mesesReportados: celdas.filter((c) => !['medido', 'declarado'].includes(c.fuente)).length,
         dado: dados > 0 && celdas.length === 0,
+        reglaPrueba: conCuenta.length > 0 && conCuenta.length === dados,
+        resultadoDado: (conCuenta.length && conCuenta.length === dados) ? this._cubiertasTexto(cubiertasAnio) : null,
         todoMedido: celdas.length > 0 && dados === 0 && celdas.every((c) => c.fuente === 'medido'),
         // Sin ningún mes con dato, el porqué se busca en el mes de corte: es
         // el último del rango y el que decide si el plazo sigue abierto.
@@ -2038,6 +2170,12 @@ const PersonalRotacion = {
       todoMedido: c.fuente === 'medido',
       motivo: (valor === null && !dado) ? this._motivoSinValor(ind.fuente, key) : null,
       nota: c.nota || null,
+      // Lo que trae un mes del 6 con la regla de la prueba: el texto del
+      // resultado, de quién es el veredicto y la cuenta de personas.
+      resultadoDado: (dado && c.resultado) || null,
+      etiquetaDado: (dado && c.etiqueta) || null,
+      reglaPrueba: dado && !!c.cuenta,
+      cuenta: (dado && c.cuenta) || null,
       cumple: dado
         ? true
         : ((valor === null || metaNum === null)
@@ -2116,7 +2254,13 @@ const PersonalRotacion = {
       if (!f.origen) return vacia;
       if (f.origen === 'medido') return 'Medido por el ERP';
       if (f.origen === 'estimado') return '<span class="muted">Estimado por Gestión Humana</span>';
-      if (f.origen === 'dado') return '<span class="muted">Dado por cumplido por Gestión Humana</span>';
+      if (f.origen === 'dado') {
+        // El 6 con la regla de la prueba: el ERP cuenta a las personas y el
+        // "a tiempo" lo pone Gestión Humana.
+        return f.etiquetaDado
+          ? '<span class="muted">Declarado por Gestión Humana; las personas las cuenta el ERP</span>'
+          : '<span class="muted">Dado por cumplido por Gestión Humana</span>';
+      }
       if (f.origen === 'declarado') return '<span class="muted">Declarado por Gestión Humana</span>';
       return '<span class="muted">Reportado por Gestión Humana</span>';
     };
@@ -2164,10 +2308,12 @@ const PersonalRotacion = {
     tbody.innerHTML = filas.map((f) => {
       // Dado por cumplido y sin ningun mes medido: no hay numero que poner,
       // y una raya se leeria como "sin dato".
+      // El 6 con la regla de la prueba sí trae algo que poner: cuántas
+      // vacantes se cubrieron.
       const sinNumero = f.dado
-        ? '<span class="muted">Dado por cumplido</span>'
+        ? (f.resultadoDado ? prEscapeHtml(f.resultadoDado) : '<span class="muted">Dado por cumplido</span>')
         : (f.motivo ? `<span class="muted">${prEscapeHtml(f.motivo.corto)}</span>` : vacia);
-      const resultado = f.valor === null
+      const resultado = (f.valor === null
         ? sinNumero
         : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2))
           // El aviso va en renglón aparte y no pegado al número: pegado
@@ -2176,10 +2322,10 @@ const PersonalRotacion = {
           // de donde salio el numero, y decirlo dos veces aprieta la tabla.
           + ((esMes || f.todoMedido)
             ? ''
-            : `<span class="muted" style="display:block">${prEscapeHtml(this._avisoResultado(f))}</span>`)
-          + (esMes && f.nota
-            ? `<span class="muted" style="display:block; font-size:0.8rem">${prEscapeHtml(f.nota)}</span>`
-            : '');
+            : `<span class="muted" style="display:block">${prEscapeHtml(this._avisoResultado(f))}</span>`))
+        + (esMes && f.nota
+          ? `<span class="muted" style="display:block; font-size:0.8rem">${prEscapeHtml(f.nota)}</span>`
+          : '');
 
       let cumplimiento = vacia;
       if (f.metaNum === null) {
@@ -2217,7 +2363,7 @@ const PersonalRotacion = {
         <td data-label="Indicador"><button type="button" class="pr-anual-abrir" aria-expanded="false"
           aria-controls="pr-anual-det"><span class="pr-anual-flecha" aria-hidden="true"></span><span>${f.n}. ${prEscapeHtml(f.nombre)}</span></button></td>
         <td data-label="Meta">${prEscapeHtml(f.meta)}</td>
-        <td data-label="${esMes ? 'Resultado del mes' : 'Resultado del año'}">${resultado}</td>
+        <td data-label="${esMes ? 'Resultado del mes' : 'Resultado del año'}"><span class="pr-anual-res">${resultado}</span></td>
         <td data-label="${esMes ? 'Origen del número' : 'Meses'}">${esMes ? origenTexto(f) : `${f.mesesConDato} de ${meses.length}`}</td>
         <td data-label="Cumplimiento">${cumplimiento}</td>
       </tr>`;
@@ -2404,6 +2550,9 @@ const PersonalRotacion = {
       // sirvieron para medirlo, y ponerlas al lado lo contradirían.
       if (!f.origen || f.origen === 'medido') partes.push(this._cifrasDeSeccion(f.n, periodo));
       if (f.n === 5) partes.push(this._actividadesBloqueHtml(periodo));
+      // Con días reportados a mano o con la regla de la prueba, lo que el ERP
+      // sí sabe del mes son las contrataciones: van con su cuenta.
+      if (f.n === 6 && f.origen !== 'medido') partes.push(this._vacantesReglaHtml(periodo, !f.reglaPrueba));
       if (f.origen === 'medido' && f.n === 1) partes.push(this._salidasDelMesHtml(periodo));
       if (f.origen === 'medido' && (f.n === 9 || f.n === 10)) partes.push(this._cohorteDetalleHtml(periodo));
     } else {
@@ -2432,6 +2581,24 @@ const PersonalRotacion = {
     if (f.metaNum === null) {
       return 'Su meta no es un número contra el cual medir un porcentaje de cumplimiento, así que se '
         + 'analiza aparte y no entra al promedio de gestión.';
+    }
+    if (f.dado && f.reglaPrueba) {
+      const regla = `Gestión Humana cuenta cada contratación que pasa los ${PR_DIAS_COHORTE} días del periodo `
+        + 'de prueba como una vacante cubierta a tiempo, dentro de la meta';
+      const quien = 'El ERP cuenta a las personas; que fueran a tiempo lo declara Gestión Humana, porque '
+        + 'nadie registra la fecha de aprobación de la vacante, y por eso no hay número de días.';
+      if (esMes) {
+        const v = f.cuenta;
+        return `${regla} (${meta}). ${cuando[0].toUpperCase()}${cuando.slice(1)} fueron `
+          + `<strong>${this._cubiertasTexto(v.pasaron)}</strong>: cumple, y en el promedio cuenta como 100%. `
+          + `${quien}${v.enPrueba
+            ? ` ${v.enPrueba === 1 ? 'Una persona sigue' : `${v.enPrueba} personas siguen`} en prueba: se `
+              + 'cuentan cuando la terminen.'
+            : ''}`;
+      }
+      return `${regla} (${meta}). Con esa regla, ${f.mesesDados === 1 ? 'el único mes' : `los ${f.mesesDados} meses`} `
+        + `con dato del año corrido suman <strong>${prEscapeHtml(f.resultadoDado)}</strong> y cumplen: en el `
+        + `promedio cuenta como 100%. ${quien}`;
     }
     if (f.dado) {
       const alcance = esMes
@@ -2481,7 +2648,11 @@ const PersonalRotacion = {
     }
     if (!esMes && f.mesesDados) {
       const medidos = f.mesesConDato - f.mesesDados;
-      partes.push(`Con ${f.mesesDados === 1 ? 'el mes dado' : `los ${f.mesesDados} meses dados`} por cumplido, `
+      const cuales = f.reglaPrueba
+        ? `${f.mesesDados === 1 ? 'el mes declarado' : `los ${f.mesesDados} meses declarados`} con la regla de la `
+          + `prueba (${prEscapeHtml(f.resultadoDado)})`
+        : `${f.mesesDados === 1 ? 'el mes dado' : `los ${f.mesesDados} meses dados`} por cumplido`;
+      partes.push(`Con ${cuales}, `
         + `que cuentan como 100%: (${num(cumplNum)} × ${medidos} + 100 × ${f.mesesDados}) ÷ `
         + `${medidos + f.mesesDados} = <strong>${this._pct1(f.cumplMostrado)}</strong>.`);
     }
@@ -2591,6 +2762,35 @@ const PersonalRotacion = {
       + `<th>Ingreso</th><th>Salida</th><th>Salió</th><th>Motivo</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
   },
 
+  // Indicador 6: las contrataciones del mes con la regla de la prueba
+  // (_reglaVacantes). Sin nombres: quiénes se fueron en la prueba ya está en
+  // el detalle de los indicadores 9 y 10. `conRegla`: decir la regla aquí,
+  // porque la explicación de arriba no la dijo (días reportados, sin dato).
+  _vacantesReglaHtml(key, conRegla = true) {
+    const v = this._reglaVacantes(key);
+    if (!v) return '';
+    const mes = prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase());
+    const fecha = (d) => d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
+    const items = [
+      ['Entraron', v.ingresos, 'con fecha de ingreso en el mes'],
+      ['Pasaron la prueba', v.pasaron, v.pasaron === 1 ? 'vacante cubierta a tiempo' : 'vacantes cubiertas a tiempo'],
+      ['Se fueron en la prueba', v.seFueron, 'no cubren la vacante'],
+      ['Todavía en prueba', v.enPrueba, v.enPrueba
+        ? `se cuentan al terminarla; la última, el ${fecha(v.ultimoFin)}`
+        : 'nadie'],
+    ];
+    return `<div class="pr-det-bloque"><h4>Las contrataciones de ${mes}</h4>`
+      + '<p class="pr-det-texto">'
+      + (conRegla
+        ? `Gestión Humana cuenta cada contratación que pasa los ${PR_DIAS_COHORTE} días del periodo de prueba, `
+          + 'contando el de ingreso, como una vacante cubierta a tiempo. '
+        : '')
+      + 'El ERP las cuenta con la fecha de ingreso del perfil sociodemográfico.</p>'
+      + '<dl class="pr-det-cifras">'
+      + items.map(([t, n, s]) => `<div><dt>${t}</dt><dd>${n}<span class="pr-det-sub">${prEscapeHtml(s)}</span></dd></div>`).join('')
+      + '</dl></div>';
+  },
+
   // Mirando el año corrido: qué meses cumplieron y cuáles no, sin otra tabla
   // de meses (la tabla mes a mes del bloque se quitó a pedido del usuario el
   // 2026-12-21). Cada mes lleva a ese mes en el mismo bloque.
@@ -2600,7 +2800,8 @@ const PersonalRotacion = {
     const nombreMes = (k) => prEtiquetaMesLarga(k).replace(/ de \d{4}$/, '');
     const chip = ({ k, x }) => {
       let valor;
-      if (x.dado) valor = 'Dado por cumplido';
+      // En la pastilla del mes, la forma corta: "20 cubiertas".
+      if (x.dado) valor = x.cuenta ? `${x.cuenta.pasaron} ${x.cuenta.pasaron === 1 ? 'cubierta' : 'cubiertas'}` : 'Dado por cumplido';
       else if (x.valor !== null) valor = this._formatoValor(this._valorAnual(x, x.valor, 2), x.unidad, 2);
       else valor = x.motivo ? x.motivo.corto : 'Sin dato';
       return `<button type="button" class="pr-det-mes" data-pr-ver-mes="${prEscapeHtml(k)}"`
@@ -2801,8 +3002,11 @@ const PersonalRotacion = {
     const quieto = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     card.scrollIntoView({ behavior: quieto ? 'auto' : 'smooth', block: 'start' });
     const conf = PR_SECCIONES[n];
-    const tbody = conf ? document.getElementById(conf.tbody) : null;
-    const fila = (mes && tbody) ? tbody.querySelector(`tr[data-mes="${CSS.escape(mes)}"]`) : null;
+    const buscar = (id) => {
+      const tb = (mes && id) ? document.getElementById(id) : null;
+      return tb ? tb.querySelector(`tr[data-mes="${CSS.escape(mes)}"]`) : null;
+    };
+    const fila = conf ? (buscar(conf.tbody) || buscar(conf.alterno)) : null;
     if (!fila) return;
     fila.classList.remove('pr-fila-resaltada');
     void fila.offsetWidth; // reinicia la animación si se pide dos veces seguidas
@@ -2822,7 +3026,7 @@ const PersonalRotacion = {
     const celda = (c) => {
       if (!c.texto) return '';
       if (c.fuente === 'medido') return c.texto;
-      if (c.fuente === 'dado') return `${c.texto} (dado por cumplido)`;
+      if (c.fuente === 'dado') return `${c.texto} (${c.etiqueta || 'dado por cumplido'})`;
       if (c.fuente === 'declarado') return `${c.texto} (declarado por Gestión Humana)`;
       return `${c.texto} (${c.fuente === 'estimado' ? 'estimado' : 'reportado'})`;
     };
@@ -2853,7 +3057,7 @@ const PersonalRotacion = {
             <td>${f.n}. ${prEscapeHtml(f.nombre)}</td>
             <td>${prEscapeHtml(f.meta)}</td>
             <td class="n">${f.valor === null
-              ? (f.dado ? 'Dado por cumplido' : '')
+              ? (f.dado ? prEscapeHtml(f.resultadoDado || 'Dado por cumplido') : '')
               : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2))
                 + (f.todoMedido ? '' : ` (${prEscapeHtml(this._avisoResultado(f))})`)}</td>
             <td class="n">${f.mesesConDato} de ${anual.meses.length}</td>
@@ -3299,9 +3503,9 @@ const PersonalRotacion = {
       msg.textContent = 'Todavía no hay vacantes cubiertas registradas. '
         + 'Se registran en Aspirantes → Vacantes autorizadas: la fecha de aprobación de la '
         + 'requisición cuando se autoriza, y la de ingreso cuando entra la persona. '
-        + 'Mientras tanto el tablero muestra lo que Gestión Humana reportó a mano, y de agosto a '
-        + 'diciembre de 2026 lo da por cumplido, por decisión de Gestión Humana, mientras se define '
-        + 'cómo medirlo.';
+        + 'Mientras tanto el tablero muestra los días que Gestión Humana reportó a mano y, en los meses '
+        + 'sin reporte desde agosto de 2026, la regla de Gestión Humana: cada contratación que pasa la '
+        + 'prueba es una vacante cubierta a tiempo (la tabla de abajo).';
       msg.className = 'form-msg';
       if (nota) nota.textContent = '';
       return;
@@ -3315,6 +3519,47 @@ const PersonalRotacion = {
         + 'vacante. Solo cuenta lo que esté registrado aquí — una vacante que se cubra sin '
         + 'registrarse no aparece ni en el promedio ni entre las demoras. Las anuladas (se cayó '
         + 'la requisición, se cubrió con un traslado interno) no entran.';
+    }
+  },
+
+  // Indicador 6 con la regla de la prueba: una fila por mes desde que rige
+  // (PR_DADOS_POR_GH.vacantes), en orden cronológico. Sale de las fechas de
+  // ingreso y salida que ya están en memoria, así que no espera consultas.
+  _renderVacantesRegla() {
+    const tbody = document.getElementById('pr-vac-regla-tbody');
+    const nota = document.getElementById('pr-vac-regla-nota');
+    if (!tbody || !this._meses12) return;
+    const hoy = new Date();
+    const mesEnCurso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+    const fecha = (d) => d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' });
+    const meses = [...this._meses12].reverse()
+      .map((k) => ({ k, v: this._reglaVacantes(k) }))
+      .filter((x) => x.v);
+    if (!meses.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">La regla rige desde agosto de 2026.</td></tr>';
+      if (nota) nota.textContent = '';
+      return;
+    }
+    tbody.innerHTML = meses.map(({ k, v }) => `
+      <tr data-mes="${prEscapeHtml(k)}">
+        <td data-label="Mes">${prEscapeHtml(prEtiquetaMesLarga(k))}${k === mesEnCurso ? ' <span class="muted">(en curso)</span>' : ''}</td>
+        <td data-label="Entraron">${v.ingresos}</td>
+        <td data-label="Pasaron la prueba">${v.pasaron
+          ? `<span class="tag activo">${v.pasaron}</span>`
+          : '<span class="muted">0</span>'}</td>
+        <td data-label="Se fueron en la prueba">${v.seFueron || '<span class="muted">0</span>'}</td>
+        <td data-label="Todavía en prueba">${v.enPrueba
+          ? `${v.enPrueba} <span class="muted">(hasta el ${fecha(v.ultimoFin)})</span>`
+          : '<span class="muted">0</span>'}</td>
+      </tr>`).join('');
+    if (nota) {
+      nota.textContent = `Gestión Humana cuenta cada contratación que pasa los ${PR_DIAS_COHORTE} días del periodo `
+        + 'de prueba, contando el de ingreso, como una vacante cubierta a tiempo; la que se va durante la '
+        + 'prueba no cubre la vacante. El ERP cuenta a las personas con la fecha de ingreso del perfil '
+        + 'sociodemográfico, la misma de los indicadores 1, 7, 9 y 10, así que quien no tiene esa fecha no '
+        + 'aparece. Que fueran a tiempo lo declara Gestión Humana: nadie registra la fecha de aprobación de '
+        + 'la vacante, y por eso no hay número de días. En el tablero mandan, cuando los hay, los días '
+        + 'medidos arriba y los que Gestión Humana reporte a mano.';
     }
   },
 
