@@ -1146,7 +1146,9 @@ Router.register('empleados', {
         area: empleado.area,
         activo: empleado.activo,
         numero_contrato: numero.get(c.id),
-        duracion_dias: inicio && fin ? window.ctDiasEntre(inicio, fin) : null,
+        // Días corridos, contando el primero: del 2 de septiembre al 1 de
+        // diciembre son 91, como los cuenta nómina.
+        duracion_dias: inicio && fin ? window.ctDiasCorridos(inicio, fin) : null,
         fecha_limite_preaviso: limite ? window.ctAIso(limite) : null,
         dias_para_prueba: null,
         dias_para_preaviso: null,
@@ -1212,8 +1214,13 @@ Router.register('empleados', {
         if (vigente && c.fecha_fin && !c.preaviso_entregado_en) {
           acciones.push(`<button type="button" class="btn-secondary" data-ct-preaviso="${c.id}">Preaviso</button>`);
         }
+        // La evaluacion de prueba solo existe si la base ya tiene la columna:
+        // con la base vieja el campo no llega (undefined) y el boton no sale.
+        if (vigente && c.fin_periodo_prueba && c.prueba_evaluada_en === null) {
+          acciones.push(`<button type="button" class="btn-secondary" data-ct-eval-prueba="${c.id}">Evaluar prueba</button>`);
+        }
         if (vigente && c.fecha_evaluacion_interna && !c.evaluacion_realizada_en) {
-          acciones.push(`<button type="button" class="btn-secondary" data-ct-eval="${c.id}">Evaluar</button>`);
+          acciones.push(`<button type="button" class="btn-secondary" data-ct-eval="${c.id}">Evaluar prórroga</button>`);
         }
       }
 
@@ -1256,6 +1263,12 @@ Router.register('empleados', {
     el.querySelectorAll('[data-ct-eval]').forEach((b) => {
       b.addEventListener('click', () => ContratosAlertas.registrarEvaluacionDesdeFicha(
         buscar(b.dataset.ctEval), alGuardar));
+    });
+    el.querySelectorAll('[data-ct-eval-prueba]').forEach((b) => {
+      // La ficha lee la tabla directo y no trae el nombre: el modal lo
+      // muestra de titulo, asi que se le pasa el del empleado.
+      b.addEventListener('click', () => ContratosAlertas.registrarEvalPruebaDesdeFicha(
+        { ...buscar(b.dataset.ctEvalPrueba), nombre: empleado.nombre }, alGuardar));
     });
     el.querySelector('#empleado-contrato-nuevo')?.addEventListener('click',
       () => ContratosAlertas.abrirDesdeFicha(null, { empleado, alGuardar }));

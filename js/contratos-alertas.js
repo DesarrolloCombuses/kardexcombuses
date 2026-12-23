@@ -18,20 +18,39 @@ const CT_DIAS_PREAVISO_LEY = 30;
 
 // REGLAS DE LA EMPRESA PARA QUIEN ENTRA NUEVO
 //   - el periodo de prueba es de 18 dias;
-//   - el primer contrato dura 2 meses;
-//   - cumplidos esos 2 meses, se renueva de 3 en 3 meses.
+//   - el primer contrato dura 3 meses;
+//   - y se renueva de 3 en 3 meses.
+//
+// Hasta el 2026-12-23 el primer contrato se proponia de 2 meses. Gestion
+// Humana lo corrigio: es de 3, que es como estan firmados los contratos
+// registrados. Con 3 meses los 18 dias de prueba caben en el tope legal
+// (la quinta parte de 90 dias), y el aviso ambar dejo de salir en cada
+// contrato nuevo.
 //
 // Son politica de la empresa, no ley, y por eso la pantalla las PROPONE y
 // deja las tres fechas editables: manda lo que diga el contrato firmado.
 // La unica que si es ley es el tope de la prueba (ver ctTopePruebaLegal).
 const CT_PRUEBA_DIAS = 18;
-const CT_MESES_PRIMER_CONTRATO = 2;
+const CT_MESES_PRIMER_CONTRATO = 3;
 const CT_MESES_PRORROGA = 3;
 
+// EL PROCESO DE SEGUIMIENTO (Gestion Humana, desde diciembre de 2026)
+//   1. El preaviso de terminacion se entrega CON EL CONTRATO, al firmar. Asi
+//      el contrato puede terminar en su fecha sin depender de que alguien
+//      avise 30 dias antes.
+//   2. Cinco dias antes de que termine la prueba sale la alerta: el lider
+//      evalua, Gestion Humana anota el resultado y la persona sale o se
+//      queda.
+//   3. Cinco dias antes del vencimiento, con la evaluacion del lider, se
+//      decide la prorroga.
+// Los dos seguimientos (2 y 3) son los que cuenta el indicador 4. Ver
+// sql/contratos_prueba_prorroga_2026-12-23.sql.
+const CT_DIAS_ALERTA_PRUEBA = 5;
+
 // Cuanto tiempo atras cuenta alguien como "persona nueva" para la alerta de
-// contratos sin registrar. 90 dias cubre de sobra los 18 de prueba y los 2
-// meses del primer contrato: mas atras de eso lo que hay no es una persona
-// nueva sino un registro atrasado, y eso se ve en "Contratos registrados".
+// contratos sin registrar. 90 dias cubren los 18 de prueba y el primer
+// contrato de 3 meses: mas atras de eso lo que hay no es una persona nueva
+// sino un registro atrasado, y eso se ve en "Contratos registrados".
 const CT_DIAS_NUEVO = 90;
 
 // Los tipos van en un solo sitio porque se usan en dos: el selector del
@@ -80,6 +99,30 @@ function ctSumarMeses(fecha, meses) {
 
 function ctDiasEntre(desde, hasta) {
   return Math.round((hasta - desde) / 86400000);
+}
+
+// Los plazos se cuentan como los cuenta nomina: el dia en que empiezan ES el
+// primer dia. Un contrato de 3 meses que arranca el 2 de septiembre termina el
+// 1 de diciembre, y una prueba de 18 dias que arranca ese 2 termina el 19.
+//
+// Hasta el 2026-12-23 la pantalla sumaba sin descontar ese dia y proponia un
+// dia de mas en las dos fechas (2 de diciembre, 20 de septiembre). Asi
+// quedaron los 5 contratos que habia registrados, y no cuadraban con el Excel
+// de nomina: la fecha interna de evaluacion y el limite del preaviso salian
+// corridos un dia hacia adelante, que es el lado en que se pierde un plazo.
+function ctFinPlazoMeses(inicio, meses) {
+  const d = ctSumarMeses(inicio, meses);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+}
+
+function ctFinPlazoDias(inicio, dias) {
+  return new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + dias - 1);
+}
+
+// Dias de un plazo contando el primero: del 2 al 19 de septiembre son 18.
+// ctDiasEntre es la resta y da 17; para "cuantos dias dura" va esta.
+function ctDiasCorridos(desde, hasta) {
+  return ctDiasEntre(desde, hasta) + 1;
 }
 
 // ---- Como se ve cada fila de alerta ----------------------------------
@@ -175,8 +218,7 @@ function ctPanelFallo(texto) {
 function ctSugerirFinPrueba(isoInicio) {
   const inicio = ctParseFecha(isoInicio);
   if (!inicio) return '';
-  return ctAIso(new Date(inicio.getFullYear(), inicio.getMonth(),
-    inicio.getDate() + CT_PRUEBA_DIAS));
+  return ctAIso(ctFinPlazoDias(inicio, CT_PRUEBA_DIAS));
 }
 
 // El tope que si es ley: en los contratos a termino fijo INFERIORES A UN AÑO
@@ -185,20 +227,26 @@ function ctSugerirFinPrueba(isoInicio) {
 // Lo que se pacte por encima de ese tope no vale, aunque este firmado.
 //
 // Con los 18 dias de la empresa esto solo aprieta en contratos de menos de
-// 90 dias: en el primer contrato, que es de 2 meses, la quinta parte son 12.
+// 90 dias corridos: un contrato de 2 meses tiene un tope de 12. El primer
+// contrato de la empresa es de 3 meses, asi que en el caso corriente no salta.
+// Puede saltar cuando el contrato arranca un 29, 30 o 31 y el trimestre
+// termina en un mes mas corto (31 de enero al 29 de abril): suma 89 dias, la
+// quinta parte son 17, y el aviso es cierto.
+//
+// Todo en dias corridos (ver ctDiasCorridos): la prueba y el contrato se
+// cuentan igual, contando el primer dia.
 // Devuelve null cuando no hay con que calcularlo (sin fecha de terminacion).
 function ctTopePruebaLegal(isoInicio, isoFin) {
   const inicio = ctParseFecha(isoInicio);
   const fin = ctParseFecha(isoFin);
-  if (!inicio || !fin) return null;
-  const dias = ctDiasEntre(inicio, fin);
-  if (dias <= 0) return null;
+  if (!inicio || !fin || fin <= inicio) return null;
+  const dias = ctDiasCorridos(inicio, fin);
   const quintaParte = Math.floor(dias / 5);
-  const dosMeses = ctDiasEntre(inicio, ctSumarMeses(inicio, 2));
+  const dosMeses = ctDiasCorridos(inicio, ctFinPlazoMeses(inicio, 2));
   const tope = Math.min(quintaParte, dosMeses);
   return {
     dias: tope,
-    iso: ctAIso(new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + tope)),
+    iso: ctAIso(ctFinPlazoDias(inicio, tope)),
     duracion: dias,
   };
 }
@@ -210,13 +258,12 @@ function ctTopePruebaLegal(isoInicio, isoFin) {
 // firmado excede el tope eso es justamente lo que hay que saber -- y
 // corregir en el contrato, no en la pantalla.
 //
-// Hay dos niveles a proposito. Con la regla de la empresa (18 dias de
-// prueba sobre un primer contrato de 2 meses) el tope de la quinta parte
-// se pasa SIEMPRE, en todos los contratos: si eso saliera en rojo, el rojo
-// dejaria de significar nada a los tres contratos. Ese caso se informa en
-// ambar. El rojo se guarda para lo que de verdad es excepcional: pasarse
-// de los dos meses, que es el techo absoluto del articulo 78, o poner la
-// prueba despues de que el contrato ya se acabo.
+// Hay dos niveles a proposito. Cuando el primer contrato se proponia de 2
+// meses, el tope de la quinta parte se pasaba SIEMPRE: si eso saliera en
+// rojo, el rojo dejaria de significar nada a los tres contratos. Ese caso
+// se informa en ambar. El rojo se guarda para lo que de verdad es
+// excepcional: pasarse de los dos meses, que es el techo absoluto del
+// articulo 78, o poner la prueba despues de que el contrato ya se acabo.
 function ctAvisoPrueba(isoInicio, isoFin, isoPrueba) {
   const vacio = { texto: '', grave: false };
   const tope = ctTopePruebaLegal(isoInicio, isoFin);
@@ -225,7 +272,7 @@ function ctAvisoPrueba(isoInicio, isoFin, isoPrueba) {
   const inicio = ctParseFecha(isoInicio);
   const fin = ctParseFecha(isoFin);
   if (!prueba || !inicio) return vacio;
-  const dias = ctDiasEntre(inicio, prueba);
+  const dias = ctDiasCorridos(inicio, prueba);
   if (dias <= tope.dias) return vacio;
 
   if (fin && prueba > fin) {
@@ -235,44 +282,56 @@ function ctAvisoPrueba(isoInicio, isoFin, isoPrueba) {
         + `(${ctFormatFecha(isoFin)}). Revisa las fechas.`,
     };
   }
-  const dosMeses = ctDiasEntre(inicio, ctSumarMeses(inicio, 2));
+  const finDosMeses = ctFinPlazoMeses(inicio, 2);
+  const dosMeses = ctDiasCorridos(inicio, finDosMeses);
   if (dias > dosMeses) {
     return {
       grave: true,
       texto: `Son ${dias} días de prueba. En ningún contrato puede pasar de dos meses `
-        + `(${dosMeses} días, hasta el ${ctFormatFecha(ctAIso(ctSumarMeses(inicio, 2)))}), `
+        + `(${dosMeses} días, hasta el ${ctFormatFecha(ctAIso(finDosMeses))}), `
         + `sea cual sea el plazo pactado — art. 78 del Código Sustantivo del Trabajo.`,
     };
   }
+  const sobran = dias - tope.dias;
+  // "Con 3 meses si caben" solo es cierto si el contrato es MAS CORTO que 3
+  // meses. El trimestre de 89 dias (arranca un 29, 30 o 31) ya es de 3 meses
+  // y ahi la frase decia lo contrario de lo que pasaba.
+  const masCortoQueTres = fin
+    && ctDiasCorridos(inicio, ctFinPlazoMeses(inicio, 3)) > tope.duracion;
   return {
     grave: false,
     texto: `Son ${dias} días de prueba en un contrato de ${tope.duracion} días. La ley la topa `
       + `en la quinta parte del plazo: ${tope.dias} días, hasta el ${ctFormatFecha(tope.iso)} `
       + `(art. 78 del Código Sustantivo del Trabajo). Se guarda lo que se firmó; ten en cuenta `
-      + `que los ${dias - tope.dias} días de más no son exigibles, y que con un contrato de `
-      + `3 meses los ${CT_PRUEBA_DIAS} días sí caben.`,
+      + `que ${sobran === 1 ? 'el día de más no es exigible' : `los ${sobran} días de más no son exigibles`}`
+      + (masCortoQueTres ? `, y que con un contrato de 3 meses los ${CT_PRUEBA_DIAS} días sí caben.` : '.'),
   };
 }
 
-// Margen entre la fecha interna de evaluacion y el limite del preaviso.
-// La evaluacion tiene que estar lista ANTES de que haya que entregar el
-// preaviso, porque es la que sustenta la decision que el preaviso comunica.
-// Cinco dias calendario es un margen chico y explicable, NO una regla legal:
-// por eso la fecha queda editable y se guarda como dato.
+// Margen entre la fecha interna de evaluacion y el dia en que hay que
+// decidir. Cinco dias calendario: es lo que fijo Gestion Humana para la
+// prorroga, NO una regla legal, y por eso la fecha queda editable y se
+// guarda como dato.
 const CT_DIAS_MARGEN_EVALUACION = 5;
 
 // La fecha interna de evaluacion que propone la pantalla (indicador 4 de
-// Gestion Humana). Se cuenta hacia atras desde el limite del preaviso, que es
-// el dia en que el contrato se prorroga solo si nadie avisa.
+// Gestion Humana): 5 dias antes del dia en que hay que decidir. Ese dia
+// depende del preaviso:
+//   - entregado (al firmar, que es el proceso desde diciembre de 2026): se
+//     decide al vencimiento, porque el contrato ya puede terminar en su
+//     fecha. Se evalua 5 dias antes del vencimiento.
+//   - sin entregar: se decide en el limite del preaviso (30 dias antes),
+//     porque pasado ese dia el contrato se prorroga solo. Se evalua 35 dias
+//     antes del vencimiento.
 //
 // Si el contrato no tiene vencimiento no hay nada que preavisar ni que
 // decidir: devuelve vacio, y ese contrato no entra en el indicador.
-function ctSugerirFechaEvaluacion(isoInicio, isoFin) {
+function ctSugerirFechaEvaluacion(isoInicio, isoFin, preavisoEntregado = false) {
   const inicio = ctParseFecha(isoInicio);
   const fin = ctParseFecha(isoFin);
   if (!inicio || !fin) return '';
   const limite = new Date(fin.getFullYear(), fin.getMonth(),
-    fin.getDate() - CT_DIAS_PREAVISO_LEY - CT_DIAS_MARGEN_EVALUACION);
+    fin.getDate() - (preavisoEntregado ? 0 : CT_DIAS_PREAVISO_LEY) - CT_DIAS_MARGEN_EVALUACION);
   // En un contrato muy corto la cuenta se va antes del inicio. Ahi no hay
   // margen que repartir: se propone el dia siguiente al inicio, que es lo
   // primero que la restriccion de la base acepta, y queda a la vista para
@@ -304,7 +363,12 @@ function ctSugerirFechaEvaluacion(isoInicio, isoFin) {
 // Devuelve el aviso cuando aplica, o cadena vacia.
 function ctAvisoProrrogas(contrato) {
   if (!contrato || !contrato.fecha_fin) return '';
-  const dias = Number(contrato.duracion_dias) || 0;
+  // En dias corridos, y no con duracion_dias de la base (que es la resta
+  // fin - inicio): con la cuenta de nomina un contrato de un año va del 1 de
+  // enero al 31 de diciembre, la resta da 364 y se leia como "menos de un año".
+  const ini = ctParseFecha(contrato.fecha_inicio);
+  const fin = ctParseFecha(contrato.fecha_fin);
+  const dias = ini && fin ? ctDiasCorridos(ini, fin) : (Number(contrato.duracion_dias) || 0);
   if (!dias || dias >= 365) return '';
   const prorrogas = (Number(contrato.numero_contrato) || 1) - 1;
   if (prorrogas > 3) {
@@ -326,6 +390,14 @@ function ctPlazoContrato(c) {
     : `desde ${ctFormatFecha(c.fecha_inicio)}, sin fecha de terminación`;
 }
 
+// El preaviso se entrego al firmar cuando su fecha es la del inicio del
+// contrato: la base no deja ponerlo antes (preaviso_despues_inicio), y el
+// formulario lo anota asi cuando se marca la casilla.
+function ctPreavisoAlFirmar(c) {
+  return Boolean(c && c.preaviso_entregado_en && c.fecha_inicio
+    && c.preaviso_entregado_en === c.fecha_inicio);
+}
+
 // El estado de un contrato en palabras: prueba, preaviso y evaluacion. Vive
 // aqui y no dentro de la pantalla porque es la LECTURA del contrato, y la
 // leen dos sitios -- la tabla de registrados y la ficha del empleado.
@@ -344,9 +416,14 @@ function ctEstadosContrato(c) {
   const estados = [];
 
   if (c.fin_periodo_prueba) {
-    estados.push(yaPaso(c.fin_periodo_prueba, c.dias_para_prueba)
-      ? `prueba vencida el ${ctFormatFecha(c.fin_periodo_prueba)}`
-      : `prueba hasta el ${ctFormatFecha(c.fin_periodo_prueba)}`);
+    if (c.prueba_evaluada_en) {
+      estados.push(`prueba evaluada el ${ctFormatFecha(c.prueba_evaluada_en)}${
+        c.prueba_resultado ? ` (${c.prueba_resultado === 'CONTINUAR' ? 'se queda' : 'sale'})` : ''}`);
+    } else {
+      estados.push(yaPaso(c.fin_periodo_prueba, c.dias_para_prueba)
+        ? `prueba vencida el ${ctFormatFecha(c.fin_periodo_prueba)}`
+        : `prueba hasta el ${ctFormatFecha(c.fin_periodo_prueba)}`);
+    }
   } else {
     estados.push('sin periodo de prueba registrado');
   }
@@ -356,7 +433,9 @@ function ctEstadosContrato(c) {
   // "preaviso pendiente" en cada contrato viejo, con una fecha limite de
   // hace meses y que ya no hay como cumplir.
   if (c.fecha_fin) {
-    if (c.preaviso_entregado_en) {
+    if (c.preaviso_entregado_en && ctPreavisoAlFirmar(c)) {
+      estados.push('preaviso entregado al firmar');
+    } else if (c.preaviso_entregado_en) {
       estados.push(`preaviso entregado el ${ctFormatFecha(c.preaviso_entregado_en)}${
         c.decision ? ` (${c.decision === 'RENOVAR' ? 'renovar' : 'no renovar'})` : ''}`);
     } else if (c.fecha_fin < hoy) {
@@ -374,11 +453,11 @@ function ctEstadosContrato(c) {
     }
   }
   if (c.evaluacion_realizada_en) {
-    estados.push(`evaluado el ${ctFormatFecha(c.evaluacion_realizada_en)}${
+    estados.push(`evaluado para la prórroga el ${ctFormatFecha(c.evaluacion_realizada_en)}${
       c.evaluacion_recomendacion
-        ? ` (${c.evaluacion_recomendacion === 'CONTINUAR' ? 'continuar' : 'no continuar'})` : ''}`);
+        ? ` (${c.evaluacion_recomendacion === 'CONTINUAR' ? 'se prorroga' : 'no se prorroga'})` : ''}`);
   } else if (c.fecha_evaluacion_interna) {
-    estados.push(`evaluar antes del ${ctFormatFecha(c.fecha_evaluacion_interna)}`);
+    estados.push(`evaluar para la prórroga antes del ${ctFormatFecha(c.fecha_evaluacion_interna)}`);
   } else if (c.tipo === 'FIJO' && c.fecha_fin) {
     estados.push('sin fecha interna de evaluación');
   }
@@ -538,9 +617,14 @@ const ContratosAlertas = {
     // filtro decia "Todo" y seguia escondiendo los vencidos hace mas de
     // quince dias, asi que quien no veia su contrato lo ponia en Todo -- que
     // es lo unico que se puede hacer desde la pantalla -- y seguia sin verlo.
+    //
+    // Desde diciembre de 2026 el panel es la lista de evaluaciones de prueba
+    // por hacer (indicador 4): la que ya se anoto sale, igual que en el
+    // panel de la prorroga.
     const sinTope = ventana >= 9999;
     const prueba = activos
-      .filter((c) => c.dias_para_prueba !== null && c.dias_para_prueba <= ventana
+      .filter((c) => c.dias_para_prueba !== null && !c.prueba_evaluada_en
+        && c.dias_para_prueba <= ventana
         && (sinTope || c.dias_para_prueba >= -15))
       .sort((a, b) => a.dias_para_prueba - b.dias_para_prueba);
 
@@ -653,8 +737,7 @@ const ContratosAlertas = {
         if (!ingreso) return null;
         const dias = ctDiasEntre(ingreso, hoy);
         if (dias < 0 || dias > CT_DIAS_NUEVO) return null;
-        const finPrueba = new Date(ingreso.getFullYear(), ingreso.getMonth(),
-          ingreso.getDate() + CT_PRUEBA_DIAS);
+        const finPrueba = ctFinPlazoDias(ingreso, CT_PRUEBA_DIAS);
         return {
           id: e.id,
           nombre: e.nombre,
@@ -664,7 +747,7 @@ const ContratosAlertas = {
           dias_desde_ingreso: dias,
           fin_prueba: ctAIso(finPrueba),
           dias_para_prueba: ctDiasEntre(hoy, finPrueba),
-          fin_primer_contrato: ctAIso(ctSumarMeses(ingreso, CT_MESES_PRIMER_CONTRATO)),
+          fin_primer_contrato: ctAIso(ctFinPlazoMeses(ingreso, CT_MESES_PRIMER_CONTRATO)),
         };
       })
       .filter(Boolean)
@@ -759,7 +842,8 @@ const ContratosAlertas = {
   },
 
   // Abre el formulario ya diligenciado con la politica: empieza el dia que
-  // entro, dura 2 meses y la prueba son 18 dias. Todo queda editable.
+  // entro, dura 3 meses, la prueba son 18 dias y el preaviso se entrega al
+  // firmar. Todo queda editable.
   async _registrarDeNuevo(persona) {
     if (!persona) return;
     await this._abrirModal(null);
@@ -864,7 +948,7 @@ const ContratosAlertas = {
     const caja = document.getElementById(elId);
     if (!caja) return;
     const VACIO = {
-      prueba: 'Ningún periodo de prueba se vence en este plazo.',
+      prueba: 'Ninguna evaluación de periodo de prueba pendiente en este plazo.',
       preaviso: 'Ningún preaviso pendiente en este plazo.',
       evaluacion: 'Ninguna evaluación pendiente en este plazo.',
     };
@@ -884,9 +968,17 @@ const ContratosAlertas = {
       evaluacion: 'fecha_evaluacion_interna',
     };
     const ROTULO = {
-      prueba: 'Prueba hasta',
+      prueba: 'El líder evalúa antes del',
       preaviso: 'Avisar antes del',
       evaluacion: 'Evaluar antes del',
+    };
+    // La alerta de la prueba se abre 5 dias antes de que termine (es lo que
+    // fijo Gestion Humana). Se dice en la fila: antes de esa fecha la
+    // persona lleva muy poco tiempo para que el lider la pueda evaluar.
+    const desdeAlerta = (c) => {
+      const fin = ctParseFecha(c.fin_periodo_prueba);
+      if (!fin) return '';
+      return ctAIso(new Date(fin.getFullYear(), fin.getMonth(), fin.getDate() - CT_DIAS_ALERTA_PRUEBA));
     };
 
     caja.innerHTML = filas.map((c) => {
@@ -900,6 +992,12 @@ const ContratosAlertas = {
         } else if (clase === 'evaluacion') {
           accion = `<button type="button" data-evaluacion="${c.id}">Registrar evaluación</button>
                     <button type="button" class="btn-secondary" data-contrato="${c.id}">Contrato</button>`;
+        } else if (clase === 'prueba' && 'prueba_evaluada_en' in c) {
+          // Solo si la base ya devuelve la evaluacion de prueba: con la base
+          // de antes de sql/contratos_prueba_prorroga_2026-12-23.sql el boton
+          // llamaria a una funcion que no existe.
+          accion = `<button type="button" data-eval-prueba="${c.id}">Registrar evaluación</button>
+                    <button type="button" class="btn-secondary" data-contrato="${c.id}">Contrato</button>`;
         } else {
           accion = `<button type="button" class="btn-secondary" data-contrato="${c.id}">Ver contrato</button>`;
         }
@@ -912,9 +1010,13 @@ const ContratosAlertas = {
         sub: [
           ctEscapeHtml(c.cargo || 'Sin cargo'),
           `${ROTULO[clase]} <b>${ctFormatFecha(fecha)}</b>`,
+          (clase === 'prueba' && dias > CT_DIAS_ALERTA_PRUEBA)
+            ? `alerta desde el ${ctFormatFecha(desdeAlerta(c))}` : '',
           (clase === 'preaviso' || clase === 'evaluacion')
             ? `Vence ${ctFormatFecha(c.fecha_fin)}` : '',
-          (clase === 'evaluacion' && c.fecha_limite_preaviso)
+          // Con el preaviso entregado al firmar ya no hay plazo de preaviso
+          // que mostrar: el contrato puede terminar en su fecha.
+          (clase === 'evaluacion' && c.fecha_limite_preaviso && !c.preaviso_entregado_en)
             ? `Preaviso ${ctFormatFecha(c.fecha_limite_preaviso)}` : '',
         ],
         detalle: aviso ? ctEscapeHtml(aviso) : '',
@@ -930,6 +1032,10 @@ const ContratosAlertas = {
     caja.querySelectorAll('[data-evaluacion]').forEach((b) => {
       b.addEventListener('click', () => this._registrarEvaluacion(
         (this._contratos || []).find((c) => c.id === b.dataset.evaluacion)));
+    });
+    caja.querySelectorAll('[data-eval-prueba]').forEach((b) => {
+      b.addEventListener('click', () => this._registrarEvalPrueba(
+        (this._contratos || []).find((c) => c.id === b.dataset.evalPrueba)));
     });
     caja.querySelectorAll('[data-contrato]').forEach((b) => {
       b.addEventListener('click', () => this._abrirModal(
@@ -991,8 +1097,8 @@ const ContratosAlertas = {
             <label>Duración
               <select id="ct-duracion">
                 <option value="">Elegir para calcular…</option>
-                <option value="2">2 meses (primer contrato)</option>
-                <option value="3">3 meses (prórroga)</option>
+                <option value="2">2 meses</option>
+                <option value="3">3 meses (primer contrato y prórroga)</option>
                 <option value="4">4 meses</option>
                 <option value="6">6 meses</option>
                 <option value="12">1 año</option>
@@ -1009,7 +1115,16 @@ const ContratosAlertas = {
           </label>
           <p class="empty-note" id="ct-prueba-nota"></p>
 
-          <label>Fecha interna de evaluación
+          ${esNuevo ? `
+          <label class="checkbox-label">
+            <input type="checkbox" id="ct-preaviso-firma" checked />
+            El preaviso de terminación se entrega con el contrato, al firmar
+          </label>
+          <p class="empty-note">Es el proceso de Gestión Humana desde diciembre de 2026: con el preaviso
+            entregado, el contrato puede terminar en su fecha, y la evaluación del líder decide la
+            prórroga ${CT_DIAS_MARGEN_EVALUACION} días antes del vencimiento.</p>` : ''}
+
+          <label>Fecha interna de evaluación (prórroga)
             <input type="date" id="ct-eval-interna" value="${ctEscapeHtml(contrato?.fecha_evaluacion_interna || '')}" />
           </label>
           <p class="empty-note" id="ct-eval-nota-form"></p>
@@ -1036,11 +1151,24 @@ const ContratosAlertas = {
         <button type="button" class="btn-secondary" id="ct-prorrogar">Registrar prórroga</button>
       </div>` : ''}
 
+      ${!esNuevo && contrato.fin_periodo_prueba ? `
+      <div class="modal-section">
+        <h3 class="modal-section-title">Evaluación del periodo de prueba</h3>
+        ${contrato.prueba_evaluada_en
+          ? `<p class="prose-p">Evaluada el ${ctFormatFecha(contrato.prueba_evaluada_en)}: ${
+            contrato.prueba_resultado === 'CONTINUAR' ? 'se queda' : 'sale'}${
+            contrato.prueba_evaluada_en > contrato.fin_periodo_prueba
+              ? ' — fuera de plazo (la prueba terminaba el ' + ctFormatFecha(contrato.fin_periodo_prueba) + ')' : ''}.</p>`
+          : `<p class="prose-p">Sin evaluación anotada. La prueba ${
+            ctAIso(new Date()) > contrato.fin_periodo_prueba ? 'terminó' : 'termina'} el ${ctFormatFecha(contrato.fin_periodo_prueba)}.</p>
+            ${ctPuedeEditar() ? '<button type="button" class="btn-secondary" id="ct-eval-prueba-abrir">Registrar evaluación de prueba</button>' : ''}`}
+      </div>` : ''}
+
       ${!esNuevo && contrato.preaviso_entregado_en ? `
       <div class="modal-section">
         <h3 class="modal-section-title">Preaviso</h3>
-        <p class="prose-p">Entregado el ${ctFormatFecha(contrato.preaviso_entregado_en)}${
-          contrato.preaviso_entregado_por_nombre ? ` por ${ctEscapeHtml(contrato.preaviso_entregado_por_nombre)}` : ''}.</p>
+        <p class="prose-p">${ctPreavisoAlFirmar(contrato) ? 'Entregado al firmar el contrato' : `Entregado el ${ctFormatFecha(contrato.preaviso_entregado_en)}`}${
+          contrato.preaviso_entregado_por_nombre ? ` (lo anotó ${ctEscapeHtml(contrato.preaviso_entregado_por_nombre)})` : ''}.</p>
         ${contrato.decision ? `<p class="prose-p">Decisión: ${contrato.decision === 'RENOVAR' ? 'renovar' : 'no renovar'}.</p>` : ''}
       </div>` : ''}
     `;
@@ -1053,33 +1181,38 @@ const ContratosAlertas = {
     const duracion = document.getElementById('ct-duracion');
     const prueba = document.getElementById('ct-prueba');
     const evalInterna = document.getElementById('ct-eval-interna');
+    const preavisoFirma = document.getElementById('ct-preaviso-firma');
 
     const proponer = () => {
       const meses = Number(duracion.value);
       const d = ctParseFecha(inicio.value);
-      if (meses && d) fin.value = ctAIso(ctSumarMeses(d, meses));
+      if (meses && d) fin.value = ctAIso(ctFinPlazoMeses(d, meses));
       if (inicio.value && !prueba.dataset.tocado) {
         prueba.value = ctSugerirFinPrueba(inicio.value);
       }
       if (inicio.value && !evalInterna.dataset.tocado) {
-        evalInterna.value = ctSugerirFechaEvaluacion(inicio.value, fin.value);
+        evalInterna.value = ctSugerirFechaEvaluacion(inicio.value, fin.value,
+          this._preavisoEntregado(contrato));
       }
       this._notaPrueba();
-      this._notaEvaluacion();
+      this._notaEvaluacion(contrato);
     };
     duracion.addEventListener('change', proponer);
     inicio.addEventListener('change', proponer);
     fin.addEventListener('change', () => {
       if (!prueba.dataset.tocado || !evalInterna.dataset.tocado) proponer();
-      else { this._notaPrueba(); this._notaEvaluacion(); }
+      else { this._notaPrueba(); this._notaEvaluacion(contrato); }
     });
     prueba.addEventListener('input', () => { prueba.dataset.tocado = '1'; this._notaPrueba(); });
     evalInterna.addEventListener('input', () => {
       evalInterna.dataset.tocado = '1';
-      this._notaEvaluacion();
+      this._notaEvaluacion(contrato);
     });
+    // La casilla mueve la fecha propuesta 30 dias: con el preaviso entregado
+    // se decide al vencimiento, sin el, en el limite del preaviso.
+    if (preavisoFirma) preavisoFirma.addEventListener('change', proponer);
     this._notaPrueba();
-    this._notaEvaluacion();
+    this._notaEvaluacion(contrato);
 
     document.getElementById('ct-cerrar').addEventListener('click', () => {
       document.getElementById('modal-backdrop').classList.add('hidden');
@@ -1088,6 +1221,16 @@ const ContratosAlertas = {
       .addEventListener('submit', (e) => this._guardar(e, contrato, alGuardar));
     const btnProrroga = document.getElementById('ct-prorrogar');
     if (btnProrroga) btnProrroga.addEventListener('click', () => this._prorrogar(contrato, alGuardar));
+    const btnEvalPrueba = document.getElementById('ct-eval-prueba-abrir');
+    if (btnEvalPrueba) btnEvalPrueba.addEventListener('click', () => this._registrarEvalPrueba(contrato, alGuardar));
+  },
+
+  // Si el preaviso esta (o va a quedar) entregado. En un contrato nuevo lo
+  // dice la casilla; en uno registrado, la base.
+  _preavisoEntregado(contrato) {
+    if (contrato) return Boolean(contrato.preaviso_entregado_en);
+    const casilla = document.getElementById('ct-preaviso-firma');
+    return Boolean(casilla && casilla.checked);
   },
 
   // ---- Entrada desde la ficha del empleado ------------------------------
@@ -1120,6 +1263,10 @@ const ContratosAlertas = {
     return this._registrarEvaluacion(contrato, alGuardar);
   },
 
+  async registrarEvalPruebaDesdeFicha(contrato, alGuardar = null) {
+    return this._registrarEvalPrueba(contrato, alGuardar);
+  },
+
   // La prorroga es un contrato NUEVO, no una fecha cambiada: asi queda
   // cuando vencio el anterior y si se preaviso. Arranca el dia siguiente al
   // vencimiento y, por defecto, dura lo mismo que el que termina.
@@ -1132,7 +1279,7 @@ const ContratosAlertas = {
     // La prorroga es de 3 meses, que es lo que renueva la empresa, y ya no
     // "lo mismo que duro el anterior": el primer contrato dura 2 meses, de
     // modo que copiar su duracion renovaba de 2 en 2.
-    const nuevoFin = ctSumarMeses(inicio, CT_MESES_PRORROGA);
+    const nuevoFin = ctFinPlazoMeses(inicio, CT_MESES_PRORROGA);
 
     // Se espera al modal en vez de confiar en el siguiente tick. _abrirModal
     // carga la lista de empleados la primera vez, y esa espera es de red: el
@@ -1161,6 +1308,14 @@ const ContratosAlertas = {
         nota.className = 'empty-note';
         nota.textContent = 'En una prórroga no hay periodo de prueba: solo cabe en el primer contrato.';
       }
+      // La fecha interna de la prorroga. Antes quedaba vacia (estos campos se
+      // llenan sin disparar el recalculo), y una prorroga sin fecha interna
+      // no cuenta en el indicador 4: justo la evaluacion que decide si la
+      // persona sigue se quedaba sin medir.
+      const evalInterna = document.getElementById('ct-eval-interna');
+      evalInterna.value = ctSugerirFechaEvaluacion(ctAIso(inicio), ctAIso(nuevoFin),
+        this._preavisoEntregado(null));
+      this._notaEvaluacion(null);
       const aviso = ctAvisoProrrogas(contrato);
       if (aviso) {
         const msg = document.getElementById('ct-form-msg');
@@ -1194,33 +1349,38 @@ const ContratosAlertas = {
 
   // La nota del indicador 4. Dice de donde sale la fecha propuesta y, sobre
   // todo, que pasa si se deja vacia: ese contrato sale del indicador.
-  _notaEvaluacion() {
+  _notaEvaluacion(contrato = null) {
     const nota = document.getElementById('ct-eval-nota-form');
     if (!nota) return;
     const inicio = document.getElementById('ct-inicio').value;
     const fin = document.getElementById('ct-fin').value;
     const puesta = document.getElementById('ct-eval-interna').value;
+    const entregado = this._preavisoEntregado(contrato);
 
     if (!puesta) {
       nota.textContent = !fin
         ? 'Sin fecha de terminación no hay nada que decidir: este contrato no entra en el indicador 4.'
-        : 'Si la dejas vacía, este contrato no cuenta en el indicador 4 de Gestión Humana.';
+        : 'Si la dejas vacía, la evaluación de la prórroga de este contrato no cuenta en el indicador 4 de Gestión Humana.';
       return;
     }
 
-    const sugerido = ctSugerirFechaEvaluacion(inicio, fin);
-    const limite = ctParseFecha(fin)
-      ? ctAIso(new Date(ctParseFecha(fin).getFullYear(), ctParseFecha(fin).getMonth(),
-          ctParseFecha(fin).getDate() - CT_DIAS_PREAVISO_LEY))
+    const sugerido = ctSugerirFechaEvaluacion(inicio, fin, entregado);
+    const f = ctParseFecha(fin);
+    const limite = f
+      ? ctAIso(new Date(f.getFullYear(), f.getMonth(), f.getDate() - CT_DIAS_PREAVISO_LEY))
       : '';
     const partes = [];
-    if (limite) partes.push(`El preaviso se vence el ${ctFormatFecha(limite)}.`);
-    if (sugerido && sugerido !== puesta) {
-      partes.push(`Lo propuesto era ${ctFormatFecha(sugerido)} (${CT_DIAS_MARGEN_EVALUACION} días antes).`);
+    if (entregado) {
+      partes.push(`Con el preaviso entregado, la prórroga se decide ${CT_DIAS_MARGEN_EVALUACION} días antes del vencimiento.`);
+    } else if (limite) {
+      partes.push(`El preaviso se vence el ${ctFormatFecha(limite)}.`);
     }
-    // Evaluar despues del limite del preaviso no sirve para decidir: cuando
-    // llegue la evaluacion el contrato ya se prorrogo solo.
-    if (limite && puesta > limite) {
+    if (sugerido && sugerido !== puesta) {
+      partes.push(`Lo propuesto era ${ctFormatFecha(sugerido)}.`);
+    }
+    // Sin preaviso entregado, evaluar despues de su limite no sirve para
+    // decidir: cuando llegue la evaluacion el contrato ya se prorrogo solo.
+    if (!entregado && limite && puesta > limite) {
       partes.push('Ojo: queda DESPUÉS del límite del preaviso, así que la evaluación llegaría tarde para decidir.');
     }
     nota.textContent = partes.join(' ');
@@ -1296,11 +1456,17 @@ const ContratosAlertas = {
       return fallar('Este contrato ya tiene la evaluación registrada: no se puede quitar la fecha interna contra la que se midió.');
     }
 
+    // La casilla solo existe en un contrato nuevo, y solo cuenta si hay
+    // vencimiento: sin fecha de terminacion no hay nada que preavisar.
+    const casilla = document.getElementById('ct-preaviso-firma');
+    const preavisoAlFirmar = !contrato && Boolean(casilla && casilla.checked) && Boolean(fin);
+
     const boton = document.getElementById('ct-guardar');
     boton.disabled = true;
     Loading.show('Guardando…');
+    let id = null;
     try {
-      await DB.guardarContrato({
+      id = await DB.guardarContrato({
         id: contrato ? contrato.id : null,
         employeeId,
         tipo,
@@ -1310,14 +1476,32 @@ const ContratosAlertas = {
         fechaEvaluacionInterna: evalInterna || null,
         observaciones: document.getElementById('ct-observaciones').value.trim() || null,
       });
-      document.getElementById('modal-backdrop').classList.add('hidden');
-      await this._refrescar(alGuardar);
     } catch (err) {
       fallar(ctMensajeError(err));
-    } finally {
       boton.disabled = false;
       Loading.hide();
+      return;
     }
+
+    // El preaviso va por la misma funcion de la base que el boton "Registrar
+    // entrega", para que el correo de quien lo anota lo ponga el servidor. Si
+    // falla, el contrato YA quedo creado: no se deja el formulario abierto
+    // (volver a oprimir Registrar lo duplicaria), se cierra y se dice que
+    // falta, para registrarlo desde "Preaviso por entregar".
+    let avisoPreaviso = '';
+    if (preavisoAlFirmar) {
+      try {
+        await DB.marcarPreavisoContrato(id, { fecha: inicio });
+      } catch (err) {
+        avisoPreaviso = 'El contrato quedó registrado, pero el preaviso no se pudo anotar: '
+          + ctMensajeError(err) + ' Regístralo desde "Preaviso por entregar".';
+      }
+    }
+    document.getElementById('modal-backdrop').classList.add('hidden');
+    boton.disabled = false;
+    Loading.hide();
+    await this._refrescar(alGuardar);
+    if (avisoPreaviso) window.alert(avisoPreaviso);
   },
 
   // ---- Registrar la entrega del preaviso --------------------------------
@@ -1383,6 +1567,112 @@ const ContratosAlertas = {
     });
   },
 
+  // ---- Registrar la evaluacion del periodo de prueba (indicador 4) -------
+  //
+  // La hace el lider; la anota Gestion Humana, porque los lideres no tienen
+  // cuenta en el ERP. Esta en plazo si la fecha es a mas tardar el ultimo dia
+  // de la prueba: pasado ese dia ya no se puede terminar alegando la prueba.
+  // El resultado es obligatorio -- es justamente lo que se pide (sale o se
+  // queda) -- y la base lo exige igual.
+  async _registrarEvalPrueba(contrato, alGuardar = null) {
+    if (!contrato || !contrato.fin_periodo_prueba) return;
+    const hoy = ctAIso(new Date());
+    const limite = contrato.fin_periodo_prueba;
+
+    document.getElementById('modal-box').classList.add('modal-wide');
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+    document.getElementById('modal-body').innerHTML = `
+      <div class="detalle-header">
+        <div class="detalle-header-info">
+          <div class="detalle-nombre">${ctEscapeHtml(contrato.nombre || 'Contrato')}</div>
+          <div class="detalle-sub">Periodo de prueba hasta el ${ctFormatFecha(limite)}</div>
+        </div>
+      </div>
+      <div class="modal-section">
+        <h3 class="modal-section-title">Evaluación del periodo de prueba</h3>
+        <form class="form" id="ct-ep-form">
+          <div class="form-row">
+            <label>Fecha de la evaluación
+              <input type="date" id="ct-ep-fecha" value="${hoy}" max="${hoy}" />
+            </label>
+            <label>Resultado <span class="req-star">*</span>
+              <select id="ct-ep-resultado" required>
+                <option value="">Elegir…</option>
+                <option value="CONTINUAR">Se queda (supera la prueba)</option>
+                <option value="NO_CONTINUAR">Sale (no supera la prueba)</option>
+              </select>
+            </label>
+          </div>
+          <label>Observación
+            <textarea id="ct-ep-observacion" rows="3" placeholder="Quién evaluó y en qué se sustenta."></textarea>
+          </label>
+          <p class="empty-note">La evaluación la hace el líder; aquí se anota lo que decidió. La fecha
+            es la de la evaluación, no la de hoy si son distintas.</p>
+          <p class="form-msg aviso hidden" id="ct-ep-sale">Si sale, la terminación tiene que comunicarse a más
+            tardar el ${ctFormatFecha(limite)}, mientras dura la prueba. Después regístrale el retiro en Empleados.</p>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.8rem">
+            <button type="submit" id="ct-ep-guardar">Registrar evaluación</button>
+            <button type="button" class="btn-secondary" id="ct-ep-cerrar">Cancelar</button>
+          </div>
+          <p id="ct-ep-msg" class="form-msg"></p>
+        </form>
+      </div>`;
+
+    const fechaEl = document.getElementById('ct-ep-fecha');
+    const resultadoEl = document.getElementById('ct-ep-resultado');
+    const msg = document.getElementById('ct-ep-msg');
+    // Avisa ANTES de guardar si con esa fecha queda fuera de plazo: despues
+    // ya no se puede corregir sin que se note en el indicador.
+    const avisarPlazo = () => {
+      const puesta = fechaEl.value;
+      if (puesta && puesta > limite) {
+        msg.textContent = `La prueba terminaba el ${ctFormatFecha(limite)}: con esa fecha la evaluación cuenta como fuera de plazo en el indicador 4.`;
+        msg.className = 'form-msg error';
+      } else {
+        msg.textContent = '';
+        msg.className = 'form-msg';
+      }
+    };
+    fechaEl.addEventListener('change', avisarPlazo);
+    resultadoEl.addEventListener('change', () => {
+      document.getElementById('ct-ep-sale')
+        .classList.toggle('hidden', resultadoEl.value !== 'NO_CONTINUAR');
+    });
+    avisarPlazo();
+
+    document.getElementById('ct-ep-cerrar').addEventListener('click', () => {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+    });
+    document.getElementById('ct-ep-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fecha = fechaEl.value || null;
+      const resultado = resultadoEl.value || null;
+      const fallar = (texto) => { msg.textContent = texto; msg.className = 'form-msg error'; };
+      if (!resultado) return fallar('Elige el resultado: si la persona se queda o sale.');
+      if (fecha && contrato.fecha_inicio && fecha < contrato.fecha_inicio) {
+        return fallar(`La evaluación no puede tener fecha anterior al inicio del contrato (${ctFormatFecha(contrato.fecha_inicio)}).`);
+      }
+      if (fecha && fecha > hoy) return fallar('La fecha de la evaluación no puede ser posterior a hoy.');
+      const boton = document.getElementById('ct-ep-guardar');
+      boton.disabled = true;
+      Loading.show('Guardando…');
+      try {
+        await DB.registrarEvalPruebaContrato(contrato.id, {
+          fecha,
+          resultado,
+          observacion: document.getElementById('ct-ep-observacion').value.trim() || null,
+        });
+        document.getElementById('modal-backdrop').classList.add('hidden');
+        await this._refrescar(alGuardar);
+      } catch (err) {
+        fallar(ctMensajeError(err));
+      } finally {
+        boton.disabled = false;
+        Loading.hide();
+      }
+    });
+  },
+
   // ---- Registrar la evaluacion del contrato (indicador 4) ---------------
 
   async _registrarEvaluacion(contrato, alGuardar = null) {
@@ -1401,26 +1691,27 @@ const ContratosAlertas = {
         </div>
       </div>
       <div class="modal-section">
-        <h3 class="modal-section-title">Evaluación y recomendación de continuidad</h3>
+        <h3 class="modal-section-title">Evaluación del líder para la prórroga</h3>
         <form class="form" id="ct-eval-form">
           <div class="form-row">
             <label>Fecha de la evaluación
               <input type="date" id="ct-eval-fecha" value="${hoy}" />
             </label>
-            <label>Recomendación
+            <label>Resultado
               <select id="ct-eval-recomendacion">
                 <option value="">Sin definir todavía</option>
-                <option value="CONTINUAR">Continuar</option>
-                <option value="NO_CONTINUAR">No continuar</option>
+                <option value="CONTINUAR">Se prorroga</option>
+                <option value="NO_CONTINUAR">No se prorroga</option>
               </select>
             </label>
           </div>
           <label>Observación
             <textarea id="ct-eval-observacion" rows="3" placeholder="En qué se sustenta la recomendación."></textarea>
           </label>
-          <p class="empty-note">Es la recomendación de Gestión Humana, no la decisión contractual:
-            esa se registra con el preaviso. La fecha es la del documento de evaluación, no la de hoy
-            si son distintas.</p>
+          <p class="empty-note">${contrato.preaviso_entregado_en
+            ? 'El preaviso ya está entregado: si no se prorroga, el contrato termina en su fecha. Si se prorroga, registra después la prórroga desde el contrato.'
+            : 'Sin preaviso entregado, la decisión de no prorrogar se comunica con el preaviso.'}
+            La fecha es la de la evaluación del líder, no la de hoy si son distintas.</p>
           ${tarde ? `<p class="form-msg error">La fecha interna era el ${ctFormatFecha(contrato.fecha_evaluacion_interna)}:
             registrada con fecha de hoy, esta evaluación cuenta como fuera de plazo en el indicador 4.</p>` : ''}
           <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.8rem">

@@ -1657,6 +1657,25 @@ const DB = {
     return data;
   },
 
+  // La evaluacion del periodo de prueba (la hace el lider, la anota Gestion
+  // Humana). Igual que la de la prorroga: el correo lo pone el servidor y el
+  // "en plazo" se decide en la base. Ver
+  // sql/contratos_prueba_prorroga_2026-12-23.sql.
+  async registrarEvalPruebaContrato(id, { fecha = null, resultado = null,
+                                          observacion = null } = {}) {
+    const nombre = await this.getMyDisplayName();
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_contrato_registrar_eval_prueba', {
+        p_id: id,
+        p_fecha: fecha,
+        p_resultado: resultado,
+        p_nombre: nombre,
+        p_observacion: observacion,
+      });
+    if (error) throw error;
+    return data;
+  },
+
   async getIndicadorEvaluacionContratos(meses = 12) {
     const { data, error } = await window.supabaseClient
       .rpc('kardex_contratos_indicador_evaluacion', { p_meses: meses });

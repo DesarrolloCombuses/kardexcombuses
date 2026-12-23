@@ -52,6 +52,89 @@ function disFormatFecha(iso) {
   return new Date(y, m - 1, d).toLocaleDateString('es-CO');
 }
 
+// ---- Fechas con nombre ----------------------------------------------------
+//
+// Cada informe tiene CUATRO fechas y la lista solo enseñaba una ("Hechos"):
+// los del biométrico se generan a las 7:00 del día SIGUIENTE a los hechos, el
+// turno 2 empieza un día y termina al otro, y el que está por gestionar se
+// confirma solo a los 3 días de registrado sin que ninguna pantalla dijera
+// cuándo. Con una sola fecha sin rótulo, quien lee "22/12" en un informe que
+// apareció el 23 no sabe si es el día del retardo, el del registro o un plazo.
+// Ahora cada fecha va con su nombre y con el día de la semana.
+//
+// Todo se calcula con el día de Colombia, igual que la base
+// ("at time zone 'America/Bogota'"): con toISOString(), a partir de las 7 de
+// la noche ya era "mañana" en UTC.
+const DIS_DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const DIS_DIAS_LARGOS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const DIS_MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+  'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+// AAAA-MM-DD del día de Colombia en que cae un instante (timestamptz).
+function disDiaBogota(ts) {
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (!ts || Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(d);
+}
+
+function disHoraBogota(ts) {
+  const d = new Date(ts);
+  if (!ts || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit' });
+}
+
+function disFechaDe(iso) {
+  const [y, m, d] = String(iso || '').slice(0, 10).split('-').map(Number);
+  return y && m && d ? new Date(y, m - 1, d) : null;
+}
+
+function disIso(fecha) {
+  return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+}
+
+function disSumarDias(iso, n) {
+  const f = disFechaDe(iso);
+  return f ? disIso(new Date(f.getFullYear(), f.getMonth(), f.getDate() + n)) : '';
+}
+
+function disDiasEntre(desde, hasta) {
+  const a = disFechaDe(desde);
+  const b = disFechaDe(hasta);
+  return a && b ? Math.round((b - a) / 86400000) : null;
+}
+
+// "lun 22/12/2026"
+function disFechaCorta(iso) {
+  const f = disFechaDe(iso);
+  return f ? `${DIS_DIAS_CORTOS[f.getDay()]} ${f.toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : '—';
+}
+
+// "Lunes 22 de diciembre de 2026"
+function disFechaLarga(iso) {
+  const f = disFechaDe(iso);
+  return f ? `${DIS_DIAS_LARGOS[f.getDay()]} ${f.getDate()} de ${DIS_MESES[f.getMonth()]} de ${f.getFullYear()}` : '—';
+}
+
+// "hoy", "ayer", "hace 5 días", "mañana", "en 3 días". Vacío si no hay fecha.
+function disRelativo(iso, hoy) {
+  const n = disDiasEntre(hoy, iso);
+  if (n === null) return '';
+  if (n === 0) return 'hoy';
+  if (n === -1) return 'ayer';
+  if (n === 1) return 'mañana';
+  return n < 0 ? `hace ${-n} días` : `en ${n} días`;
+}
+
+// "3:00 p. m." de un "2026-12-22T15:00" del biométrico (hora local, sin zona).
+function disHoraDeTexto(texto) {
+  const m = /T(\d{2}):(\d{2})/.exec(String(texto || ''));
+  if (!m) return '';
+  return new Date(2000, 0, 1, Number(m[1]), Number(m[2]))
+    .toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
+}
+
 function disEsImagen(nombreOPath) {
   const ext = String(nombreOPath || '').split('.').pop().toLowerCase();
   return DIS_IMG_EXT.includes(ext);
@@ -82,13 +165,32 @@ Router.register('informes-disciplinarios', {
       document.getElementById('dis-form').addEventListener('submit', (e) => this._submit(e));
       document.getElementById('dis-archivos-input').addEventListener('change', () => this._sumarArchivosElegidos());
       document.getElementById('dis-cancelar-edicion').addEventListener('click', () => this._salirDeEdicion());
+      this._f = this._filtroVacio();
       document.getElementById('dis-search').addEventListener('input', () => this._render());
-      document.getElementById('dis-card-pendientes').addEventListener('click', () => {
-        document.getElementById('dis-filtro-revision').value = 'pendientes';
-        this._render();
+      // Un solo oyente para todos los botones de filtro: se repintan en cada
+      // _render() (cambian los números), así que no se les puede colgar uno
+      // a cada uno.
+      document.getElementById('dis-filtros').addEventListener('click', (e) => {
+        const chip = e.target.closest('.dis-chip');
+        if (chip && !chip.disabled) this._elegirChip(chip.dataset.grupo, chip.dataset.valor);
       });
-      ['dis-filtro-revision', 'dis-filtro-tipo', 'dis-filtro-desde', 'dis-filtro-hasta'].forEach((id) => {
-        document.getElementById(id).addEventListener('change', () => this._render());
+      // Escribir una fecha a mano es un rango propio: apaga el botón de fecha.
+      ['dis-filtro-desde', 'dis-filtro-hasta'].forEach((id) => {
+        document.getElementById(id).addEventListener('change', () => {
+          this._f.desde = document.getElementById('dis-filtro-desde').value;
+          this._f.hasta = document.getElementById('dis-filtro-hasta').value;
+          this._f.fecha = (this._f.desde || this._f.hasta) ? 'rango' : '';
+          this._render();
+        });
+      });
+      document.querySelectorAll('[data-dis-card]').forEach((card) => {
+        card.addEventListener('click', () => this._filtrarDesdeTarjeta(card.dataset.disCard));
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            this._filtrarDesdeTarjeta(card.dataset.disCard);
+          }
+        });
       });
       document.getElementById('dis-filtros-limpiar').addEventListener('click', () => this._limpiarFiltros());
       this._setupComboboxFalta();
@@ -179,7 +281,6 @@ Router.register('informes-disciplinarios', {
       this._procesos = null;
     }
     this._setupCombobox();
-    this._llenarFiltroTipo();
     this._pintarStats();
     this._prellenarQuienRecibe();
     this._render();
@@ -289,7 +390,9 @@ Router.register('informes-disciplinarios', {
 
   _pintarStats() {
     const informes = this._informes || [];
-    const mesActual = new Date().toISOString().slice(0, 7);
+    // El mes de Colombia: con toISOString() el último día del mes, desde las
+    // 7 de la noche, "este mes" ya era el siguiente y la tarjeta daba 0.
+    const mesActual = this._hoy().slice(0, 7);
     const porEmpleado = new Map();
     informes.forEach((i) => porEmpleado.set(i.employee_id, (porEmpleado.get(i.employee_id) || 0) + 1));
 
@@ -478,104 +581,314 @@ Router.register('informes-disciplinarios', {
     return disFaltaTexto(v) || null;
   },
 
-  // Los tipos del filtro salen de lo que realmente hay registrado, no del
-  // catálogo entero -- no tiene sentido ofrecer 122 faltas en un filtro
-  // cuando solo hay unas pocas usadas, y las de texto libre tienen que
-  // poder filtrarse igual.
-  _llenarFiltroTipo() {
-    const select = document.getElementById('dis-filtro-tipo');
-    const anterior = select.value;
-    const tipos = [...new Set((this._informes || []).map((i) => i.tipo_novedad).filter(Boolean))].sort();
-    select.innerHTML = '<option value="">Todos los tipos</option>' +
-      tipos.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
-    if (tipos.includes(anterior)) select.value = anterior;
+  // ---- Filtros a la vista -----------------------------------------------
+  //
+  // Antes eran cuatro selectores y dos casillas de fecha en una fila: para
+  // saber qué había que mirar había que abrir cada selector. Ahora cada filtro
+  // es una fila de botones con el número de informes que quedan si se elige,
+  // así que la pantalla dice de entrada dónde está el trabajo ("Por gestionar
+  // 31", "Ayer 8") y un botón en 0 se apaga en vez de llevar a una lista vacía.
+  //
+  // Un botón por grupo (fecha, revisión, origen, biométrico, personas, tipo):
+  // dentro de un grupo se elige uno, y los grupos se suman entre sí. El número
+  // de cada botón cuenta con los OTROS grupos ya aplicados -- si ya se eligió
+  // "Ayer", "Sin revisar" dice cuántos sin revisar hay de ayer, no del año.
+
+  _filtroVacio() {
+    return { fecha: '', desde: '', hasta: '', revision: '', origen: '', gestion: '', personas: '', tipo: '' };
+  },
+
+  // El día de hoy en Colombia. `_hoyFijo` existe solo para las pruebas.
+  _hoy() {
+    return this._hoyFijo || disDiaBogota(new Date());
+  },
+
+  // Los botones de fecha, con el rango exacto que cubre cada uno. Hoy y Ayer
+  // llevan la fecha escrita: "Ayer" a secas, leído en un informe que llegó
+  // de madrugada, es justo la duda que esto quiere quitar.
+  _chipsFecha() {
+    const hoy = this._hoy();
+    const ayer = disSumarDias(hoy, -1);
+    const primeroMes = `${hoy.slice(0, 7)}-01`;
+    // El mes entero, no hasta hoy: así el botón da lo mismo que la tarjeta
+    // «Este mes», que cuenta por el mes de los hechos.
+    const finMes = disSumarDias(`${disSumarDias(primeroMes, 31).slice(0, 7)}-01`, -1);
+    const ultimoAnterior = disSumarDias(primeroMes, -1);
+    const primeroAnterior = `${ultimoAnterior.slice(0, 7)}-01`;
+    const nombreMes = (iso) => {
+      const n = DIS_MESES[Number(iso.slice(5, 7)) - 1];
+      return n.charAt(0).toUpperCase() + n.slice(1);
+    };
+    const corta = (iso) => disFechaCorta(iso).replace(/\/\d{4}$/, '');
+    return [
+      { v: 'hoy', label: `Hoy, ${corta(hoy)}`, desde: hoy, hasta: hoy },
+      { v: 'ayer', label: `Ayer, ${corta(ayer)}`, desde: ayer, hasta: ayer },
+      { v: '7d', label: 'Últimos 7 días', desde: disSumarDias(hoy, -6), hasta: hoy },
+      { v: 'mes', label: nombreMes(hoy), desde: primeroMes, hasta: finMes },
+      { v: 'mes_ant', label: nombreMes(primeroAnterior), desde: primeroAnterior, hasta: ultimoAnterior },
+    ];
+  },
+
+  _rangoFecha(f) {
+    if (f.fecha === 'rango') return { desde: f.desde || '', hasta: f.hasta || '' };
+    const c = this._chipsFecha().find((x) => x.v === f.fecha);
+    return c ? { desde: c.desde, hasta: c.hasta } : { desde: '', hasta: '' };
+  },
+
+  // Si el informe pasa UN grupo de filtros.
+  _pasaGrupo(i, grupo, f) {
+    switch (grupo) {
+      case 'fecha': {
+        const r = this._rangoFecha(f);
+        const d = i.fecha_hechos || '';
+        return (!r.desde || d >= r.desde) && (!r.hasta || d <= r.hasta);
+      }
+      case 'revision':
+        if (f.revision === 'pendientes') return !i.revisado_en;
+        if (f.revision === 'revisados') return !!i.revisado_en;
+        return true;
+      case 'origen':
+        if (f.origen === 'auto') return i.origen === 'biometrico';
+        if (f.origen === 'manual') return i.origen !== 'biometrico';
+        return true;
+      case 'gestion':
+        return !f.gestion || (i.origen === 'biometrico' && i.gestion_estado === f.gestion);
+      case 'personas':
+        return f.personas !== 'reincidentes' || (this._conteo.get(i.employee_id) || 0) >= 2;
+      case 'tipo':
+        return !f.tipo || i.tipo_novedad === f.tipo;
+      case 'q': {
+        const q = (f.q || '').trim().toLowerCase();
+        return !q
+          || (i.empleado_nombre || '').toLowerCase().includes(q)
+          || (i.empleado_cedula || '').includes(q)
+          || (i.tipo_novedad || '').toLowerCase().includes(q);
+      }
+      default:
+        return true;
+    }
+  },
+
+  _GRUPOS: ['q', 'fecha', 'revision', 'origen', 'gestion', 'personas', 'tipo'],
+
+  // Si pasa todos los grupos menos `salvo` (para contar los botones de ese
+  // grupo con los demás ya aplicados).
+  _pasa(i, f, salvo = null) {
+    return this._GRUPOS.every((g) => g === salvo || this._pasaGrupo(i, g, f));
+  },
+
+  _elegirChip(grupo, valor) {
+    // Tocar el botón que ya está puesto lo quita: es lo que se espera de un
+    // botón encendido, y ahorra ir a buscar "Todos".
+    const nuevo = this._f[grupo] === valor ? '' : valor;
+    this._f[grupo] = nuevo;
+    if (grupo === 'fecha') {
+      // El rango del botón se escribe en las casillas: así se ve qué días
+      // cubre "Últimos 7 días" sin tener que adivinarlo.
+      const r = this._rangoFecha(this._f);
+      this._f.desde = r.desde;
+      this._f.hasta = r.hasta;
+      document.getElementById('dis-filtro-desde').value = r.desde;
+      document.getElementById('dis-filtro-hasta').value = r.hasta;
+    }
+    this._render();
+  },
+
+  // Las tarjetas de arriba son atajos a su filtro. Tocar la que ya está
+  // encendida la apaga; "Informes registrados" limpia todo.
+  _filtrarDesdeTarjeta(cual) {
+    if (cual === 'todos') {
+      this._limpiarFiltros();
+    } else if (cual === 'mes') {
+      this._elegirChip('fecha', 'mes');
+    } else if (cual === 'reincidentes') {
+      this._elegirChip('personas', 'reincidentes');
+    } else if (cual === 'pendientes') {
+      this._elegirChip('revision', 'pendientes');
+    }
+    const destino = document.getElementById('dis-filtros');
+    if (destino && destino.scrollIntoView) {
+      const quieto = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      destino.scrollIntoView({ behavior: quieto ? 'auto' : 'smooth', block: 'start' });
+    }
   },
 
   _limpiarFiltros() {
-    document.getElementById('dis-filtro-revision').value = '';
+    this._f = this._filtroVacio();
     document.getElementById('dis-search').value = '';
-    document.getElementById('dis-filtro-tipo').value = '';
     document.getElementById('dis-filtro-desde').value = '';
     document.getElementById('dis-filtro-hasta').value = '';
     this._render();
   },
 
-  _iniciales(nombre) {
-    const partes = (nombre || '').trim().split(/\s+/);
-    return ((partes[0]?.[0] || '') + (partes[1]?.[0] || '')).toUpperCase();
+  // "1. Retardo injustificado en el inicio de labores" -> "1 · Retardo
+  // injustificado en el inicio de labores". El texto entero va en el title:
+  // hay faltas de 200 caracteres y el botón las corta con puntos suspensivos.
+  _tipoCorto(t) {
+    return String(t || '').replace(/^\s*(\d{1,3})\.\s*/, '$1 · ');
+  },
+
+  _pintarFiltros(f, informes) {
+    const chip = (grupo, valor, label, n, titulo = '') => {
+      const activo = (f[grupo] || '') === valor;
+      // Un botón en 0 se apaga, salvo que esté puesto: hay que poder quitarlo.
+      const apagado = !activo && valor !== '' && n === 0;
+      return `<button type="button" class="dis-chip${activo ? ' activo' : ''}" data-grupo="${grupo}"`
+        + ` data-valor="${escapeHtml(valor)}" aria-pressed="${activo}"${apagado ? ' disabled' : ''}`
+        + `${titulo ? ` title="${escapeHtml(titulo)}"` : ''}>`
+        + `<span class="dis-chip-txt">${escapeHtml(label)}</span>`
+        + `<span class="dis-chip-n">${n}</span></button>`;
+    };
+    const grupo = (g, opciones, todos = 'Todos') => {
+      const base = informes.filter((i) => this._pasa(i, f, g));
+      const contar = (v) => base.filter((i) => this._pasaGrupo(i, g, { ...f, [g]: v })).length;
+      return chip(g, '', todos, base.length)
+        + opciones.map((o) => chip(g, o.v, o.label, contar(o.v), o.titulo)).join('');
+    };
+
+    const fechas = this._chipsFecha().map((c) => ({
+      ...c,
+      titulo: c.desde === c.hasta
+        ? `Hechos del ${disFechaLarga(c.desde)}`
+        : `Hechos del ${disFechaCorta(c.desde)} al ${disFechaCorta(c.hasta)}`,
+    }));
+    document.getElementById('dis-chips-fecha').innerHTML = grupo('fecha', fechas, 'Todas');
+    document.getElementById('dis-chips-revision').innerHTML = grupo('revision', [
+      { v: 'pendientes', label: 'Sin revisar' },
+      { v: 'revisados', label: 'Revisados' },
+    ]);
+    document.getElementById('dis-chips-origen').innerHTML = grupo('origen', [
+      { v: 'auto', label: 'Del biométrico', titulo: 'Los generó solo el biométrico de asistencia' },
+      { v: 'manual', label: 'Registrados a mano' },
+    ]);
+    document.getElementById('dis-chips-gestion').innerHTML = grupo('gestion', [
+      { v: 'pendiente', label: 'Por gestionar', titulo: 'Nadie los ha confirmado ni justificado en el biométrico' },
+      { v: 'confirmado', label: 'Confirmados', titulo: 'Cuentan para el proceso por acumulación (incluye los que se confirmaron solos)' },
+      { v: 'justificado', label: 'Justificados', titulo: 'No cuentan' },
+    ]);
+    // Sin informes del biométrico el grupo no tiene nada que filtrar.
+    const hayAuto = informes.some((i) => i.origen === 'biometrico');
+    document.getElementById('dis-chips-gestion').closest('.dis-filtro-grupo').classList.toggle('hidden', !hayAuto);
+    document.getElementById('dis-chips-personas').innerHTML = grupo('personas', [
+      { v: 'reincidentes', label: 'Con 2 o más informes' },
+    ], 'Todas');
+
+    // Los tipos salen de lo registrado, no del catálogo entero: no tiene
+    // sentido ofrecer 122 faltas cuando se usan unas pocas. Los más usados
+    // primero.
+    const porTipo = new Map();
+    informes.forEach((i) => {
+      if (i.tipo_novedad) porTipo.set(i.tipo_novedad, (porTipo.get(i.tipo_novedad) || 0) + 1);
+    });
+    const tipos = [...porTipo.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([t]) => ({ v: t, label: this._tipoCorto(t), titulo: t }));
+    document.getElementById('dis-chips-tipo').innerHTML = grupo('tipo', tipos);
+
+    // Las casillas de fecha muestran el rango que está aplicado, venga de un
+    // botón o escrito a mano.
+    const r = this._rangoFecha(f);
+    document.getElementById('dis-filtro-desde').value = r.desde;
+    document.getElementById('dis-filtro-hasta').value = r.hasta;
+
+    // Las tarjetas encendidas cuando su filtro es el que está puesto.
+    const enc = {
+      todos: this._GRUPOS.every((g) => g === 'q' ? !(f.q || '').trim() : !f[g]),
+      mes: f.fecha === 'mes',
+      reincidentes: f.personas === 'reincidentes',
+      pendientes: f.revision === 'pendientes',
+    };
+    document.querySelectorAll('[data-dis-card]').forEach((card) => {
+      const on = !!enc[card.dataset.disCard];
+      card.classList.toggle('activa', on);
+      card.setAttribute('aria-pressed', String(on));
+    });
+  },
+
+  // La línea encima de la lista: cuántos se ven y POR QUÉ, en palabras.
+  _resumenFiltros(f) {
+    const partes = [];
+    const r = this._rangoFecha(f);
+    if (r.desde && r.desde === r.hasta) {
+      const rel = disRelativo(r.desde, this._hoy());
+      partes.push(`hechos del ${disFechaCorta(r.desde)}${rel ? ` (${rel})` : ''}`);
+    } else if (r.desde && r.hasta) {
+      partes.push(`hechos del ${disFechaCorta(r.desde)} al ${disFechaCorta(r.hasta)}`);
+    } else if (r.desde) {
+      partes.push(`hechos desde el ${disFechaCorta(r.desde)}`);
+    } else if (r.hasta) {
+      partes.push(`hechos hasta el ${disFechaCorta(r.hasta)}`);
+    }
+    if (f.revision) partes.push(f.revision === 'pendientes' ? 'sin revisar' : 'revisados');
+    if (f.origen) partes.push(f.origen === 'auto' ? 'del biométrico' : 'registrados a mano');
+    if (f.gestion) partes.push({ pendiente: 'por gestionar en el biométrico', confirmado: 'confirmados', justificado: 'justificados' }[f.gestion]);
+    if (f.personas) partes.push('de personas con 2 o más informes');
+    if (f.tipo) partes.push(`falta ${this._tipoCorto(f.tipo)}`);
+    if ((f.q || '').trim()) partes.push(`que contienen «${f.q.trim()}»`);
+    return partes;
   },
 
   _render() {
-    const q = document.getElementById('dis-search').value.trim().toLowerCase();
-    const tipo = document.getElementById('dis-filtro-tipo').value;
-    const desde = document.getElementById('dis-filtro-desde').value;
-    const hasta = document.getElementById('dis-filtro-hasta').value;
+    if (!this._f) this._f = this._filtroVacio();
+    const f = { ...this._f, q: document.getElementById('dis-search').value };
+    const informes = this._informes || [];
 
-    const revision = document.getElementById('dis-filtro-revision').value;
+    // Cuántos informes lleva cada persona -- se muestra en la fila porque es
+    // el dato que hace que valga la pena tener esto en el sistema y no en
+    // archivos de Word sueltos.
+    this._conteo = new Map();
+    informes.forEach((i) => this._conteo.set(i.employee_id, (this._conteo.get(i.employee_id) || 0) + 1));
 
-    let filtrados = this._informes || [];
-    if (revision === 'pendientes') filtrados = filtrados.filter((i) => !i.revisado_en);
-    else if (revision === 'revisados') filtrados = filtrados.filter((i) => i.revisado_en);
-    if (tipo) filtrados = filtrados.filter((i) => i.tipo_novedad === tipo);
-    if (desde) filtrados = filtrados.filter((i) => (i.fecha_hechos || '') >= desde);
-    if (hasta) filtrados = filtrados.filter((i) => (i.fecha_hechos || '') <= hasta);
-    if (q) {
-      filtrados = filtrados.filter((i) =>
-        (i.empleado_nombre || '').toLowerCase().includes(q) ||
-        (i.empleado_cedula || '').includes(q) ||
-        (i.tipo_novedad || '').toLowerCase().includes(q));
-    }
+    this._pintarFiltros(f, informes);
+    const filtrados = informes.filter((i) => this._pasa(i, f));
 
-    // Lo que falta por revisar va arriba, sin importar la fecha: esta
-    // pantalla existe para atender lo que llegó, no para consultar historia.
-    filtrados = filtrados.slice().sort((a, b) => {
-      const pa = a.revisado_en ? 1 : 0;
-      const pb = b.revisado_en ? 1 : 0;
-      if (pa !== pb) return pa - pb;
-      return String(b.fecha_hechos || '').localeCompare(String(a.fecha_hechos || ''));
-    });
-
-    const total = (this._informes || []).length;
-    document.getElementById('dis-contador').textContent =
-      filtrados.length === total ? `${total} informe(s)` : `Mostrando ${filtrados.length} de ${total} informe(s)`;
+    const total = informes.length;
+    const partes = this._resumenFiltros(f);
+    document.getElementById('dis-contador').innerHTML = partes.length
+      ? `Mostrando <strong>${filtrados.length}</strong> de ${total} informe(s): ${escapeHtml(partes.join(' · '))}.`
+      : `${total} informe(s). Usa los filtros para acotar la lista.`;
 
     const lista = document.getElementById('dis-lista');
     if (filtrados.length === 0) {
       lista.innerHTML = total === 0
         ? '<p class="empty-note">Todavía no hay informes registrados.</p>'
-        : '<p class="empty-note">Sin resultados con estos filtros.</p>';
+        : '<p class="empty-note">Ningún informe cumple estos filtros. Quita alguno o toca «Limpiar filtros».</p>';
       return;
     }
 
-    // Cuántos informes lleva cada persona -- se muestra en la fila porque es
-    // el dato que hace que valga la pena tener esto en el sistema y no en
-    // archivos de Word sueltos.
-    const conteo = new Map();
-    (this._informes || []).forEach((i) => conteo.set(i.employee_id, (conteo.get(i.employee_id) || 0) + 1));
+    // Lo que falta por revisar va arriba, sin importar la fecha: esta
+    // pantalla existe para atender lo que llegó, no para consultar historia.
+    // Dentro de cada bloque, separado por el DÍA DE LOS HECHOS, del más
+    // reciente al más viejo, con el día escrito entero.
+    const hoy = this._hoy();
+    const bloques = [
+      { titulo: 'Por revisar', items: filtrados.filter((i) => !i.revisado_en) },
+      { titulo: 'Revisados', items: filtrados.filter((i) => i.revisado_en) },
+    ].filter((b) => b.items.length);
 
-    lista.innerHTML = filtrados.map((i) => {
-      const n = conteo.get(i.employee_id) || 1;
-      const adjuntos = (i.archivos || []).length;
-      const meta = [
-        `Hechos: ${disFormatFecha(i.fecha_hechos)}`,
-        i.lugar_hechos ? escapeHtml(i.lugar_hechos) : null,
-        adjuntos ? `${adjuntos} archivo(s)` : null,
-      ].filter(Boolean).join(' · ');
-      return `
-        <div class="person-row">
-          <span class="person-avatar">${this._iniciales(i.empleado_nombre)}</span>
-          <div class="person-info">
-            <div class="person-name">${escapeHtml(i.empleado_nombre)} — ${escapeHtml(i.tipo_novedad || 'Sin tipo')}</div>
-            <div class="person-meta"><span>${meta}</span></div>
+    lista.innerHTML = bloques.map((b) => {
+      const orden = b.items.slice().sort((x, y) =>
+        String(y.fecha_hechos || '').localeCompare(String(x.fecha_hechos || ''))
+        || String(y.created_at || '').localeCompare(String(x.created_at || '')));
+      const porDia = new Map();
+      orden.forEach((i) => {
+        const k = String(i.fecha_hechos || '').slice(0, 10);
+        if (!porDia.has(k)) porDia.set(k, []);
+        porDia.get(k).push(i);
+      });
+      const dias = [...porDia.entries()].map(([dia, items]) => {
+        const rel = disRelativo(dia, hoy);
+        return `
+          <div class="dis-dia">
+            <span class="dis-dia-fecha">Hechos del ${escapeHtml(disFechaLarga(dia))}</span>
+            ${rel ? `<span class="dis-dia-rel">${escapeHtml(rel)}</span>` : ''}
+            <span class="dis-dia-n">${items.length} ${items.length === 1 ? 'informe' : 'informes'}</span>
           </div>
-          ${n >= 2 ? `<span class="tag pendiente">${n} informes</span>` : ''}
-          ${i.origen === 'biometrico' ? '<span class="tag automatico" title="Lo generó el biométrico de asistencia">Automático</span>' : ''}
-          ${i.origen === 'biometrico' ? this._tagGestion(i) : ''}
-          ${this._procesoDelInforme(i) ? '<span class="tag completo">Con proceso</span>' : ''}
-          <span class="tag ${i.revisado_en ? 'completo' : 'descartado'}">${i.revisado_en ? 'Revisado' : 'Sin revisar'}</span>
-          <button type="button" class="btn-secondary" data-detalle="${i.id}">Ver detalle</button>
-        </div>
-      `;
+          ${items.map((i) => this._filaHtml(i, hoy)).join('')}`;
+      }).join('');
+      return `
+        <h3 class="dis-bloque">${b.titulo} <span class="dis-bloque-n">${b.items.length}</span></h3>
+        ${dias}`;
     }).join('');
 
     lista.querySelectorAll('[data-detalle]').forEach((btn) => {
@@ -584,6 +897,92 @@ Router.register('informes-disciplinarios', {
         if (informe) this._verDetalle(informe);
       });
     });
+  },
+
+  // Las fechas del informe, cada una con su nombre.
+  _fechasHtml(i, hoy) {
+    const fecha = (etiqueta, texto, clase = '', titulo = '') => `<span class="dis-fecha${clase ? ` ${clase}` : ''}"`
+      + `${titulo ? ` title="${escapeHtml(titulo)}"` : ''}><span class="dis-fecha-et">${etiqueta}</span> `
+      + `<span class="dis-fecha-v">${texto}</span></span>`;
+    const out = [];
+    const d = i.origen_datos || {};
+
+    // 1. Los hechos, con el turno cuando lo trae el biométrico. Si el turno
+    //    termina al otro día se dice cuál, que es lo que confunde del turno 2.
+    const rel = disRelativo(i.fecha_hechos, hoy);
+    let hechos = `${escapeHtml(disFechaCorta(i.fecha_hechos))}${rel ? ` <span class="dis-rel">(${escapeHtml(rel)})</span>` : ''}`;
+    const ini = disHoraDeTexto(d.prog_entrada);
+    if (ini) {
+      const fin = disHoraDeTexto(d.prog_salida);
+      const diaFin = String(d.prog_salida || '').slice(0, 10);
+      const otroDia = diaFin && diaFin !== String(d.prog_entrada || '').slice(0, 10);
+      hechos += ` · turno de ${escapeHtml(ini)}${fin ? ` a ${escapeHtml(fin)}${otroDia
+        ? ` del ${escapeHtml(disFechaCorta(diaFin).replace(/\/\d{4}$/, ''))}` : ''}` : ''}`;
+    }
+    out.push(fecha('Hechos', hechos));
+
+    // 2. Cuándo entró al sistema. El del biométrico se genera solo, al día
+    //    siguiente: "Generado" y no "Registrado", para que nadie lo lea como
+    //    el día de la falta.
+    const reg = disDiaBogota(i.created_at);
+    if (reg) {
+      out.push(fecha(i.origen === 'biometrico' ? 'Generado' : 'Registrado',
+        escapeHtml(disFechaCorta(reg)), '', `${disFechaLarga(reg)}, ${disHoraBogota(i.created_at)}`));
+    }
+
+    // 3. El plazo que corre: el día en que se confirma solo si nadie lo
+    //    gestiona en el biométrico. Es la misma cuenta de la base
+    //    (kardex_informes_auto_confirmar_vencidos): el día de Colombia del
+    //    registro -- o de la última gestión, si lo reabrieron -- más 3. La
+    //    base no toca los que ya cuentan en un proceso, y aquí tampoco.
+    if (i.origen === 'biometrico' && i.gestion_estado === 'pendiente'
+        && !i.proceso_id && !this._procesoDelInforme(i)) {
+      const desde = disDiaBogota(i.gestion_en || i.created_at);
+      if (desde) {
+        const plazo = disSumarDias(desde, 3);
+        const falta = disDiasEntre(hoy, plazo);
+        const cuando = falta <= 0 ? 'hoy' : disRelativo(plazo, hoy);
+        out.push(fecha('Se confirma solo', falta <= 0
+          ? `<strong>hoy</strong> si nadie lo gestiona`
+          : `el ${escapeHtml(disFechaCorta(plazo))} <span class="dis-rel">(${escapeHtml(cuando)})</span>`,
+        'dis-fecha-plazo', 'Si en el biométrico nadie lo confirma ni lo justifica antes, se confirma solo y cuenta'));
+      }
+    }
+
+    // 4. Cuándo se revisó.
+    if (i.revisado_en) {
+      out.push(fecha('Revisado', escapeHtml(disFechaCorta(disDiaBogota(i.revisado_en)))));
+    }
+    return `<div class="dis-fechas">${out.join('')}</div>`;
+  },
+
+  _filaHtml(i, hoy) {
+    const n = this._conteo.get(i.employee_id) || 1;
+    const adjuntos = (i.archivos || []).length;
+    const meta = [
+      i.lugar_hechos ? escapeHtml(i.lugar_hechos) : null,
+      adjuntos ? `${adjuntos} archivo(s)` : null,
+    ].filter(Boolean).join(' · ');
+    return `
+        <div class="person-row dis-row">
+          <span class="person-avatar">${this._iniciales(i.empleado_nombre)}</span>
+          <div class="person-info">
+            <div class="person-name">${escapeHtml(i.empleado_nombre)} — ${escapeHtml(i.tipo_novedad || 'Sin tipo')}</div>
+            ${this._fechasHtml(i, hoy)}
+            ${meta ? `<div class="person-meta"><span>${meta}</span></div>` : ''}
+          </div>
+          ${n >= 2 ? `<span class="tag pendiente">${n} informes</span>` : ''}
+          ${i.origen === 'biometrico' ? '<span class="tag automatico" title="Lo generó el biométrico de asistencia">Automático</span>' : ''}
+          ${i.origen === 'biometrico' ? this._tagGestion(i) : ''}
+          ${this._procesoDelInforme(i) ? '<span class="tag completo">Con proceso</span>' : ''}
+          <span class="tag ${i.revisado_en ? 'completo' : 'descartado'}">${i.revisado_en ? 'Revisado' : 'Sin revisar'}</span>
+          <button type="button" class="btn-secondary" data-detalle="${i.id}">Ver detalle</button>
+        </div>`;
+  },
+
+  _iniciales(nombre) {
+    const partes = (nombre || '').trim().split(/\s+/);
+    return ((partes[0]?.[0] || '') + (partes[1]?.[0] || '')).toUpperCase();
   },
 
   // El proceso que nació de este informe, si lo hay. Devuelve undefined

@@ -3745,3 +3745,132 @@ label.er-label { display: block; font-size: 0.89rem; }
 .ev-link-mes-texto span { color: var(--slate-600); font-size: 0.88rem; }
 .ev-link-mes-acciones { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .ev-link-mes.sin-link { border-left-color: var(--slate-300); }
+
+/* =====================================================================
+   Informes disciplinarios: filtros a la vista y fechas con nombre
+   ===================================================================== */
+
+/* Las tarjetas de arriba también filtran: la encendida se marca. */
+.dis-card:focus-visible { outline: 3px solid var(--blue-600); outline-offset: 2px; }
+.dis-card.activa {
+  border-color: var(--blue-600);
+  box-shadow: inset 0 0 0 1px var(--blue-600), var(--shadow-md);
+}
+.dis-card.activa .card-label { color: var(--blue-700); font-weight: 600; }
+
+.dis-filtros {
+  display: flex; flex-direction: column; gap: 0.9rem;
+  background: var(--white);
+  border: 1px solid var(--slate-200);
+  border-radius: var(--radius);
+  padding: 0.9rem 1.1rem 1rem;
+  margin-bottom: 0.75rem;
+  box-shadow: var(--shadow-sm);
+  scroll-margin-top: 1rem;
+}
+.dis-filtros-top { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.dis-filtros-top .search-input { flex: 1 1 260px; max-width: 440px; }
+.dis-filtro-grupo { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.dis-filtro-titulo {
+  font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--slate-500);
+}
+.dis-filtro-cuerpo { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.1rem; }
+.dis-filtros-par { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem 1.5rem; }
+
+.dis-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.dis-chip {
+  display: inline-flex; align-items: center; gap: 0.45rem; max-width: 100%;
+  padding: 0.3rem 0.4rem 0.3rem 0.8rem;
+  border: 1px solid var(--slate-300);
+  border-radius: 999px;
+  background: var(--white);
+  color: var(--slate-700);
+  font-size: 0.82rem; font-weight: 600;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.dis-chip:hover:not(:disabled) { background: var(--blue-50); border-color: var(--blue-600); color: var(--blue-700); }
+.dis-chip:focus-visible { outline: 3px solid var(--blue-600); outline-offset: 2px; }
+.dis-chip.activo,
+.dis-chip.activo:hover:not(:disabled) { background: var(--blue-600); border-color: var(--blue-600); color: var(--white); }
+.dis-chip:disabled { opacity: 1; cursor: default; background: var(--slate-50); border-color: var(--slate-200); color: var(--slate-400); }
+.dis-chip-txt { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dis-chip-n {
+  min-width: 1.6rem; padding: 0.05rem 0.4rem; border-radius: 999px;
+  background: var(--slate-100); color: var(--slate-600);
+  font-size: 0.74rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
+}
+.dis-chip.activo .dis-chip-n { background: rgba(255, 255, 255, 0.22); color: var(--white); }
+/* «Todos» puesto no filtra nada: va en gris, para que el verde quiera decir
+   siempre «aquí hay un filtro» y se vea de un vistazo cuáles están puestos. */
+.dis-chip.activo[data-valor=""],
+.dis-chip.activo[data-valor=""]:hover:not(:disabled) { background: var(--slate-100); border-color: var(--slate-400); color: var(--slate-900); }
+.dis-chip.activo[data-valor=""] .dis-chip-n { background: var(--white); color: var(--slate-700); }
+.dis-chip:disabled .dis-chip-n { background: transparent; color: var(--slate-400); }
+
+.dis-rango { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.82rem; color: var(--slate-600); }
+.dis-rango label { display: inline-flex; align-items: center; gap: 0.35rem; }
+.dis-rango input[type="date"] { width: auto; padding: 0.3rem 0.5rem; font-size: 0.82rem; }
+
+.dis-contador { margin: 0 0 0.75rem; font-size: 0.86rem; color: var(--slate-600); }
+.dis-contador strong { color: var(--slate-900); }
+
+/* La lista: primero lo que falta por revisar, y dentro, un rótulo por día
+   de los hechos. */
+.dis-bloque {
+  display: flex; align-items: center; gap: 0.5rem;
+  margin: 0.8rem 0 0; font-size: 1rem; font-weight: 800; color: var(--slate-900);
+}
+.dis-bloque:first-child { margin-top: 0; }
+.dis-bloque-n {
+  padding: 0.05rem 0.55rem; border-radius: 999px;
+  background: var(--slate-100); color: var(--slate-600);
+  font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.dis-dia {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2rem 0.6rem;
+  margin-top: 0.3rem; padding: 0 0.2rem 0.3rem;
+  border-bottom: 1px solid var(--slate-200);
+  font-size: 0.82rem; color: var(--slate-600);
+}
+.dis-dia-fecha { font-weight: 700; color: var(--slate-700); }
+.dis-dia-rel {
+  padding: 0.02rem 0.5rem; border-radius: 999px;
+  background: var(--blue-50); color: var(--blue-700);
+  font-size: 0.74rem; font-weight: 700;
+}
+.dis-dia-n { margin-left: auto; color: var(--slate-500); font-variant-numeric: tabular-nums; }
+
+/* Cada fecha del informe con su nombre. */
+.dis-fechas { display: flex; flex-wrap: wrap; gap: 0.3rem 0.4rem; margin-top: 0.35rem; }
+.dis-fecha {
+  display: inline-flex; align-items: baseline; gap: 0.35rem;
+  padding: 0.12rem 0.5rem;
+  border: 1px solid var(--slate-200); border-radius: 6px;
+  background: var(--slate-50); color: var(--slate-700);
+  font-size: 0.78rem;
+}
+.dis-fecha-v { min-width: 0; }
+.dis-fecha-et {
+  flex: none;
+  font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--slate-500);
+}
+.dis-rel { color: var(--slate-500); }
+.dis-fecha-plazo { background: #fef3e0; border-color: #f3d9a8; color: #8a5a04; }
+.dis-fecha-plazo .dis-fecha-et,
+.dis-fecha-plazo .dis-rel { color: #8a5a04; }
+
+@media (max-width: 640px) {
+  .dis-filtros { padding: 0.8rem 0.85rem 0.9rem; }
+  .dis-filtros-par { grid-template-columns: 1fr; }
+  .dis-filtros-top .search-input { max-width: none; }
+  .dis-chip-txt { max-width: 24ch; }
+  .dis-dia-n { margin-left: 0; }
+  /* La regla general de las filas en móvil deja las etiquetas y el botón
+     ENCIMA del nombre; aquí el nombre y las fechas van primero. */
+  .dis-row { align-items: flex-start; }
+  .dis-row .person-info { flex: 1 1 calc(100% - 42px - 0.9rem); }
+  .dis-row > .tag,
+  .dis-row > button { order: 2; }
+}
