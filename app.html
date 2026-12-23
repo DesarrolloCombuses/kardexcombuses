@@ -1790,26 +1790,24 @@
           <p class="form-msg" id="org-msg">Cargando organigrama…</p>
 
           <div class="panel-card org-lienzo">
+            <div class="org-lienzo-cabeza">
+              <ul class="org-leyenda" id="org-leyenda" aria-label="Convenciones"></ul>
+              <span class="org-lienzo-ayuda">El número de cada caja es la gente que hay hoy en ese cargo.</span>
+            </div>
             <div class="org-viewport" id="org-viewport">
               <div id="org-arbol" class="org-arbol"></div>
             </div>
-            <p class="empty-note" id="org-nota-vista"></p>
+            <p class="empty-note org-nota-vista" id="org-nota-vista"></p>
           </div>
 
-          <div class="stat-grid" style="margin-top:1.25rem">
-            <div class="panel-card chart-card">
-              <div class="section-heading"><h2>Convenciones</h2></div>
-              <ul class="org-leyenda" id="org-leyenda"></ul>
-            </div>
-            <div class="panel-card chart-card">
-              <div class="section-heading"><h2>Personas sin caja en el organigrama</h2></div>
-              <p class="empty-note">Cargos activos que no corresponden a ninguna caja. No es un error del cuadro: es lo que hay que revisar, casi siempre un cargo mal escrito o uno nuevo al que todavía no se le asignó lugar.</p>
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>Cargo</th><th>Personas</th></tr></thead>
-                  <tbody id="org-sin-ubicar-tbody"></tbody>
-                </table>
-              </div>
+          <div class="panel-card chart-card" style="margin-top:1.25rem">
+            <div class="section-heading"><h2>Personas sin caja en el organigrama</h2></div>
+            <p class="empty-note">Cargos activos que no corresponden a ninguna caja. No es un error del cuadro: es lo que hay que revisar, casi siempre un cargo mal escrito o uno nuevo al que todavía no se le asignó lugar.</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Cargo</th><th>Personas</th></tr></thead>
+                <tbody id="org-sin-ubicar-tbody"></tbody>
+              </table>
             </div>
           </div>
         </section>

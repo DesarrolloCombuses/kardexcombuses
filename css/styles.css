@@ -2655,25 +2655,32 @@ tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acci
   min-width: 2.7rem; text-align: center; font-variant-numeric: tabular-nums;
 }
 
-.org-lienzo { padding: 1.25rem 1.25rem 1rem; }
+/* El lienzo es UNA sola superficie: antes el cuadro iba enmarcado dentro de
+   otra tarjeta, con la leyenda suelta en una tercera abajo. Ahora la tarjeta
+   es el lienzo, con la leyenda arriba y la nota de lectura abajo. */
+.org-lienzo { padding: 0; overflow: hidden; }
+.org-lienzo-cabeza {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.5rem;
+  padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--slate-200);
+}
+.org-lienzo-ayuda { font-size: 0.78rem; color: var(--slate-500); margin-left: auto; }
+.org-nota-vista { margin: 0; padding: 0.8rem 1.25rem 1rem; border-top: 1px solid var(--slate-200); }
 
-/* El cuadro vive dentro de una ventana con su propio scroll: alto fijo para
-   que seis niveles no empujen la página entera, y arrastre con el ratón,
-   porque navegar un cuadro ancho con dos barras de scroll no lo hace nadie.
-   La cuadrícula de puntos va con background-attachment:local para que se
-   mueva junto con el contenido; quieta, el arrastre no se siente. */
-.org-viewport { overflow-x: auto; }
+/* El cuadro vive dentro de una ventana con su propio scroll: alto máximo
+   para que seis niveles no empujen la página entera, y arrastre con el
+   ratón, porque navegar un cuadro ancho con dos barras de scroll no lo hace
+   nadie. La cuadrícula de puntos va con background-attachment:local para
+   que se mueva junto con el contenido; quieta, el arrastre no se siente. */
+.org-viewport { overflow-x: auto; padding: 1rem 1.25rem; }
 .org-viewport.org-viewport-cuadro {
-  overflow: auto;
+  overflow: auto; padding: 0;
   /* Máximo, no alto fijo: con las áreas plegadas el cuadro mide la mitad y
      un alto fijo dejaría medio panel de cuadrícula vacía debajo. */
   min-height: 18rem;
-  max-height: clamp(26rem, 68vh, 46rem);
-  border: 1px solid var(--slate-200);
-  border-radius: var(--radius-sm);
-  background-color: var(--slate-50);
-  background-image: radial-gradient(circle, rgba(15, 23, 42, 0.1) 1px, transparent 1.2px);
-  background-size: 22px 22px;
+  max-height: clamp(28rem, 72vh, 52rem);
+  background-color: #f7f8fb;
+  background-image: radial-gradient(circle, rgba(43, 47, 126, 0.09) 1px, transparent 1.3px);
+  background-size: 20px 20px;
   background-attachment: local;
   cursor: grab;
 }
@@ -2716,19 +2723,14 @@ tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acci
   margin-bottom: 0.45rem;
   box-shadow: var(--shadow-sm);
 }
-/* El color de nivel es el mismo en las dos formas de dibujar: se declara una
-   vez para la caja de la lista y la del cuadro. Lo que cambia entre ellas es
-   solo el borde, más abajo. */
-.org-caja[data-nivel="junta"],
-.org-ct-caja[data-nivel="junta"]        { --org-acento: #2b2f7e; background: #f4f5fc; }
-.org-caja[data-nivel="direccion"],
-.org-ct-caja[data-nivel="direccion"]    { --org-acento: #f28c28; background: #fef7ef; }
-.org-caja[data-nivel="coordinacion"],
-.org-ct-caja[data-nivel="coordinacion"] { --org-acento: #4fb05c; }
-.org-caja[data-nivel="liderazgo"],
-.org-ct-caja[data-nivel="liderazgo"]    { --org-acento: #6c70b8; }
-.org-caja[data-nivel="operativo"],
-.org-ct-caja[data-nivel="operativo"]    { --org-acento: #a5a9d6; }
+/* Colores de nivel de la lista. Son los de las convenciones del organigrama
+   aprobado; el cuadro usa los mismos más abajo, con su tinta oscura para
+   el texto. */
+.org-caja[data-nivel="junta"]        { --org-acento: #2b2f7e; background: #f4f5fc; }
+.org-caja[data-nivel="direccion"]    { --org-acento: #f28c28; background: #fef7ef; }
+.org-caja[data-nivel="coordinacion"] { --org-acento: #4fb05c; }
+.org-caja[data-nivel="liderazgo"]    { --org-acento: #6c70b8; }
+.org-caja[data-nivel="operativo"]    { --org-acento: #a5a9d6; }
 .org-caja[data-nivel="asesor"] {
   --org-acento: var(--slate-300);
   border-style: dashed; border-left-style: dashed; box-shadow: none;
@@ -2753,7 +2755,7 @@ tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acci
 }
 .org-cargo-chip {
   background: var(--slate-50); border: 1px solid var(--slate-200);
-  border-radius: 999px; padding: 0.1rem 0.5rem; font-size: 0.73rem;
+  border-radius: 6px; padding: 0.1rem 0.5rem; font-size: 0.73rem;
   color: var(--slate-600);
 }
 .org-nota {
@@ -2762,24 +2764,40 @@ tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acci
   padding: 0.3rem 0.5rem; border: 1px solid #f0e2bb;
 }
 
+/* El conteo de la lista es el mismo círculo del cuadro: un solo idioma
+   visual en las dos formas. "personas" queda para el lector de pantalla. */
 .org-conteo {
-  flex: none; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; min-width: 3rem; padding: 0.15rem 0.4rem;
-  border-radius: var(--radius-sm); background: var(--slate-50);
-  border: 1px solid var(--slate-200);
+  flex: none; position: relative;
+  width: 2.6rem; height: 2.6rem; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--white); border: 2.5px solid var(--org-acento, var(--slate-300));
 }
-.org-conteo b { font-size: 1.05rem; color: var(--slate-900); font-variant-numeric: tabular-nums; }
-.org-conteo span { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--slate-500); }
-.org-conteo.org-conteo-cero { background: transparent; border-style: dashed; }
+.org-conteo b { font-size: 0.98rem; font-weight: 800; color: var(--slate-900); font-variant-numeric: tabular-nums; }
+.org-conteo span {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+.org-conteo.org-conteo-cero { border-style: dashed; border-color: var(--slate-300); }
 .org-conteo.org-conteo-cero b { color: var(--slate-400); }
+.org-caja[data-nivel="asesor"] .org-conteo { border-color: var(--slate-400); }
 
-.org-leyenda { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
-.org-leyenda li { display: flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: var(--slate-600); }
-.org-leyenda i {
-  width: 14px; height: 14px; border-radius: 4px; flex: none;
-  background: var(--org-acento); border: 1px solid rgba(15, 23, 42, 0.12);
+.org-leyenda {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 0.45rem 1.1rem;
 }
-.org-leyenda li[data-nivel="asesor"] i { background: var(--white); border-style: dashed; border-color: var(--slate-400); }
+.org-leyenda li { display: flex; align-items: center; gap: 0.45rem; font-size: 0.8rem; color: var(--slate-600); }
+/* El mismo anillo que el círculo de las cajas: la leyenda se reconoce en el
+   cuadro sin tener que traducir un cuadrito de color a un círculo. */
+.org-leyenda i {
+  width: 0.85rem; height: 0.85rem; border-radius: 50%; flex: none;
+  background: var(--white); border: 2.5px solid var(--org-acento, var(--slate-300));
+}
+.org-leyenda li[data-nivel="junta"] { --org-acento: #2b2f7e; }
+.org-leyenda li[data-nivel="direccion"] { --org-acento: #f28c28; }
+.org-leyenda li[data-nivel="coordinacion"] { --org-acento: #4fb05c; }
+.org-leyenda li[data-nivel="liderazgo"] { --org-acento: #6c70b8; }
+.org-leyenda li[data-nivel="operativo"] { --org-acento: #a5a9d6; }
+.org-leyenda li[data-nivel="asesor"] i { border-style: dashed; border-width: 1.5px; border-color: var(--slate-400); }
 
 /* =========================  EL CUADRO, DE ARRIBA ABAJO  ====================
    El organigrama que la gente reconoce. Las líneas no son una imagen ni un
@@ -2787,9 +2805,27 @@ tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acci
    cada <ul> dibuja la bajada desde el padre. El cuadro se arma solo a partir
    del árbol en HTML, sin una sola coordenada en el JS, y por eso sigue
    cuadrando cuando una rama se pliega o se filtra.
+
+   Cada caja lleva arriba un círculo con la gente que hay hoy: la línea del
+   jefe llega justo a ese círculo. Las hojas sueltas (cajas sin nada debajo)
+   no se abren en abanico sino que se apilan colgadas de un riel lateral
+   (.org-ct-pila): es lo que deja ver el cuadro desplegado sin encogerlo
+   hasta que no se lea nada.
    ========================================================================= */
 
-.org-cuadro { --org-ct-v: 2rem; --org-ct-h: 0.4rem; padding: 0.9rem 0.9rem 1.25rem; }
+.org-cuadro {
+  --org-ct-v: 2.5rem;          /* alto de la línea entre un nivel y el siguiente */
+  --org-ct-h: 0.5rem;          /* aire a cada lado de una caja */
+  --org-w: 13.5rem;            /* ancho de una caja */
+  --org-pila-i: 1.65rem;       /* sangría de las hojas apiladas */
+  --org-pila-s: 0.7rem;        /* dónde corre el riel, desde el borde de la caja */
+  --org-pila-p: 0.6rem;        /* aire entre dos hojas apiladas */
+  --org-circulo: 2.7rem;
+  --org-linea: #a3adbd;
+  --org-grosor: 2px;
+  --org-codo: 10px;            /* radio de las esquinas de las líneas */
+  padding: 2.2rem 1.5rem 2rem;
+}
 
 .org-ct, .org-ct ul {
   list-style: none; margin: 0; padding: 0;
@@ -2817,136 +2853,280 @@ tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acci
 .org-ct li::before, .org-ct li::after {
   content: ''; position: absolute; top: 0;
   height: var(--org-ct-v); width: 50%;
-  border-top: 1.5px solid var(--org-riel, var(--slate-300));
+  border-top: var(--org-grosor) solid var(--org-linea);
 }
-.org-ct li::before { right: 50%; }
-.org-ct li::after { left: 50%; border-left: 1.5px solid var(--org-riel, var(--slate-300)); }
+.org-ct li::before { right: 50%; margin-right: calc(var(--org-grosor) / -2); }
+.org-ct li::after {
+  left: 50%; margin-left: calc(var(--org-grosor) / -2);
+  border-left: var(--org-grosor) solid var(--org-linea);
+}
 
 /* Hijo único: no hay travesaño que dibujar, solo la bajada del padre. */
 .org-ct li:only-child { padding-top: 0; }
 .org-ct li:only-child::before, .org-ct li:only-child::after { display: none; }
 
-/* Las puntas del travesaño no sobresalen. En el último hermano la bajada
-   pasa a dibujarla ::before por su borde derecho, que cae justo en el
-   centro de la caja. */
+/* Las puntas del travesaño no sobresalen y doblan en curva. En el último
+   hermano la bajada pasa a dibujarla ::before por su borde derecho, que cae
+   justo en el centro de la caja. */
 .org-ct li:first-child::before, .org-ct li:last-child::after { border: 0 none; }
-.org-ct li:last-child::before { border-right: 1.5px solid var(--org-riel, var(--slate-300)); }
+.org-ct li:first-child::after { border-top-left-radius: var(--org-codo); }
+.org-ct li:last-child::before {
+  border-right: var(--org-grosor) solid var(--org-linea);
+  border-top-right-radius: var(--org-codo);
+}
 
 /* La bajada desde la caja del padre hasta el travesaño de sus hijos. */
 .org-ct ul::before {
   content: ''; position: absolute; top: 0; left: 50%;
-  border-left: 1.5px solid var(--org-riel, var(--slate-300));
+  margin-left: calc(var(--org-grosor) / -2);
+  border-left: var(--org-grosor) solid var(--org-linea);
   width: 0; height: var(--org-ct-v);
 }
 
+/* ---- Hojas apiladas: un riel que baja por la izquierda y un tramo a cada
+   caja. El riel nace bajo el borde izquierdo del padre (no en su centro),
+   por eso el botón de plegar de ese padre se corre hasta el riel. */
+.org-ct ul.org-ct-pila {
+  flex-direction: column; align-items: stretch; align-self: stretch;
+  justify-content: flex-start;
+  padding: 0.35rem 0 0 var(--org-pila-i);
+}
+.org-ct ul.org-ct-pila::before { left: var(--org-pila-s); height: 0.35rem; }
+.org-ct ul.org-ct-pila > li { padding: var(--org-pila-p) 0 0; align-items: stretch; }
+.org-ct ul.org-ct-pila > li::before {
+  display: block; right: auto; top: 0; bottom: 0;
+  left: calc(var(--org-pila-s) - var(--org-pila-i));
+  margin-left: calc(var(--org-grosor) / -2);
+  width: 0; height: auto; border: 0; border-radius: 0;
+  border-left: var(--org-grosor) solid var(--org-linea);
+}
+.org-ct ul.org-ct-pila > li::after {
+  display: block; top: calc(50% + var(--org-pila-p) / 2);
+  left: calc(var(--org-pila-s) - var(--org-pila-i));
+  width: calc(var(--org-pila-i) - var(--org-pila-s)); height: 0;
+  border: 0; border-radius: 0;
+  border-top: var(--org-grosor) solid var(--org-linea);
+}
+/* La última hoja: el riel termina en curva y él mismo hace el tramo. */
+.org-ct ul.org-ct-pila > li:last-child::before {
+  bottom: auto; height: calc(50% + var(--org-pila-p) / 2 + var(--org-grosor) / 2);
+  width: calc(var(--org-pila-i) - var(--org-pila-s));
+  border-bottom: var(--org-grosor) solid var(--org-linea);
+  border-bottom-left-radius: var(--org-codo);
+}
+.org-ct ul.org-ct-pila > li:last-child::after { display: none; }
+
+/* La columna de hojas que acompaña a ramas en abanico: su bajada no cae en
+   el centro sino sobre el riel, así que el codo se corre hasta ahí. */
+.org-ct li.org-ct-grupo { align-items: stretch; }
+.org-ct li.org-ct-grupo::before {
+  right: auto; left: 0; width: calc(var(--org-ct-h) + var(--org-pila-s));
+}
+.org-ct li.org-ct-grupo::after {
+  left: calc(var(--org-ct-h) + var(--org-pila-s)); right: 0; width: auto;
+}
+
+/* ---- La caja ---------------------------------------------------------- */
+
 .org-ct-caja {
-  position: relative; width: 11rem; min-height: 5.1rem;
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  gap: 0.08rem; padding: 0.55rem 0.6rem 0.6rem; text-align: center;
+  --org-acento: var(--slate-300);
+  --org-tinta: var(--slate-500);
+  /* z-index: el ::after del <li> (la bajada a esta caja) se pinta después
+     de la caja en el orden del árbol y cruzaba el círculo por encima. */
+  position: relative; z-index: 1; width: var(--org-w);
+  display: flex; flex-direction: column; align-items: center;
+  padding: calc(var(--org-circulo) / 2 + 0.55rem) 0.85rem 0.9rem;
+  text-align: center;
   background: var(--white);
   border: 1px solid var(--slate-200);
-  border-top: 3px solid var(--org-acento, var(--slate-300));
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-sm);
-  transition: box-shadow 0.14s ease;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 16px -10px rgba(15, 23, 42, 0.22);
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
-.org-ct-caja:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.13); }
-.org-ct-caja[data-nivel="asesor"] {
-  --org-acento: var(--slate-300);
-  border-style: dashed; border-top-style: solid;
-  box-shadow: none; background: var(--slate-50);
+.org-ct-caja:hover {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 12px 24px -12px rgba(15, 23, 42, 0.3);
 }
-.org-ct-caja.org-vacia {
-  border-color: var(--slate-200); border-style: dashed; border-top-style: solid;
-  box-shadow: none; background: var(--slate-50);
-}
-.org-ct-caja.org-vacia .org-ct-nombre { color: var(--slate-500); }
+.org-ct-caja[data-nivel="junta"]        { --org-acento: #2b2f7e; --org-tinta: #2b2f7e; }
+.org-ct-caja[data-nivel="direccion"]    { --org-acento: #f28c28; --org-tinta: #a4550a; }
+.org-ct-caja[data-nivel="coordinacion"] { --org-acento: #4fb05c; --org-tinta: #2f7d3b; }
+.org-ct-caja[data-nivel="liderazgo"]    { --org-acento: #6c70b8; --org-tinta: #4f539a; }
+.org-ct-caja[data-nivel="operativo"]    { --org-acento: #a5a9d6; --org-tinta: #5d6199; }
 
-.org-ct-nivel {
-  font-size: 0.6rem; font-weight: 700; letter-spacing: 0.06em;
-  text-transform: uppercase; color: var(--org-acento, var(--slate-500));
+/* La cabeza del árbol: la Junta en el azul de la empresa, la Gerencia y la
+   Dirección de Operaciones con un fondo cálido apenas insinuado. */
+.org-ct-caja[data-nivel="junta"] {
+  background: #2b2f7e; border-color: #2b2f7e;
+  box-shadow: 0 10px 22px -12px rgba(43, 47, 126, 0.65);
 }
+.org-ct-caja[data-nivel="junta"] .org-ct-nombre { color: #fff; }
+.org-ct-caja[data-nivel="junta"] .org-ct-sub { color: rgba(255, 255, 255, 0.72); }
+.org-ct-caja[data-nivel="direccion"] { background: #fffaf4; border-color: #f5dcc0; }
+
+.org-ct-caja.org-con-hijos { padding-bottom: 1.15rem; }
+.org-ct-caja.org-plegada { padding-bottom: 1.4rem; }
+
+.org-ct-texto {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 0.2rem; min-width: 0; width: 100%;
+}
+
+/* El número de gente: un círculo que se monta sobre el borde de arriba,
+   justo donde llega la línea del jefe. El halo del color del lienzo hace
+   que la línea parezca entrar al círculo en vez de cruzarlo. */
+.org-ct-num {
+  position: absolute; top: calc(var(--org-circulo) / -2); left: 50%;
+  transform: translateX(-50%);
+  width: var(--org-circulo); height: var(--org-circulo); border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--white);
+  border: 2.5px solid var(--org-acento);
+  box-shadow: 0 0 0 3px #f7f8fb;
+  color: var(--slate-900);
+  font-size: 1rem; font-weight: 800; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.org-ct-num-largo { font-size: 0.86rem; }
+.org-ct-num svg { width: 1.15rem; height: 1.15rem; color: var(--org-tinta); }
+.org-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
 .org-ct-nombre {
-  font-size: 0.82rem; font-weight: 700; line-height: 1.2;
+  font-size: 0.88rem; font-weight: 700; line-height: 1.25;
   color: var(--slate-900); text-wrap: balance;
 }
-.org-ct-num {
-  margin-top: 0.15rem; font-size: 0.62rem; color: var(--slate-500);
-  text-transform: uppercase; letter-spacing: 0.03em;
+.org-ct-sub {
+  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.07em;
+  text-transform: uppercase; color: var(--org-tinta);
 }
-.org-ct-num b {
-  font-size: 1.05rem; color: var(--slate-900);
-  font-variant-numeric: tabular-nums; letter-spacing: 0;
-}
-.org-ct-num-cero b { color: var(--slate-400); }
-.org-ct-aviso { font-size: 0.65rem; color: var(--slate-500); }
-.org-ct-oculto {
-  margin-top: 0.2rem; font-size: 0.63rem; color: var(--slate-600);
-  background: var(--slate-100); border-radius: 999px; padding: 0.05rem 0.45rem;
-}
+.org-ct-vacia { font-size: 0.72rem; font-style: italic; color: var(--slate-500); }
 .org-ct-eval {
-  margin-top: 0.22rem; font-size: 0.62rem; line-height: 1.25;
-  color: #8a6d1f; background: #fdf6e3; border: 1px solid #f0e2bb;
-  border-radius: 8px; padding: 0.1rem 0.35rem;
+  margin-top: 0.4rem; font-size: 0.7rem; line-height: 1.3;
+  color: #7a5c12; background: #fdf3dc;
+  border-radius: 6px; padding: 0.15rem 0.45rem;
 }
+
 /* La nota de una caja es una contradicción entre documentos, no un dato de
    planta: va como marca en la esquina y el texto queda en el tooltip. */
 .org-ct-nota {
-  position: absolute; top: -0.45rem; right: -0.45rem;
-  width: 1.15rem; height: 1.15rem; border-radius: 999px;
-  background: #fdf6e3; border: 1px solid #e3cf8f; color: #8a6d1f;
-  font-size: 0.68rem; font-weight: 800; line-height: 1.05rem;
+  position: absolute; top: 0.45rem; right: 0.45rem;
+  width: 1.1rem; height: 1.1rem; border-radius: 999px;
+  background: #fdf3dc; color: #8a6d1f;
+  font-size: 0.7rem; font-weight: 800; line-height: 1.1rem;
   text-align: center; cursor: help;
 }
 
-/* El botón de plegar se sienta sobre la bajada, que es justo de donde
-   cuelga lo que esconde. */
+/* Vacía: punteada y apagada, pero se lee. Los asesores, igual: no son
+   planta de la empresa. */
+.org-ct-caja.org-vacia,
+.org-ct-caja[data-nivel="asesor"] {
+  background: rgba(255, 255, 255, 0.6);
+  border: 1.5px dashed var(--slate-300);
+  box-shadow: none;
+}
+.org-ct-caja.org-vacia .org-ct-nombre { color: var(--slate-500); }
+.org-ct-caja.org-vacia .org-ct-num {
+  border-style: dashed; border-color: var(--slate-300); color: var(--slate-400);
+}
+.org-ct-caja[data-nivel="asesor"] .org-ct-num { border: 1.5px dashed var(--slate-400); }
+
+/* Plegada: una hoja asomando por debajo dice que hay más. */
+.org-ct-caja.org-plegada {
+  box-shadow: 0 5px 0 -2px var(--white), 0 5px 0 -1px var(--slate-300),
+              0 6px 16px -10px rgba(15, 23, 42, 0.22);
+}
+.org-ct-caja.org-plegada[data-nivel="direccion"] {
+  box-shadow: 0 5px 0 -2px #fffaf4, 0 5px 0 -1px #f0cfa8,
+              0 6px 16px -10px rgba(15, 23, 42, 0.22);
+}
+
+/* ---- Fila: la caja horizontal de las hojas apiladas y de los asesores -- */
+.org-ct-caja.org-fila {
+  width: calc(var(--org-w) - var(--org-pila-i));
+  flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.6rem;
+  padding: 0.6rem 0.75rem; text-align: left;
+}
+.org-ct-caja.org-fila .org-ct-texto { align-items: flex-start; flex: 1; width: auto; }
+.org-ct-caja.org-fila .org-ct-num {
+  position: static; transform: none; flex: none;
+  width: 2.2rem; height: 2.2rem; font-size: 0.88rem; box-shadow: none;
+}
+.org-ct-caja.org-fila .org-ct-num-largo { font-size: 0.78rem; }
+.org-ct-caja.org-fila .org-ct-nombre { font-size: 0.82rem; text-wrap: pretty; }
+.org-ct-caja.org-fila .org-ct-eval { flex-basis: 100%; margin-top: 0; }
+.org-ct-caja.org-fila .org-ct-nota { top: 0.35rem; right: 0.35rem; }
+/* Que la marca de nota no se monte sobre el nombre. */
+.org-ct-caja.org-con-nota .org-ct-texto { padding-right: 0.9rem; }
+.org-ct-caja.org-con-nota:not(.org-fila) .org-ct-texto { padding-left: 0.9rem; }
+
+/* ---- Plegar y desplegar --------------------------------------------- */
+
+/* Abierta: un "−" pequeño sobre la bajada, que es de donde cuelga lo que
+   esconde. */
 .org-ct-pliegue {
-  position: absolute; bottom: -0.62rem; left: 50%; transform: translateX(-50%);
-  width: 1.25rem; height: 1.25rem; border-radius: 999px; padding: 0;
-  border: 1px solid var(--slate-300); background: var(--white);
-  color: var(--slate-600); font: inherit; font-size: 0.8rem; font-weight: 800;
+  position: absolute; bottom: -0.72rem; left: 50%; transform: translateX(-50%);
+  width: 1.45rem; height: 1.45rem; border-radius: 999px; padding: 0;
+  border: var(--org-grosor) solid var(--org-linea); background: var(--white);
+  color: var(--slate-600); font: inherit; font-size: 0.95rem; font-weight: 700;
   line-height: 1; display: flex; align-items: center; justify-content: center;
   cursor: pointer; z-index: 2;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
-.org-ct-pliegue:hover { border-color: var(--slate-500); color: var(--slate-900); }
-.org-ct-caja.org-plegada .org-ct-pliegue {
-  background: var(--slate-800, #1e293b); border-color: var(--slate-800, #1e293b);
-  color: var(--white);
+.org-ct-pliegue:hover { border-color: var(--slate-600); color: var(--slate-900); }
+.org-ct-pliegue:focus-visible { outline: 2px solid #2b2f7e; outline-offset: 2px; }
+.org-ct-caja.org-pila-padre > .org-ct-pliegue { left: var(--org-pila-s); }
+
+/* Plegada: la píldora dice qué hay escondido y es el botón para verlo. */
+.org-ct-pliegue.org-ct-abrir {
+  width: auto; height: 1.55rem; bottom: -0.8rem;
+  gap: 0.35rem; padding: 0 0.7rem 0 0.35rem;
+  background: #2b2f7e; border: 0; color: var(--white);
+  font-size: 0.7rem; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 4px 10px -4px rgba(43, 47, 126, 0.6);
+}
+.org-ct-pliegue.org-ct-abrir:hover { background: #1f2363; color: var(--white); }
+.org-ct-abrir-mas {
+  width: 1.05rem; height: 1.05rem; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.85rem; font-weight: 700; line-height: 1;
 }
 
 /* Los asesores externos cuelgan de la Gerencia con línea punteada, pero no
    mandan sobre nadie: dentro del cuadro serían tres hojas más que ensanchan
    todo por gente que ni siquiera es de la empresa. */
 .org-asesores {
-  margin-top: 1.75rem; padding-top: 1rem;
-  border-top: 1px dashed var(--slate-300);
+  margin: 2.25rem auto 0; padding-top: 1.1rem; max-width: 52rem;
+  border-top: 1.5px dashed var(--slate-300);
 }
 .org-asesores h3 {
-  margin: 0 0 0.7rem; font-size: 0.7rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.06em;
+  margin: 0 0 0.85rem; font-size: 0.7rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--slate-500); text-align: center;
 }
 .org-asesores-fila {
-  display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center;
+  display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center;
 }
+.org-asesores .org-ct-caja.org-fila { width: 14.5rem; }
 
 @media (max-width: 640px) {
   .org-arbol { --org-sangria: 1rem; }
   .org-hijos { margin-left: 0.35rem; }
-  .org-lienzo { padding: 0.9rem 0.75rem; }
+  .org-lienzo-cabeza { padding: 0.75rem 0.9rem; }
+  .org-lienzo-ayuda { margin-left: 0; }
+  .org-viewport { padding: 0.75rem 0.6rem; }
+  .org-nota-vista { padding: 0.75rem 0.9rem 0.9rem; }
   .org-toolbar-sep { margin-left: 0; }
-  .org-conteo { min-width: 2.4rem; }
   .org-viewport.org-viewport-cuadro { height: 62vh; }
-  .org-cuadro { --org-ct-v: 1.5rem; padding: 0.6rem 0.5rem 1rem; }
+  .org-cuadro { --org-ct-v: 2.1rem; padding: 1.9rem 0.75rem 1.5rem; }
 }
 
 /* "Lo evalúa" solo sale donde el evaluador NO es el jefe directo: es una
    excepción, y se marca como tal para que no se lea como un dato más. */
 .org-excepcion {
-  background: #fdf6e3; border: 1px solid #f0e2bb; color: #8a6d1f;
-  border-radius: 999px; padding: 0.05rem 0.5rem;
+  background: #fdf3dc; color: #7a5c12;
+  border-radius: 6px; padding: 0.1rem 0.5rem;
 }
 
 /* .filtro-inline le da min-width 9.5rem a cualquier input, pensando en
