@@ -274,6 +274,20 @@ function prRenderTablaPersonas(elId, personas, tipo) {
 // (PR_DADOS_POR_GH) y el ERP manda desde enero de 2027.
 const PR_CONTRATOS_DESDE = '2027-01';
 
+// Indicadores 9 (retencion de personal nuevo) y 10 (rotacion temprana): la
+// cohorte se mide al terminar el PERIODO DE PRUEBA, 18 dias contando el de
+// ingreso (CT_PRUEBA_DIAS en js/contratos-alertas.js). Decision del usuario
+// del 2026-12-23: "si pongo diciembre me esta comparando con septiembre,
+// recuerda los contratos a 3 meses y el periodo de prueba de los 18 dias".
+//
+// El documento de Gerencia dice 90 dias ("llegan activos al dia 90"), y con
+// eso el informe de diciembre tenia que usar a los que entraron en
+// septiembre. Ahora el informe de cada mes es la cohorte que INGRESO ese
+// mes. Se le advirtio antes de elegir: las salidas entre el dia 18 y el 90
+// dejan de contar en los dos, y son la mayoria (6 de 10 en septiembre, 7 de
+// 9 en octubre). Esas siguen en el indicador 1 (rotacion del mes).
+const PR_DIAS_COHORTE = 18;
+
 // Meses que Gestion Humana DIO POR CUMPLIDOS, por indicador. La llave es la
 // `fuente` del TABLERO.
 //
@@ -448,21 +462,23 @@ const PR_FICHAS = {
       + 'en la escala de esta pantalla eso es 1%. Falta que SST lo confirme.',
   },
   9: {
-    mide: 'De los que entraron en un mes, cuántos seguían a los 90 días.',
-    formula: 'Ingresos del mes que cumplieron 90 días activos <strong>÷</strong> ingresos del mes.',
+    mide: 'De los que entraron en un mes, cuántos superaron el periodo de prueba de 18 días.',
+    formula: 'Ingresos del mes que siguieron activos al terminar los 18 días de prueba <strong>÷</strong> '
+      + 'ingresos del mes.',
     origen: 'ERP, en la misma tabla del <strong>indicador 1</strong>, más arriba. Una cohorte queda '
-      + '"sin cerrar" mientras alguno de sus ingresos no haya cumplido los 90 días, y hasta entonces '
+      + '"sin cerrar" mientras alguno de sus ingresos no haya terminado la prueba, y hasta entonces '
       + 'no es definitiva: una retención alta porque a la gente no le ha dado tiempo de irse no es retención. '
-      + 'En el informe de cada mes va la cohorte que <strong>cumple sus 90 días en ese mes</strong> — la que '
-      + 'ingresó tres meses antes — y la fila dice de qué mes son los ingresos. En el mes en curso esa cohorte '
-      + 'puede no haber cerrado todavía: sale igual, marcada como provisional, y solo puede bajar.',
+      + 'En el informe de cada mes van <strong>los que ingresaron ese mes</strong>; mientras alguno siga en '
+      + 'prueba sale igual, marcada como provisional, y solo puede bajar. <strong>Se mide al terminar la '
+      + 'prueba de 18 días</strong>, por decisión de Gestión Humana: el documento de Gerencia dice 90 días. '
+      + 'Quien se va después de la prueba no cuenta aquí, sino en el indicador 1.',
   },
   10: {
-    mide: 'De los que entraron en un mes, cuántos se fueron antes de los 90 días.',
+    mide: 'De los que entraron en un mes, cuántos se fueron durante el periodo de prueba de 18 días.',
     formula: 'Es el complemento de la retención: el 9 y el 10 <strong>suman 100%</strong>.',
     origen: 'ERP, en la misma tabla del <strong>indicador 1</strong>, más arriba. Igual que el 9, '
-      + 'en el informe de cada mes va la cohorte que <strong>cumple sus 90 días en ese mes</strong>, y en el '
-      + 'mes en curso sale provisional: hasta el cierre de la cohorte solo puede subir.',
+      + 'en el informe de cada mes van <strong>los que ingresaron ese mes</strong>, y mientras alguno siga '
+      + 'en prueba sale provisional: hasta el cierre de la cohorte solo puede subir.',
   },
 };
 
@@ -608,22 +624,20 @@ const PersonalRotacion = {
     const rotacion = plantaProm > 0 ? (retiros.length / plantaProm) * 100 : null;
 
     // ---- 9 y 10. Cohorte de los que ingresaron ese mes ----
-    // Solo cuenta si ya esta CERRADA: todos sus integrantes tuvieron que
-    // alcanzar el dia 90. Si no, se mostraria una retencion alta solo
-    // porque a la gente no le ha dado tiempo de irse.
+    // Se mide al terminar el periodo de prueba (PR_DIAS_COHORTE). Solo es
+    // definitiva cuando esta CERRADA: el ultimo que entro ya termino la
+    // prueba. Si no, se mostraria una retencion alta solo porque a la gente
+    // no le ha dado tiempo de irse.
     const cohorte = this._personas.filter((p) => p.ingreso && p.ingreso >= primero && p.ingreso <= ultimo);
-    const dia90DelUltimo = new Date(ultimo.getFullYear(), ultimo.getMonth(), ultimo.getDate() + 90);
-    const cerrada = cohorte.length > 0 && hoy >= dia90DelUltimo;
+    // Ultimo dia de prueba del que entro el ultimo dia del mes (18 dias
+    // contando el de ingreso, la misma cuenta de nomina de los contratos).
+    const cierreCohorte = new Date(ultimo.getFullYear(), ultimo.getMonth(), ultimo.getDate() + PR_DIAS_COHORTE - 1);
+    const cerrada = cohorte.length > 0 && hoy > cierreCohorte;
 
     let retencion = null;
     let temprana = null;
     if (cerrada) {
-      const seFueronAntes = cohorte.filter((p) => {
-        if (!p.salida) return false;
-        const dias = Math.round((p.salida - p.ingreso) / 86400000);
-        return dias < 90;
-      }).length;
-      temprana = (seFueronAntes / cohorte.length) * 100;
+      temprana = (this._seFueronEnPrueba(cohorte) / cohorte.length) * 100;
       retencion = 100 - temprana;
     }
 
@@ -636,7 +650,7 @@ const PersonalRotacion = {
     const neto = ingresos - retiros.length;
 
     return {
-      key, plantaInicio, plantaCierre, plantaProm,
+      key, plantaInicio, plantaCierre, plantaProm, cierreCohorte,
       enCurso, diasCorridos, diasDelMes,
       retiros: retiros.length, voluntarios, involuntarios, sinClasificar, rotacion,
       ingresos, tasaIngreso, neto,
@@ -729,7 +743,7 @@ const PersonalRotacion = {
     const sinCerrar = filas.filter((f) => f.cohorte > 0 && !f.cerrada).length;
     document.getElementById('pr-ind-nota').textContent =
       'La planta promedio es (personal al inicio + al cierre) ÷ 2, y los porcentajes de ingresos y egresos se calculan sobre ella. '
-      + 'El neto es ingresos − egresos: positivo, la planta creció ese mes. Una cohorte queda "sin cerrar" mientras alguno de sus ingresos no haya cumplido 90 días'
+      + 'El neto es ingresos − egresos: positivo, la planta creció ese mes. Retención y rotación temprana se miden al terminar el periodo de prueba de 18 días; una cohorte queda "sin cerrar" mientras alguno de sus ingresos siga en prueba'
       + (sinCerrar ? ` — hoy son ${sinCerrar} mes(es).` : '.')
       + ' Retención y rotación temprana son complementarias: suman 100%.';
   },
@@ -1125,12 +1139,9 @@ const PersonalRotacion = {
     if (!fuente || !key) return null;
     if (fuente === 'rotacion') return this._indicadoresDe(key).rotacion;
     if (fuente === 'retencion' || fuente === 'temprana') {
-      // En el informe de un mes va la cohorte que CUMPLE SUS 90 DÍAS en ese
-      // mes: la que ingresó tres meses antes (los de agosto cumplen 90 días
-      // en noviembre). Antes iba la cohorte que ingresó ESE mes, que no se
-      // puede juzgar hasta 90 días después -- así los últimos tres meses del
-      // tablero salían siempre vacíos, y el informe de Gerencia nunca tenía
-      // los indicadores 9 y 10 del mes que se estaba reportando.
+      // En el informe de un mes van los que INGRESARON ese mes, medidos al
+      // terminar la prueba de 18 dias (PR_DIAS_COHORTE). Con 90 dias el
+      // informe de diciembre usaba a los de septiembre.
       const c = this._cohorteDelInforme(key);
       if (!c) return null;
       return fuente === 'retencion' ? c.retencion : c.temprana;
@@ -1181,37 +1192,35 @@ const PersonalRotacion = {
     return null;
   },
 
-  // La cohorte que se reporta en el mes `key`: la que ingresó tres meses
-  // antes y cumple sus 90 días durante ese mes. Si ya cerró, es definitiva.
-  // Si no ha cerrado y `key` es el mes en curso, se calcula con lo que se
-  // sabe hoy y se marca provisional: los que se fueron antes de 90 días ya
-  // cuentan, y los pocos que todavía no llegan a 90 siguen contando como que
-  // se quedaron. La rotación temprana solo puede SUBIR hasta el cierre, y la
-  // pantalla lo dice. Fuera del mes en curso, una cohorte abierta no se
-  // reporta.
+  // La cohorte que se reporta en el mes `key`: la que ingresó ese mes. Si ya
+  // cerró (el último que entró terminó la prueba), es definitiva. Si no, se
+  // calcula con lo que se sabe hoy y se marca provisional: los que se fueron
+  // en la prueba ya cuentan, y los que siguen en prueba cuentan como que se
+  // quedaron. La rotación temprana solo puede SUBIR hasta el cierre, y la
+  // pantalla lo dice. Una cohorte abierta es siempre la del mes en curso o
+  // la del anterior (la prueba dura 18 días), y la del anterior hace falta:
+  // el informe de diciembre se entrega en los primeros días de enero.
   _cohorteDelInforme(key) {
-    const [a, m] = key.split('-').map(Number);
-    const d = new Date(a, m - 1 - 3, 1);
-    const claveCohorte = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const ind = this._indicadoresDe(claveCohorte);
+    const ind = this._indicadoresDe(key);
     if (!ind.cohorte) return null;
-    const hoy = new Date();
-    const mesEnCurso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
     if (ind.cerrada) {
-      return { clave: claveCohorte, ingresos: ind.cohorte, retencion: ind.retencion,
+      return { clave: key, ingresos: ind.cohorte, retencion: ind.retencion,
         temprana: ind.temprana, provisional: false };
     }
-    if (key !== mesEnCurso) return null;
-    const [ca, cm] = claveCohorte.split('-').map(Number);
-    const primero = new Date(ca, cm - 1, 1);
-    const ultimo = new Date(ca, cm, 0);
+    const [a, m] = key.split('-').map(Number);
+    const primero = new Date(a, m - 1, 1);
+    const ultimo = new Date(a, m, 0);
     const cohorte = this._personas.filter((p) => p.ingreso && p.ingreso >= primero && p.ingreso <= ultimo);
-    const antes = cohorte.filter((p) => p.salida
-      && Math.round((p.salida - p.ingreso) / 86400000) < 90).length;
-    const temprana = (antes / cohorte.length) * 100;
-    const cierre = new Date(ultimo.getFullYear(), ultimo.getMonth(), ultimo.getDate() + 90);
-    return { clave: claveCohorte, ingresos: cohorte.length, retencion: 100 - temprana, temprana,
-      provisional: true, cierre };
+    const temprana = (this._seFueronEnPrueba(cohorte) / cohorte.length) * 100;
+    return { clave: key, ingresos: cohorte.length, retencion: 100 - temprana, temprana,
+      provisional: true, cierre: ind.cierreCohorte };
+  },
+
+  // Cuántos de la cohorte se fueron durante la prueba: 18 días contando el
+  // de ingreso, así que salir el día 18 (ingreso + 17) todavía es en prueba.
+  _seFueronEnPrueba(cohorte) {
+    return cohorte.filter((p) => p.salida
+      && Math.round((p.salida - p.ingreso) / 86400000) < PR_DIAS_COHORTE).length;
   },
 
   // Por qué un indicador no tiene valor en un mes, cuando se sabe. Un null
