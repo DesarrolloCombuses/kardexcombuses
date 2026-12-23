@@ -264,28 +264,69 @@ function prRenderTablaPersonas(elId, personas, tipo) {
 // así que se inserta sin escapar para poder marcar en negrita lo que
 // importa. Si alguna vez un texto de estos viniera de la base de datos,
 // tendría que pasar por prEscapeHtml.
-// Desde cuando se mide el indicador 4 (seguimiento a contratos). Es el mismo
-// corte que tiene la base en kardex_contratos_indicador_evaluacion: si se
-// mueve uno, se mueve el otro.
-const PR_CONTRATOS_DESDE = '2026-12';
+// Desde cuando el TABLERO toma la medicion del ERP para el indicador 4
+// (seguimiento a contratos). La base mide desde diciembre de 2026 (v_corte en
+// kardex_contratos_indicador_evaluacion), pero hasta el 2026-12-23 nadie
+// anotaba en el ERP las evaluaciones de prueba ni de prorroga: ese dia se
+// cargaron los contratos del Excel de nomina y se creo la manera de anotar la
+// de prueba. Diciembre medido salia en 0% por lo que faltaba ANOTAR, no por
+// lo que falto hacer. Agosto a diciembre de 2026 los declaro Gestion Humana
+// (PR_DADOS_POR_GH) y el ERP manda desde enero de 2027.
+const PR_CONTRATOS_DESDE = '2027-01';
 
-// Indicador 6 (tiempo de cobertura de vacantes) DADO POR CUMPLIDO, decision
-// de Gestion Humana del 2026-12-23: "todavia no tenemos una funcion para
-// medir las vacantes por medio del ERP; lo que vamos a hacer es que se
-// cumplio desde agosto hasta lo que va de diciembre mientras pensamos en una
-// solucion". Ninguna vacante se ha registrado nunca en Aspirantes.
+// Meses que Gestion Humana DIO POR CUMPLIDOS, por indicador. La llave es la
+// `fuente` del TABLERO.
 //
-// Se muestra como "Cumple" y entra al promedio en 100%, pero SIN un numero de
-// dias: poner 15 dias (la meta) seria fabricar una medicion. Por eso la celda
-// tiene origen propio, 'dado', y dice "dado por cumplido" en pantalla y en el
-// papel, igual que un reportado dice "reportado": Gerencia tiene que poder
-// distinguir lo medido de lo declarado.
+// Se muestran como "Cumple" y entran al promedio en 100%, pero SIN numero:
+// poner la meta como si se hubiera medido seria fabricar una medicion. Por
+// eso la celda tiene origen propio, 'dado', y dice "dado por cumplido" en
+// pantalla y en el papel, igual que un reportado dice "reportado": Gerencia
+// tiene que poder distinguir lo medido de lo declarado. Fuera del rango no
+// hay nada. Es el mismo criterio del corte de disciplinarios
+// (AG_CORTE_MEDICION).
 //
-// Manda lo que haya: si un mes del rango llega a tener vacantes registradas
-// (medido) o un numero reportado a mano, ese numero reemplaza al "dado". Y
-// fuera del rango no hay nada: enero de 2027 vuelve a salir sin dato. Es el
-// mismo criterio del corte de disciplinarios (AG_CORTE_MEDICION).
-const PR_VACANTES_DADO_POR_CUMPLIDO = { desde: '2026-08', hasta: '2026-12' };
+// Una `excepcion` es un mes que Gestion Humana NO da por cumplido y del que
+// declara la cuenta: va con su numero y origen 'declarado', y se juzga contra
+// la meta como cualquier otro.
+//
+// Lo medido y lo reportado a mano mandan sobre lo dado; en el 4 no hay medido
+// en el rango porque el tablero lo toma desde PR_CONTRATOS_DESDE.
+//
+// Los textos van al repositorio publico: nada de nombres de personas.
+const PR_DADOS_POR_GH = {
+  // Indicador 6 (tiempo de cobertura de vacantes), decision de Gestion
+  // Humana del 2026-12-23: "todavia no tenemos una funcion para medir las
+  // vacantes por medio del ERP; lo que vamos a hacer es que se cumplio desde
+  // agosto hasta lo que va de diciembre mientras pensamos en una solucion".
+  // Ninguna vacante se ha registrado nunca en Aspirantes.
+  vacantes: {
+    desde: '2026-08',
+    hasta: '2026-12',
+    nota: 'El indicador 6 está dado por cumplido por decisión de Gestión Humana (agosto a diciembre '
+      + 'de 2026) mientras se define cómo medirlo en el ERP: cada mes cuenta como 100%, pero no trae '
+      + 'número de días porque nadie lo midió. Si un mes llega a tener vacantes registradas, manda lo '
+      + 'medido.',
+  },
+  // Indicador 4 (seguimiento a contratos), decision del 2026-12-23: "si
+  // cumplen todos los meses, menos con el vencimiento de contrato de [una
+  // persona], que fue un caso reconocido por gestion humana". Ese contrato
+  // vencio el 1 de diciembre sin la evaluacion de prorroga, que tocaba el
+  // 26 de noviembre (fecha interna). Por la regla del indicador esa
+  // evaluacion cuenta en noviembre, que
+  // tenia 12 exigibles (13 menos una persona que se retiro antes del plazo).
+  contratos: {
+    desde: '2026-08',
+    hasta: '2026-12',
+    excepciones: {
+      '2026-11': { aTiempo: 11, debian: 12 },
+    },
+    nota: 'El indicador 4 está dado por cumplido por Gestión Humana de agosto a diciembre de 2026: '
+      + 'las evaluaciones de prueba y de prórroga se hicieron, pero no se anotaban en el ERP, que lo '
+      + 'mide desde enero de 2027. Cada mes dado cuenta como 100%. La excepción es noviembre, que '
+      + 'Gestión Humana declara en 11 de 12 evaluaciones a tiempo (91,7%): un contrato venció el 1 '
+      + 'de diciembre sin la evaluación de prórroga, que tocaba el 26 de noviembre.',
+  },
+};
 
 const PR_FICHAS = {
   1: {
@@ -347,7 +388,9 @@ const PR_FICHAS = {
       + 'interna del contrato, que con el preaviso entregado al firmar es 5 días antes del '
       + 'vencimiento. Evaluar después cuenta como incumplimiento. Al contrato sin fecha interna no '
       + 'se le exige la de prórroga, y a quien se retiró antes del plazo no se le exige nada. '
-      + '<strong>Se mide desde diciembre de 2026</strong>, cuando empezó este proceso.',
+      + '<strong>El ERP lo mide desde enero de 2027.</strong> De agosto a diciembre de 2026 está '
+      + '<strong>dado por cumplido</strong> por Gestión Humana: las evaluaciones se hicieron, pero no se '
+      + 'anotaban en el ERP. La excepción es noviembre, que Gestión Humana declara en 11 de 12 a tiempo.',
   },
   5: {
     mide: 'Si las acciones comprometidas se cerraron a tiempo y con soporte.',
@@ -1102,6 +1145,9 @@ const PersonalRotacion = {
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
     }
     if (fuente === 'contratos') {
+      // Antes de PR_CONTRATOS_DESDE el registro estaba incompleto: lo que hay
+      // es lo que declaro Gestion Humana (PR_DADOS_POR_GH).
+      if (key < PR_CONTRATOS_DESDE) return null;
       const f = (this._evalMeses || []).find((m) => String(m.mes || '').slice(0, 7) === key);
       return f && f.pct !== null && f.pct !== undefined ? Number(f.pct) : null;
     }
@@ -1216,16 +1262,15 @@ const PersonalRotacion = {
       }
       return null;
     }
-    // El proceso de seguimiento a contratos empezo en diciembre de 2026, y la
-    // base no devuelve nada de antes (ver el corte en
-    // sql/contratos_prueba_prorroga_2026-12-23.sql). Un mes anterior no
-    // tiene dato porque no se medía, no porque falte cargar algo.
+    // Agosto a diciembre de 2026 los declaro Gestion Humana y el ERP manda
+    // desde enero de 2027 (PR_CONTRATOS_DESDE). Un mes de antes de agosto no
+    // tiene dato porque no se seguia, no porque falte cargar algo.
     if (fuente === 'contratos' && key < PR_CONTRATOS_DESDE) {
       return {
         tipo: 'sin_medicion',
-        corto: 'Se mide desde diciembre de 2026',
-        largo: 'el seguimiento a contratos (evaluación de prueba y de prórroga) se mide desde '
-          + 'diciembre de 2026, cuando empezó el proceso',
+        corto: 'Sin seguimiento antes de agosto de 2026',
+        largo: 'el seguimiento a contratos se cuenta desde agosto de 2026: de agosto a diciembre lo '
+          + 'declaró Gestión Humana y desde enero de 2027 lo mide el ERP',
       };
     }
     if (fuente === 'planes' || fuente === 'contratos') {
@@ -1317,12 +1362,10 @@ const PersonalRotacion = {
     }
     const rep = this._medicionReportada(ind.n, key);
     if (!rep) {
-      // Ni medido ni reportado: el 6 en agosto-diciembre de 2026 queda dado
-      // por cumplido (ver PR_VACANTES_DADO_POR_CUMPLIDO). Sin `valor`: no hay
-      // un numero de dias, y `dado` es lo que lo cuenta como 100%.
-      if (this._dadoPorCumplido(ind, key)) {
-        return { valor: null, dado: true, texto: 'Cumple', fuente: 'dado' };
-      }
+      // Ni medido ni reportado: lo que Gestion Humana dio por cumplido o
+      // declaro (PR_DADOS_POR_GH).
+      const dado = this._dadoPorGH(ind, key);
+      if (dado) return dado;
       return { valor: null, texto: '', fuente: null };
     }
 
@@ -1335,9 +1378,41 @@ const PersonalRotacion = {
     return { valor: Number(rep.valor), texto, fuente: rep.origen, rango: rep.es_rango, obs: rep.observacion };
   },
 
-  _dadoPorCumplido(ind, key) {
-    const r = PR_VACANTES_DADO_POR_CUMPLIDO;
-    return ind.fuente === 'vacantes' && key >= r.desde && key <= r.hasta;
+  // De donde sale el resultado del año cuando no todo lo midio el ERP.
+  _avisoResultado(f) {
+    const p = [];
+    const k = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+    if (f.mesesDeclarados) p.push(`${k(f.mesesDeclarados, 'mes declarado', 'meses declarados')} por Gestión Humana`);
+    if (f.mesesReportados) p.push('incluye meses reportados');
+    if (f.mesesDados) p.push(`más ${f.mesesDados} mes(es) dado(s) por cumplido`);
+    return p.join(' · ');
+  },
+
+  // Un mes dado por cumplido no trae `valor` (no hay numero que poner) y
+  // `dado` es lo que lo cuenta como 100%. Una excepcion declarada si trae su
+  // numero, y se juzga contra la meta como uno medido.
+  _dadoPorGH(ind, key) {
+    const r = PR_DADOS_POR_GH[ind.fuente];
+    if (!r || key < r.desde || key > r.hasta) return null;
+    const ex = (r.excepciones || {})[key];
+    if (ex) {
+      const valor = (ex.aTiempo / ex.debian) * 100;
+      return {
+        valor,
+        texto: this._formatoValor(valor, ind.unidad),
+        fuente: 'declarado',
+        nota: `${ex.aTiempo} de ${ex.debian} a tiempo, según Gestión Humana`,
+      };
+    }
+    return { valor: null, dado: true, texto: 'Cumple', fuente: 'dado' };
+  },
+
+  // Las notas de lo dado por cumplido o declarado, una por indicador, en el
+  // orden del tablero.
+  _notasDadas(filas) {
+    return filas
+      .filter((f) => PR_DADOS_POR_GH[f.fuente])
+      .map((f) => PR_DADOS_POR_GH[f.fuente].nota);
   },
 
   _numero(v) {
@@ -1589,6 +1664,9 @@ const PersonalRotacion = {
       if (!c.texto) return celdaVacia;
       if (c.fuente === 'medido') return prEscapeHtml(c.texto);
       if (c.fuente === 'dado') return `${prEscapeHtml(c.texto)} <span class="muted">(dado por cumplido)</span>`;
+      if (c.fuente === 'declarado') {
+        return `${prEscapeHtml(c.texto)} <span class="muted">(declarado por Gestión Humana)</span>`;
+      }
       const etiqueta = c.fuente === 'estimado' ? 'estimado' : 'reportado';
       return `${prEscapeHtml(c.texto)} <span class="muted">(${etiqueta})</span>`;
     };
@@ -1633,9 +1711,10 @@ const PersonalRotacion = {
 
     const vacios = filas.filter((f) => !f.cActual.texto).map((f) => f.n);
     const reportados = filas
-      .filter((f) => f.cActual.fuente && f.cActual.fuente !== 'medido' && f.cActual.fuente !== 'dado')
+      .filter((f) => f.cActual.fuente && !['medido', 'dado', 'declarado'].includes(f.cActual.fuente))
       .map((f) => f.n);
-    const dados = filas.filter((f) => f.cActual.fuente === 'dado').map((f) => f.n);
+    const esDado = (c) => c.fuente === 'dado' || c.fuente === 'declarado';
+    const dados = filas.filter((f) => esDado(f.cActual) || esDado(f.cAnterior));
 
     // "El indicador 6, 7 viene" no se puede leer. La lista y el verbo
     // concuerdan, igual que se hizo con los días en las sanciones.
@@ -1658,11 +1737,7 @@ const PersonalRotacion = {
         + 'por el sistema: por eso pueden venir como rango y su variación va con «≈» y sin color. '
         + 'Cuando el ERP empiece a medirlos, el valor medido reemplaza al reportado.');
     }
-    if (dados.length) {
-      partes.push(`El indicador ${lista(dados)} está dado por cumplido por decisión de Gestión Humana `
-        + '(agosto a diciembre de 2026), mientras se define cómo medirlo en el ERP: cuenta como Cumple, '
-        + 'pero no es una medición y por eso no trae número de días.');
-    }
+    partes.push(...this._notasDadas(dados));
     partes.push('La variación se pinta en verde solo cuando los dos meses están medidos y el indicador '
       + 'se movió hacia su meta.');
     partes.push('El ámbito es consolidado: el documento pide una vista por ruta 700 y aeropuerto, rutas '
@@ -1768,11 +1843,14 @@ const PersonalRotacion = {
       const todas = meses.map((k) => this._celdaTablero(ind, k));
       const celdas = todas
         .filter((c) => c.valor !== null && c.valor !== undefined && Number.isFinite(Number(c.valor)));
-      // Los meses dados por cumplido (el 6, ver PR_VACANTES_DADO_POR_CUMPLIDO)
+      // Los meses dados por cumplido (ver PR_DADOS_POR_GH)
       // no tienen numero: no entran al promedio de dias, que seria mezclar
       // dias medidos con dias que nadie midio. Entran al CUMPLIMIENTO, cada uno
       // como un mes al 100%.
       const dados = todas.filter((c) => c.dado).length;
+      // Los declarados SI tienen numero y entran al promedio como los demas;
+      // se cuentan para decir de donde salio el resultado.
+      const declarados = celdas.filter((c) => c.fuente === 'declarado').length;
       // Promedio de los meses que SI tienen dato. No se suman numeradores y
       // denominadores como hace el informe de gestión porque acá no llegan:
       // cada indicador los resuelve en su propia pantalla y de allá solo baja
@@ -1799,6 +1877,8 @@ const PersonalRotacion = {
         valor,
         mesesConDato: celdas.length + dados,
         mesesDados: dados,
+        mesesDeclarados: declarados,
+        mesesReportados: celdas.filter((c) => !['medido', 'declarado'].includes(c.fuente)).length,
         dado: dados > 0 && celdas.length === 0,
         todoMedido: celdas.length > 0 && dados === 0 && celdas.every((c) => c.fuente === 'medido'),
         // Sin ningún mes con dato, el porqué se busca en el mes de corte: es
@@ -1869,6 +1949,8 @@ const PersonalRotacion = {
         // para lo mismo terminan en dos pinturas que se contradicen.
         mesesConDato: (valor === null && !dado) ? 0 : 1,
         mesesDados: dado ? 1 : 0,
+        mesesDeclarados: c.fuente === 'declarado' ? 1 : 0,
+        mesesReportados: (valor !== null && !['medido', 'declarado'].includes(c.fuente)) ? 1 : 0,
         dado,
         todoMedido: c.fuente === 'medido',
         motivo: (valor === null && !dado) ? this._motivoSinValor(ind.fuente, key) : null,
@@ -1971,6 +2053,7 @@ const PersonalRotacion = {
       if (f.origen === 'medido') return 'Medido por el ERP';
       if (f.origen === 'estimado') return '<span class="muted">Estimado por Gestión Humana</span>';
       if (f.origen === 'dado') return '<span class="muted">Dado por cumplido por Gestión Humana</span>';
+      if (f.origen === 'declarado') return '<span class="muted">Declarado por Gestión Humana</span>';
       return '<span class="muted">Reportado por Gestión Humana</span>';
     };
     const lista = (ns) => (ns.length === 1
@@ -2029,9 +2112,7 @@ const PersonalRotacion = {
           // de donde salio el numero, y decirlo dos veces aprieta la tabla.
           + ((esMes || f.todoMedido)
             ? ''
-            : `<span class="muted" style="display:block">${f.mesesDados
-              ? `más ${f.mesesDados} mes(es) dado(s) por cumplido`
-              : 'incluye meses reportados'}</span>`)
+            : `<span class="muted" style="display:block">${prEscapeHtml(this._avisoResultado(f))}</span>`)
           + (esMes && f.nota
             ? `<span class="muted" style="display:block; font-size:0.8rem">${prEscapeHtml(f.nota)}</span>`
             : '');
@@ -2161,13 +2242,7 @@ const PersonalRotacion = {
       notas.push(`${prEtiquetaMesLarga(mesEnCurso)} todavía está en curso: su dato es parcial`
         + `${esMes ? '.' : ' y está dentro del consolidado.'}`);
     }
-    const conDados = filas.filter((f) => f.mesesDados);
-    if (conDados.length) {
-      notas.push(`El indicador ${lista(conDados.map((f) => f.n))} está dado por cumplido por decisión de `
-        + 'Gestión Humana (agosto a diciembre de 2026) mientras se define cómo medirlo en el ERP: cada mes '
-        + 'cuenta como 100%, pero no trae número de días porque nadie lo midió. Si un mes llega a tener '
-        + 'vacantes registradas, manda lo medido.');
-    }
+    notas.push(...this._notasDadas(filas.filter((f) => f.mesesDados || f.mesesDeclarados)));
     if (evaluables.filter((f) => f.n === 9 || f.n === 10).length === 2) {
       notas.push('Los indicadores 9 y 10 son complementos exactos (suman 100 por construcción), así que '
         + 'el mismo hecho pesa dos veces en el promedio. Van los dos porque así se reportan.');
@@ -2188,6 +2263,7 @@ const PersonalRotacion = {
       if (!c.texto) return '';
       if (c.fuente === 'medido') return c.texto;
       if (c.fuente === 'dado') return `${c.texto} (dado por cumplido)`;
+      if (c.fuente === 'declarado') return `${c.texto} (declarado por Gestión Humana)`;
       return `${c.texto} (${c.fuente === 'estimado' ? 'estimado' : 'reportado'})`;
     };
     const variacionTexto = (f) => {
@@ -2219,9 +2295,7 @@ const PersonalRotacion = {
             <td class="n">${f.valor === null
               ? (f.dado ? 'Dado por cumplido' : '')
               : prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2))
-                + (f.todoMedido ? '' : (f.mesesDados
-                  ? ` (más ${f.mesesDados} mes(es) dado(s) por cumplido)`
-                  : ' (incluye meses reportados)'))}</td>
+                + (f.todoMedido ? '' : ` (${prEscapeHtml(this._avisoResultado(f))})`)}</td>
             <td class="n">${f.mesesConDato} de ${anual.meses.length}</td>
             <td class="n">${f.metaNum === null
               ? 'Se analiza aparte'
@@ -2234,11 +2308,8 @@ const PersonalRotacion = {
         promedio de los resultados &mdash; los indicadores no comparten unidad ni dirección &mdash; sino el
         promedio de qué tanto le pegó cada uno a su propia meta, topado en 100%. Los que no tienen un número
         por meta, o no tienen ningún mes con dato, quedan por fuera del promedio.${
-  anual.filas.some((f) => f.mesesDados)
-    ? ` El indicador ${anual.filas.filter((f) => f.mesesDados).map((f) => f.n).join(', ')} está dado por
-        cumplido por decisión de Gestión Humana (agosto a diciembre de 2026) mientras se define cómo medirlo:
-        cada uno de esos meses entra al promedio como 100%, sin número de días, porque no es una medición.`
-    : ''}</p>`;
+  this._notasDadas(anual.filas.filter((f) => f.mesesDados || f.mesesDeclarados))
+    .map((x) => ` ${prEscapeHtml(x)}`).join('')}</p>`;
 
     const cuerpo = `
       <h1>Tablero mensual de Gestión Humana</h1>
@@ -2332,10 +2403,15 @@ const PersonalRotacion = {
     this._evalMeses = filas;
     this._renderTableroGerencia();
 
+    // La tabla muestra lo mismo que cuenta el tablero: desde enero de 2027.
+    // Lo de antes lo declaró Gestión Humana (PR_DADOS_POR_GH).
+    filas = filas.filter((f) => String(f.mes || '').slice(0, 7) >= PR_CONTRATOS_DESDE);
     if (!filas.length) {
-      msg.textContent = 'Todavía no hay evaluaciones de contrato que venzan desde diciembre de 2026. '
-        + 'Salen de los contratos a término fijo registrados en Personal → Alertas: la de prueba, '
-        + 'del fin del periodo de prueba, y la de prórroga, de la fecha interna.';
+      msg.textContent = 'El ERP mide este indicador desde enero de 2027 y todavía no ha vencido ninguna '
+        + 'evaluación en ese periodo. De agosto a diciembre de 2026 está dado por cumplido por Gestión '
+        + 'Humana, salvo noviembre (11 de 12 a tiempo): ver el tablero de Gerencia. Las evaluaciones salen '
+        + 'de los contratos a término fijo registrados en Personal → Alertas: la de prueba, del fin del '
+        + 'periodo de prueba, y la de prórroga, de la fecha interna.';
       msg.className = 'form-msg';
       tbody.innerHTML = '';
       document.getElementById('pr-eval-nota').textContent = '';
@@ -2381,7 +2457,8 @@ const PersonalRotacion = {
       + '(vence en la fecha interna, 5 días antes del vencimiento si el preaviso se entregó al firmar). '
       + 'Evaluar después cuenta como incumplimiento: pasada la prueba ya no se puede terminar por ella, '
       + 'y pasada la fecha interna no queda tiempo para firmar la prórroga. '
-      + 'La de prórroga solo se exige al contrato que TIENE fecha interna. Se mide desde diciembre de 2026. '
+      + 'La de prórroga solo se exige al contrato que TIENE fecha interna. El ERP lo mide desde enero de '
+      + '2027; agosto a diciembre de 2026 los declaró Gestión Humana. '
       + (curso && Number(curso.pendientes_por_vencer) > 0
         ? (curso.vencieron !== undefined
           ? `El mes en curso tiene ${curso.pendientes_por_vencer} con plazo por delante: no entran al `
