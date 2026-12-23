@@ -355,6 +355,25 @@ const PR_DADOS_POR_GH = {
   },
 };
 
+// Dónde está, más abajo en el Tablero de Gerencia, la tabla mes a mes de
+// cada indicador. El detalle que se abre al hacer clic en el indicador
+// general lee de ahí las cifras del mes en vez de recalcularlas: así el
+// detalle y la tabla de la sección no pueden decir cosas distintas.
+// `quitar`: columnas de esa tabla que son de OTRO indicador (la de rotación
+// trae también las series del 9 y el 10). La columna 0 (el mes) sobra
+// siempre. El 9 y el 10 no están: su número es de la cohorte del mes y se
+// detalla con las personas, no con esa tabla.
+const PR_SECCIONES = {
+  1: { tbody: 'pr-ind-tbody', quitar: [7, 8] },
+  2: { tbody: 'pr-inc-tbody' },
+  3: { tbody: 'pr-ev-tbody' },
+  4: { tbody: 'pr-eval-tbody' },
+  5: { tbody: 'pr-plan-tbody' },
+  6: { tbody: 'pr-vac-tbody' },
+  7: { tbody: 'pr-cap-tbody' },
+  8: { tbody: 'pr-acc-tbody' },
+};
+
 const PR_FICHAS = {
   1: {
     mide: 'Qué parte de la planta se fue durante el mes.',
@@ -713,7 +732,7 @@ const PersonalRotacion = {
     };
 
     tbody.innerHTML = filas.map((f) => `
-      <tr>
+      <tr data-mes="${prEscapeHtml(f.key)}">
         <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}${f.enCurso
           ? ` <span class="muted">(va por el día ${f.diasCorridos} de ${f.diasDelMes})</span>` : ''}</td>
         <td>${f.plantaProm % 1 === 0 ? f.plantaProm : f.plantaProm.toFixed(1).replace('.', ',')}</td>
@@ -943,7 +962,7 @@ const PersonalRotacion = {
 
     tbody.innerHTML = renglones.map((f) => {
       if (f.vacio) {
-        return `<tr><td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}</td>`
+        return `<tr data-mes="${prEscapeHtml(f.key)}"><td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}</td>`
           + '<td colspan="4" class="muted">Sin novedades cargadas para ese mes</td></tr>';
       }
       const enCurso = f.key === mesActual;
@@ -958,7 +977,7 @@ const PersonalRotacion = {
         ? ` <span class="muted">(medido ${f.cubiertos} de ${f.delMes} días)</span>`
         : (enCurso ? ' <span class="muted">(en curso)</span>' : '');
       return `
-      <tr>
+      <tr data-mes="${prEscapeHtml(f.key)}">
         <td>${prEscapeHtml(prEtiquetaMesLarga(f.key))}${aviso}</td>
         <td>${dec(f.plantaProm, 1)}</td>
         <td>${f.personas}</td>
@@ -1131,27 +1150,34 @@ const PersonalRotacion = {
   // explicación de abajo diga otra.
   _renderFichas() {
     document.querySelectorAll('[data-ind-ficha]').forEach((caja) => {
-      const clave = caja.dataset.indFicha;
-      const f = PR_FICHAS[clave];
-      if (!f) return;
-      const ind = this.TABLERO.find((i) => String(i.n) === clave);
-      const meta = f.meta || (ind && ind.meta) || '—';
-      const celda = (rotulo, texto, clase) => (texto
-        ? `<div${clase ? ` class="${clase}"` : ''}>
-             <span class="ind-ficha-rot">${rotulo}</span><p>${texto}</p>
-           </div>`
-        : '');
-
-      caja.innerHTML = `
-        <div class="ind-ficha-meta">
-          <span class="ind-ficha-rot">Meta</span><strong>${prEscapeHtml(meta)}</strong>
-          ${f.meta_nota ? `<p class="muted small">${prEscapeHtml(f.meta_nota)}</p>` : ''}
-        </div>
-        ${celda('Qué mide', prEscapeHtml(f.mide))}
-        ${celda('Cómo se calcula', f.formula)}
-        ${celda('De dónde sale el número', f.origen)}
-        ${celda('Todavía no se mide', f.falta, 'ind-ficha-falta')}`;
+      const html = this._fichaHtml(caja.dataset.indFicha);
+      if (html) caja.innerHTML = html;
     });
+  },
+
+  // El contenido de la ficha de un indicador. Lo usan la ficha de cada
+  // sección y el detalle que se abre al hacer clic en el indicador general:
+  // una sola fuente, para que los dos no puedan explicar distinto.
+  _fichaHtml(clave) {
+    const f = PR_FICHAS[clave];
+    if (!f) return '';
+    const ind = this.TABLERO.find((i) => String(i.n) === String(clave));
+    const meta = f.meta || (ind && ind.meta) || '—';
+    const celda = (rotulo, texto, clase) => (texto
+      ? `<div${clase ? ` class="${clase}"` : ''}>
+           <span class="ind-ficha-rot">${rotulo}</span><p>${texto}</p>
+         </div>`
+      : '');
+
+    return `
+      <div class="ind-ficha-meta">
+        <span class="ind-ficha-rot">Meta</span><strong>${prEscapeHtml(meta)}</strong>
+        ${f.meta_nota ? `<p class="muted small">${prEscapeHtml(f.meta_nota)}</p>` : ''}
+      </div>
+      ${celda('Qué mide', prEscapeHtml(f.mide))}
+      ${celda('Cómo se calcula', f.formula)}
+      ${celda('De dónde sale el número', f.origen)}
+      ${celda('Todavía no se mide', f.falta, 'ind-ficha-falta')}`;
   },
 
   // Valor de un indicador en un mes, o null si no se puede calcular.
@@ -1955,46 +1981,7 @@ const PersonalRotacion = {
   // preguntas distintas. Por eso la pantalla imprime los dos y dice cual es
   // cual, en vez de escoger uno y dejar al lector creyendo que es el otro.
   _generalDeMes(key) {
-    const filas = this.TABLERO.map((ind) => {
-      const c = this._celdaTablero(ind, key);
-      const bruto = Number(c.valor);
-      const valor = (c.valor === null || c.valor === undefined || !Number.isFinite(bruto))
-        ? null
-        : bruto;
-      const metaNum = this._metaNumero(ind);
-      // Un mes dado por cumplido no tiene numero pero si veredicto: 100%.
-      const dado = !!c.dado && metaNum !== null;
-      const cumpl = dado ? 100 : this._cumplimiento(ind, valor);
-      return {
-        ...ind,
-        metaNum,
-        valor,
-        // El nombre no puede ser `fuente`: en TABLERO esa palabra ya significa
-        // de que pantalla sale el dato ('rotacion', 'ausentismo'), no si se
-        // midio o se reporto a mano.
-        origen: c.fuente,
-        // Los nombres son los MISMOS de _filasAnuales a proposito: la pantalla
-        // pinta el ano y el mes con el mismo codigo, y dos juegos de nombres
-        // para lo mismo terminan en dos pinturas que se contradicen.
-        mesesConDato: (valor === null && !dado) ? 0 : 1,
-        mesesDados: dado ? 1 : 0,
-        mesesDeclarados: c.fuente === 'declarado' ? 1 : 0,
-        mesesReportados: (valor !== null && !['medido', 'declarado'].includes(c.fuente)) ? 1 : 0,
-        dado,
-        todoMedido: c.fuente === 'medido',
-        motivo: (valor === null && !dado) ? this._motivoSinValor(ind.fuente, key) : null,
-        nota: c.nota || null,
-        cumple: dado
-          ? true
-          : ((valor === null || metaNum === null)
-            ? null
-            : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum)),
-        // El mismo piso del consolidado: el porcentaje que se imprime y el que
-        // entra al promedio son el mismo numero, o la cuenta no se puede
-        // rehacer a mano.
-        cumplMostrado: cumpl === null ? null : this._piso1(cumpl),
-      };
-    });
+    const filas = this.TABLERO.map((ind) => this._filaDeMes(ind, key));
 
     const evaluables = filas.filter((f) => f.cumplMostrado !== null);
     return {
@@ -2012,6 +1999,51 @@ const PersonalRotacion = {
       general: evaluables.length
         ? evaluables.reduce((s, f) => s + f.cumplMostrado, 0) / evaluables.length
         : null,
+    };
+  },
+
+  // Un indicador en un mes, con su veredicto. Aparte de _generalDeMes porque
+  // el detalle del año corrido lo necesita mes por mes para UN indicador, y
+  // calcularlo de otra manera ahí sería abrir la puerta a que el detalle y la
+  // tabla del mes digan cosas distintas.
+  _filaDeMes(ind, key) {
+    const c = this._celdaTablero(ind, key);
+    const bruto = Number(c.valor);
+    const valor = (c.valor === null || c.valor === undefined || !Number.isFinite(bruto))
+      ? null
+      : bruto;
+    const metaNum = this._metaNumero(ind);
+    // Un mes dado por cumplido no tiene numero pero si veredicto: 100%.
+    const dado = !!c.dado && metaNum !== null;
+    const cumpl = dado ? 100 : this._cumplimiento(ind, valor);
+    return {
+      ...ind,
+      metaNum,
+      valor,
+      // El nombre no puede ser `fuente`: en TABLERO esa palabra ya significa
+      // de que pantalla sale el dato ('rotacion', 'ausentismo'), no si se
+      // midio o se reporto a mano.
+      origen: c.fuente,
+      // Los nombres son los MISMOS de _filasAnuales a proposito: la pantalla
+      // pinta el ano y el mes con el mismo codigo, y dos juegos de nombres
+      // para lo mismo terminan en dos pinturas que se contradicen.
+      mesesConDato: (valor === null && !dado) ? 0 : 1,
+      mesesDados: dado ? 1 : 0,
+      mesesDeclarados: c.fuente === 'declarado' ? 1 : 0,
+      mesesReportados: (valor !== null && !['medido', 'declarado'].includes(c.fuente)) ? 1 : 0,
+      dado,
+      todoMedido: c.fuente === 'medido',
+      motivo: (valor === null && !dado) ? this._motivoSinValor(ind.fuente, key) : null,
+      nota: c.nota || null,
+      cumple: dado
+        ? true
+        : ((valor === null || metaNum === null)
+          ? null
+          : (ind.mejor === 'menor' ? valor <= metaNum : valor >= metaNum)),
+      // El mismo piso del consolidado: el porcentaje que se imprime y el que
+      // entra al promedio son el mismo numero, o la cuenta no se puede
+      // rehacer a mano.
+      cumplMostrado: cumpl === null ? null : this._piso1(cumpl),
     };
   },
 
@@ -2174,9 +2206,13 @@ const PersonalRotacion = {
           + `${f.cumple ? 'Cumple' : 'No cumple'}</span>`;
       }
 
+      // La fila entera abre el detalle (ver _pintarDetalleAnual), pero el que
+      // recibe el foco y el teclado es un botón de verdad: una fila con
+      // role="button" deja de leerse como fila de tabla.
       return `
-      <tr>
-        <td data-label="Indicador">${f.n}. ${prEscapeHtml(f.nombre)}</td>
+      <tr class="pr-anual-fila" data-ind="${f.n}">
+        <td data-label="Indicador"><button type="button" class="pr-anual-abrir" aria-expanded="false"
+          aria-controls="pr-anual-det"><span class="pr-anual-flecha" aria-hidden="true"></span><span>${f.n}. ${prEscapeHtml(f.nombre)}</span></button></td>
         <td data-label="Meta">${prEscapeHtml(f.meta)}</td>
         <td data-label="${esMes ? 'Resultado del mes' : 'Resultado del año'}">${resultado}</td>
         <td data-label="${esMes ? 'Origen del número' : 'Meses'}">${esMes ? origenTexto(f) : `${f.mesesConDato} de ${meses.length}`}</td>
@@ -2188,6 +2224,13 @@ const PersonalRotacion = {
     if (thResultado) thResultado.textContent = esMes ? 'Resultado del mes' : 'Resultado del año';
     const thMeses = document.getElementById('pr-anual-th-meses');
     if (thMeses) thMeses.textContent = esMes ? 'Origen del número' : 'Meses';
+
+    // El detalle abierto sobrevive al repintado (cambiar de periodo, o que
+    // llegue un dato tarde): se vuelve a armar con lo que ahora muestra la
+    // tabla, en vez de cerrarse o quedarse con las cifras del periodo viejo.
+    this._anualVista = { esMes, periodo, d, anual };
+    this._montarDetalleAnual();
+    this._pintarDetalleAnual();
 
     // ---- La fórmula, con los sumandos a la vista ----
     const formulaEl = document.getElementById('pr-anual-formula');
@@ -2277,6 +2320,319 @@ const PersonalRotacion = {
         + 'el mismo hecho pesa dos veces en el promedio. Van los dos porque así se reportan.');
     }
     document.getElementById('pr-anual-nota').textContent = notas.join(' ');
+  },
+
+  // ---- Lo que hay detrás de cada fila del indicador general ------------
+  //
+  // Al hacer clic en un indicador se abre, debajo de su fila, de dónde sale
+  // el número: la cuenta del cumplimiento con los números a la vista, las
+  // cifras del mes (leídas de la tabla de su sección, ver PR_SECCIONES),
+  // quiénes son cuando el número es de personas, y la ficha del indicador.
+  // Uno abierto a la vez: con varios, la tabla deja de leerse como tabla.
+  // Solo en pantalla: el informe impreso arma su propio HTML.
+  _montarDetalleAnual() {
+    const tbody = document.getElementById('pr-anual-tbody');
+    if (!tbody || tbody.dataset.detalleListo) return;
+    tbody.dataset.detalleListo = '1';
+    tbody.addEventListener('click', (ev) => {
+      const ir = ev.target.closest('[data-pr-ir-seccion]');
+      if (ir) {
+        this._irASeccion(Number(ir.dataset.prIrSeccion), ir.dataset.mes || null);
+        return;
+      }
+      // Un mes del detalle del año lleva a ese mes en el mismo bloque, con
+      // el mismo indicador abierto.
+      const verMes = ev.target.closest('[data-pr-ver-mes]');
+      if (verMes) {
+        const sel = document.getElementById('pr-anual-periodo');
+        if (!sel) return;
+        sel.value = verMes.dataset.prVerMes;
+        this._renderAnualGerencia();
+        tbody.querySelector(`tr.pr-anual-fila[data-ind="${this._anualAbierto}"] .pr-anual-abrir`)?.focus();
+        return;
+      }
+      const fila = ev.target.closest('tr.pr-anual-fila');
+      if (!fila) return;
+      // Arrastrar el ratón para copiar un número no abre ni cierra nada. Con
+      // el teclado (detail 0) el clic cuenta siempre.
+      if (ev.detail > 0 && window.getSelection && String(window.getSelection()) !== '') return;
+      const n = Number(fila.dataset.ind);
+      this._anualAbierto = this._anualAbierto === n ? null : n;
+      this._pintarDetalleAnual();
+    });
+  },
+
+  _pintarDetalleAnual() {
+    const tbody = document.getElementById('pr-anual-tbody');
+    const vista = this._anualVista;
+    if (!tbody || !vista) return;
+    tbody.querySelectorAll('tr.pr-anual-detalle').forEach((tr) => tr.remove());
+    tbody.querySelectorAll('tr.pr-anual-fila').forEach((tr) => {
+      const abierta = Number(tr.dataset.ind) === this._anualAbierto;
+      tr.classList.toggle('abierta', abierta);
+      tr.querySelector('.pr-anual-abrir')?.setAttribute('aria-expanded', abierta ? 'true' : 'false');
+    });
+    const fila = this._anualAbierto
+      ? tbody.querySelector(`tr.pr-anual-fila[data-ind="${this._anualAbierto}"]`)
+      : null;
+    const f = fila ? vista.d.filas.find((x) => x.n === this._anualAbierto) : null;
+    if (!fila || !f) {
+      this._anualAbierto = null;
+      return;
+    }
+    const det = document.createElement('tr');
+    det.className = 'pr-anual-detalle';
+    det.id = 'pr-anual-det';
+    det.innerHTML = `<td colspan="5" class="pr-det-celda">${this._detalleAnualHtml(f, vista)}</td>`;
+    fila.after(det);
+  },
+
+  _detalleAnualHtml(f, vista) {
+    const { esMes, periodo, anual } = vista;
+    const ind = this.TABLERO.find((t) => t.n === f.n) || f;
+    const partes = [`<p class="pr-det-cuenta">${this._explicaCumplimiento(f, vista)}</p>`];
+    if (esMes) {
+      // Las cifras de la sección son las que registra el ERP. Si el número lo
+      // declaró o lo reportó Gestión Humana, esas cifras son justo las que no
+      // sirvieron para medirlo, y ponerlas al lado lo contradirían.
+      if (!f.origen || f.origen === 'medido') partes.push(this._cifrasDeSeccion(f.n, periodo));
+      if (f.origen === 'medido' && f.n === 1) partes.push(this._salidasDelMesHtml(periodo));
+      if (f.origen === 'medido' && (f.n === 9 || f.n === 10)) partes.push(this._cohorteDetalleHtml(periodo));
+    } else {
+      partes.push(this._mesesDelIndicadorHtml(ind, anual));
+    }
+    const ficha = this._fichaHtml(String(f.n));
+    if (ficha) {
+      partes.push(`<div class="pr-det-bloque"><h4>Qué mide y cómo se calcula</h4><div class="ind-ficha">${ficha}</div></div>`);
+    }
+    partes.push(`<div><button type="button" class="btn-secondary pr-det-ir" data-pr-ir-seccion="${f.n}"`
+      + `${esMes ? ` data-mes="${prEscapeHtml(periodo)}"` : ''}>Ir a la sección del indicador ${f.n}</button></div>`);
+    return `<div class="pr-det">${partes.filter(Boolean).join('')}</div>`;
+  },
+
+  // La cuenta del cumplimiento en palabras, con los números de la fila, para
+  // que se pueda rehacer a mano. La división va con el resultado sin
+  // redondear (hasta 4 decimales): con el de 2 decimales de la columna, a
+  // mano daría una décima distinta del cumplimiento impreso.
+  _explicaCumplimiento(f, vista) {
+    const { esMes, periodo } = vista;
+    const cuando = esMes ? `en ${prEtiquetaMesLarga(periodo).toLowerCase()}` : 'en el año corrido';
+    const meta = `<strong>${prEscapeHtml(f.meta)}</strong>`;
+    const num = (v) => Number(v).toFixed(4).replace(/\.?0+$/, '').replace('.', ',');
+    const dados = PR_DADOS_POR_GH[f.fuente];
+
+    if (f.metaNum === null) {
+      return 'Su meta no es un número contra el cual medir un porcentaje de cumplimiento, así que se '
+        + 'analiza aparte y no entra al promedio de gestión.';
+    }
+    if (f.dado) {
+      const alcance = esMes
+        ? cuando
+        : `en ${f.mesesDados === 1 ? 'un mes' : `${f.mesesDados} meses`} del año corrido, y ningún mes tiene un número medido`;
+      return `Gestión Humana lo dio por cumplido ${alcance}: en el promedio cuenta como 100%.`
+        + `${dados ? ` ${prEscapeHtml(dados.nota)}` : ''}`;
+    }
+    if (f.valor === null) {
+      if (f.motivo && f.motivo.tipo === 'plazo') {
+        return `Todavía no se juzga: ${prEscapeHtml(f.motivo.largo)}. No entra al promedio hasta que `
+          + 'venza, y lo que no esté hecho para esa fecha contará como incumplido.';
+      }
+      return `No tiene dato ${cuando}${f.motivo ? `: ${prEscapeHtml(f.motivo.largo)}` : ''}. Por eso no `
+        + 'entra al promedio: contarlo como cero diría que no se cumplió, que no es lo mismo que no saberlo.';
+    }
+
+    const partes = [];
+    if (esMes) {
+      const c = this._celdaTablero(f, periodo);
+      if (f.origen === 'declarado') {
+        partes.push(`Lo declaró Gestión Humana${f.nota ? ` (${prEscapeHtml(f.nota)})` : ''}; el ERP no lo midió.`);
+      } else if (f.origen && f.origen !== 'medido') {
+        partes.push(`Lo ${f.origen === 'estimado' ? 'estimó' : 'reportó'} Gestión Humana a mano; el ERP no lo midió`
+          + `${c.obs ? `. Observación: «${prEscapeHtml(c.obs)}»` : ''}.`);
+      }
+    } else {
+      const medidos = f.mesesConDato - f.mesesDados;
+      partes.push(medidos === 1
+        ? 'El resultado del año es el del único mes con número.'
+        : `El resultado del año es el promedio de los ${medidos} meses con número.`);
+    }
+
+    const res = prEscapeHtml(this._formatoValor(this._valorAnual(f, f.valor, 2), f.unidad, 2));
+    const cumplNum = this._cumplimiento(f, f.valor);
+    const cumplTxt = this._pct1(this._piso1(cumplNum));
+    if (f.mejor === 'menor') {
+      partes.push(f.valor <= f.metaNum
+        ? `${res} está dentro de la meta (${meta}): cumple del todo, 100%.`
+        : `${res} se pasa de la meta (${meta}). Cumplimiento = meta ÷ resultado = `
+          + `${num(f.metaNum)} ÷ ${num(f.valor)} = <strong>${cumplTxt}</strong>.`);
+    } else {
+      partes.push(f.valor >= f.metaNum
+        ? `${res} alcanza la meta (${meta}): cumple del todo, 100%.`
+        : `${res} no llega a la meta (${meta}). Cumplimiento = resultado ÷ meta = `
+          + `${num(f.valor)} ÷ ${num(f.metaNum)} = <strong>${cumplTxt}</strong>.`);
+    }
+    if (!esMes && f.mesesDados) {
+      const medidos = f.mesesConDato - f.mesesDados;
+      partes.push(`Con ${f.mesesDados === 1 ? 'el mes dado' : `los ${f.mesesDados} meses dados`} por cumplido, `
+        + `que cuentan como 100%: (${num(cumplNum)} × ${medidos} + 100 × ${f.mesesDados}) ÷ `
+        + `${medidos + f.mesesDados} = <strong>${this._pct1(f.cumplMostrado)}</strong>.`);
+    }
+    return partes.join(' ');
+  },
+
+  // Las cifras del mes, leídas de la fila de ese mes en la tabla de la
+  // sección del indicador (más abajo en esta misma página).
+  _cifrasDeSeccion(n, key) {
+    const conf = PR_SECCIONES[n];
+    const tbody = conf ? document.getElementById(conf.tbody) : null;
+    const fila = tbody ? tbody.querySelector(`tr[data-mes="${CSS.escape(key)}"]`) : null;
+    if (!fila) return '';
+    const ths = [...tbody.closest('table').querySelectorAll('thead th')];
+    const tds = [...fila.children];
+    // Una fila de "sin datos" trae una sola celda con colspan: emparejar sus
+    // celdas con los títulos de las columnas las mezclaría.
+    if (tds.length !== ths.length) return '';
+    const items = ths.map((th, i) => [i, th, tds[i]])
+      .filter(([i]) => i > 0 && !(conf.quitar || []).includes(i));
+    return '<div class="pr-det-bloque">'
+      + `<h4>Las cifras de ${prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase())}</h4>`
+      + '<dl class="pr-det-cifras">'
+      + items.map(([, th, td]) => `<div><dt>${th.innerHTML}</dt><dd>${td.innerHTML}</dd></div>`).join('')
+      + '</dl></div>';
+  },
+
+  _tiempoEnEmpresa(ingreso, salida) {
+    if (!ingreso) return '<span class="muted">Sin fecha de ingreso</span>';
+    const dias = Math.round((salida - ingreso) / 86400000);
+    if (dias < 0) return '<span class="muted">Salida antes del ingreso</span>';
+    if (dias === 0) return 'El mismo día';
+    if (dias < 61) return `${dias} ${dias === 1 ? 'día' : 'días'}`;
+    if (dias < 731) return `${Math.floor(dias / 30.44)} meses`;
+    return `${Math.floor(dias / 365.25)} años`;
+  },
+
+  // Las salidas del mes: las mismas que cuenta la rotación (las fichas
+  // erradas ya quedaron fuera en _load).
+  _salidasDelMesHtml(key) {
+    const [a, m] = key.split('-').map(Number);
+    const primero = new Date(a, m - 1, 1);
+    const ultimo = new Date(a, m, 0);
+    const mes = prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase());
+    const lista = (this._egresos || [])
+      .filter((e) => e.fecha >= primero && e.fecha <= ultimo)
+      .sort((x, y) => (x.fecha - y.fecha) || String(x.nombre || '').localeCompare(String(y.nombre || ''), 'es'));
+    const titulo = `<h4>Quiénes salieron en ${mes} (${lista.length})</h4>`;
+    if (!lista.length) return `<div class="pr-det-bloque">${titulo}<p class="muted">Nadie salió en ${mes}.</p></div>`;
+    const TIPO = { voluntario: 'Voluntario', involuntario: 'Involuntario' };
+    const filas = lista.map((e) => `
+      <tr>
+        <td data-label="Salida">${prFormatFecha(e.fecha)}</td>
+        <td data-label="Persona">${prEscapeHtml(e.nombre || '—')}</td>
+        <td data-label="Cargo">${prEscapeHtml(e.cargo || '—')}</td>
+        <td data-label="Tiempo en la empresa">${this._tiempoEnEmpresa(e.fechaIngreso, e.fecha)}</td>
+        <td data-label="Motivo">${prEscapeHtml(e.motivo || '—')}</td>
+        <td data-label="Tipo">${TIPO[prClasificaMotivo(e.motivo)] || 'Sin clasificar'}</td>
+      </tr>`).join('');
+    return `<div class="pr-det-bloque">${titulo}<div class="pr-det-tabla-wrap"><table class="pr-det-tabla">`
+      + '<thead><tr><th>Salida</th><th>Persona</th><th>Cargo</th><th>Tiempo en la empresa</th>'
+      + `<th>Motivo</th><th>Tipo</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
+  },
+
+  // La cohorte de los indicadores 9 y 10: quiénes entraron en el mes y
+  // quiénes de ellos se fueron durante la prueba. La misma cuenta de
+  // _seFueronEnPrueba, pero con los nombres.
+  _cohorteDetalleHtml(key) {
+    const c = this._cohorteDelInforme(key);
+    if (!c) return '';
+    const [a, m] = key.split('-').map(Number);
+    const primero = new Date(a, m - 1, 1);
+    const ultimo = new Date(a, m, 0);
+    const mes = prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase());
+    const gente = (this._empleadosCrudos || []).map((e) => ({
+      e,
+      ingreso: prParseFechaIso(e.perfil_sociodemografico?.fecha_ingreso),
+      salida: prParseFechaIso(e.fecha_salida),
+    })).filter((p) => p.ingreso && p.ingreso >= primero && p.ingreso <= ultimo);
+    const fueron = gente
+      .map((p) => ({ ...p, dias: p.salida ? Math.round((p.salida - p.ingreso) / 86400000) : null }))
+      .filter((p) => p.dias !== null && p.dias < PR_DIAS_COHORTE)
+      .sort((x, y) => x.salida - y.salida);
+    const cierre = c.cierre ? c.cierre.toLocaleDateString('es-CO', { day: 'numeric', month: 'long' }) : '';
+    const resumen = `Ingresaron <strong>${gente.length}</strong> en ${mes} y <strong>${fueron.length}</strong> `
+      + `${fueron.length === 1 ? 'se fue' : 'se fueron'} durante el periodo de prueba (${PR_DIAS_COHORTE} días `
+      + 'contando el de ingreso). '
+      + (c.provisional
+        ? `La cohorte sigue abierta hasta el ${cierre}: quien entró a fin de mes todavía está en prueba, así `
+          + 'que el número puede cambiar.'
+        : 'La cohorte ya cerró: el número no cambia.');
+    const titulo = '<h4>La cohorte del mes</h4>';
+    if (!fueron.length) {
+      return `<div class="pr-det-bloque">${titulo}<p class="pr-det-texto">${resumen}</p></div>`;
+    }
+    const filas = fueron.map((p) => `
+      <tr>
+        <td data-label="Persona">${prEscapeHtml(p.e.nombre || '—')}</td>
+        <td data-label="Cargo">${prEscapeHtml(p.e.cargo || '—')}</td>
+        <td data-label="Ingreso">${prFormatFecha(p.ingreso)}</td>
+        <td data-label="Salida">${prFormatFecha(p.salida)}</td>
+        <td data-label="Salió">el día ${p.dias + 1} de ${PR_DIAS_COHORTE}</td>
+        <td data-label="Motivo">${prEscapeHtml(p.e.motivo_renuncia || '—')}</td>
+      </tr>`).join('');
+    return `<div class="pr-det-bloque">${titulo}<p class="pr-det-texto">${resumen}</p>`
+      + '<div class="pr-det-tabla-wrap"><table class="pr-det-tabla"><thead><tr><th>Persona</th><th>Cargo</th>'
+      + `<th>Ingreso</th><th>Salida</th><th>Salió</th><th>Motivo</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
+  },
+
+  // Mirando el año corrido: qué meses cumplieron y cuáles no, sin otra tabla
+  // de meses (la tabla mes a mes del bloque se quitó a pedido del usuario el
+  // 2026-12-21). Cada mes lleva a ese mes en el mismo bloque.
+  _mesesDelIndicadorHtml(ind, anual) {
+    if (this._metaNumero(ind) === null) return '';
+    const items = anual.meses.map((k) => ({ k, x: this._filaDeMes(ind, k) }));
+    const nombreMes = (k) => prEtiquetaMesLarga(k).replace(/ de \d{4}$/, '');
+    const chip = ({ k, x }) => {
+      let valor;
+      if (x.dado) valor = 'Dado por cumplido';
+      else if (x.valor !== null) valor = this._formatoValor(this._valorAnual(x, x.valor, 2), x.unidad, 2);
+      else valor = x.motivo ? x.motivo.corto : 'Sin dato';
+      return `<button type="button" class="pr-det-mes" data-pr-ver-mes="${prEscapeHtml(k)}"`
+        + ` title="Ver ${prEscapeHtml(prEtiquetaMesLarga(k).toLowerCase())} en el indicador general">`
+        + `<span>${prEscapeHtml(nombreMes(k))}</span><strong>${prEscapeHtml(valor)}</strong></button>`;
+    };
+    const grupo = (titulo, lista, clase) => (lista.length
+      ? `<div class="pr-det-grupo ${clase}"><span class="pr-det-grupo-rot">${titulo} (${lista.length})</span>`
+        + `<div class="pr-det-meses">${lista.map(chip).join('')}</div></div>`
+      : '');
+    const plazo = (x) => x.cumplMostrado === null && x.motivo && x.motivo.tipo === 'plazo';
+    const no = items.filter(({ x }) => x.cumplMostrado !== null && !x.cumple);
+    const si = items.filter(({ x }) => x.cumplMostrado !== null && x.cumple);
+    const abiertos = items.filter(({ x }) => plazo(x));
+    const sin = items.filter(({ x }) => x.cumplMostrado === null && !plazo(x));
+    return `<div class="pr-det-bloque"><h4>Mes a mes en el año corrido</h4>`
+      + grupo('No cumplieron', no, 'no')
+      + grupo('Cumplieron', si, 'si')
+      + grupo('Con plazo abierto', abiertos, 'plazo')
+      + (sin.length
+        ? `<p class="muted small">Sin dato: ${sin.map(({ k }) => nombreMes(k).toLowerCase()).join(', ')}.</p>`
+        : '')
+      + '<p class="muted small">Cada mes abre ese mes en este mismo cuadro.</p></div>';
+  },
+
+  // Lleva a la sección del indicador, más abajo en la página, y marca un
+  // momento la fila del mes que se estaba mirando.
+  _irASeccion(n, mes) {
+    const card = document.querySelector(`[data-ind-ficha="${n}"]`)?.closest('.panel-card');
+    if (!card) return;
+    const quieto = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    card.scrollIntoView({ behavior: quieto ? 'auto' : 'smooth', block: 'start' });
+    const conf = PR_SECCIONES[n];
+    const tbody = conf ? document.getElementById(conf.tbody) : null;
+    const fila = (mes && tbody) ? tbody.querySelector(`tr[data-mes="${CSS.escape(mes)}"]`) : null;
+    if (!fila) return;
+    fila.classList.remove('pr-fila-resaltada');
+    void fila.offsetWidth; // reinicia la animación si se pide dos veces seguidas
+    fila.classList.add('pr-fila-resaltada');
+    setTimeout(() => fila.classList.remove('pr-fila-resaltada'), 3200);
   },
 
   async _imprimirTablero() {
@@ -2468,7 +2824,7 @@ const PersonalRotacion = {
         : `<span class="tag ${pct >= 100 ? 'activo' : 'pendiente'}">${dec(pct, 1)}%</span>`;
       const mes = String(f.mes || '').slice(0, 7);
       return `
-      <tr>
+      <tr data-mes="${prEscapeHtml(mes)}">
         <td>${prEscapeHtml(prEtiquetaMesLarga(mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
         <td>${debian}</td>
         <td>${enPlazo}</td>
@@ -2554,7 +2910,7 @@ const PersonalRotacion = {
       const sinEval = Number(f.sin_evaluador) || 0;
       const mes = String(f.mes || '').slice(0, 7);
       return `
-      <tr${antes ? ' class="fila-apagada"' : ''}>
+      <tr data-mes="${prEscapeHtml(mes)}"${antes ? ' class="fila-apagada"' : ''}>
         <td>${prEscapeHtml(prEtiquetaMesLarga(mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
         <td>${Number(f.debian) || 0}</td>
         <td>${Number(f.en_plazo) || 0}</td>
@@ -2645,7 +3001,7 @@ const PersonalRotacion = {
       const repro = Number(f.reprogramadas_hacia_el_mes) || 0;
       const mes = String(f.mes || '').slice(0, 7);
       return `
-      <tr>
+      <tr data-mes="${prEscapeHtml(mes)}">
         <td>${prEscapeHtml(prEtiquetaMesLarga(mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}
           ${repro ? `<br><span class="muted">${repro} reprogramada${repro === 1 ? '' : 's'}</span>` : ''}</td>
         <td>${Number(f.debian) || 0}</td>
@@ -2736,7 +3092,7 @@ const PersonalRotacion = {
         ? '<span class="muted">—</span>'
         : `<span class="tag ${prom <= 15 ? 'activo' : 'pendiente'}">${dec(prom)} días</span>`;
       return `
-      <tr>
+      <tr data-mes="${prEscapeHtml(String(m.mes || '').slice(0, 7))}">
         <td>${prEscapeHtml(prEtiquetaMesLarga(m.mes))}${m.enCurso ? ' <span class="muted">(en curso)</span>' : ''}</td>
         ${AMBITOS.map((a) => `<td>${celda(m[a])}</td>`).join('')}
         <td>${tag} <span class="muted">(${total ? (Number(total.cubiertas) || 0) : 0})</span></td>
@@ -2846,7 +3202,7 @@ const PersonalRotacion = {
       const indices = f.sin_registro
         ? '<span class="muted">sin registro todavía</span>'
         : `${dec(f.frecuencia, 2)}% <span class="muted">/ ${dec(f.severidad, 2)}%</span>`;
-      return `<tr${f.sin_registro ? ' class="fila-apagada"' : ''}>
+      return `<tr data-mes="${prEscapeHtml(String(f.mes || '').slice(0, 7))}"${f.sin_registro ? ' class="fila-apagada"' : ''}>
         <td>${prEscapeHtml(prEtiquetaMesLarga(f.mes))}${f.parcial ? ' <span class="muted">(en curso)</span>' : ''}</td>
         <td>${f.sin_registro ? '<span class="muted">—</span>' : f.accidentes}</td>
         <td>${f.mortales ? `<span class="tag pendiente">${f.mortales}</span>` : '<span class="muted">0</span>'}</td>
@@ -2903,7 +3259,7 @@ const PersonalRotacion = {
       ? [...filas].reverse().map((f) => {
         const pct = f.pct === null || f.pct === undefined ? null : Number(f.pct);
         const ok = pct !== null && pct >= 95;
-        return `<tr>
+        return `<tr data-mes="${prEscapeHtml(String(f.mes || '').slice(0, 7))}">
           <td>${prEscapeHtml(prEtiquetaMesLarga(f.mes))}${f.mes_en_curso ? ' <span class="muted">(en curso)</span>' : ''}</td>
           <td>${f.ingresaron}</td>
           <td>${f.capacitados}</td>

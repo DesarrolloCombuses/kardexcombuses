@@ -874,6 +874,92 @@ tbody tr:hover { background: var(--slate-50); }
    ventana angosta, se salgan de su columna. */
 .tabla-gerencia .tag { max-width: 100%; white-space: normal; }
 
+/* ---- Lo que hay detrás de cada fila del indicador general ----
+   La fila entera se abre con un clic; el que recibe el foco del teclado es
+   el botón del nombre. El detalle va en una fila propia, a lo ancho, con la
+   cuenta del cumplimiento, las cifras del mes y, cuando son personas,
+   quiénes son. */
+.pr-anual-fila { cursor: pointer; }
+.pr-anual-fila.abierta > td { background: #f2f7f4; border-bottom-color: transparent; }
+/* `button` y `button:hover` traen fondo verde y relleno: aquí es un nombre. */
+.pr-anual-abrir,
+.pr-anual-abrir:hover {
+  display: inline-flex; align-items: flex-start; gap: 0.55rem;
+  background: none; color: inherit; padding: 0; border-radius: 4px;
+  font: inherit; text-align: left;
+}
+.pr-anual-abrir:active { transform: none; }
+.pr-anual-abrir:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 3px; }
+.pr-anual-fila:hover .pr-anual-abrir > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.pr-anual-flecha {
+  flex: none; width: 0.45rem; height: 0.45rem; margin-top: 0.42em;
+  border-right: 2px solid var(--slate-400); border-bottom: 2px solid var(--slate-400);
+  transform: rotate(-45deg); transition: transform 0.15s;
+}
+.pr-anual-fila.abierta .pr-anual-flecha { transform: rotate(45deg); border-color: var(--blue-600); margin-top: 0.3em; }
+.tabla-gerencia td.pr-det-celda { padding: 0.1rem 0.85rem 1.1rem; background: #f2f7f4; }
+.pr-det {
+  display: flex; flex-direction: column; gap: 1.05rem;
+  padding: 0.95rem 1.05rem; background: var(--white);
+  border: 1px solid var(--slate-200); border-radius: var(--radius-sm);
+}
+.pr-det-cuenta { margin: 0; font-size: 0.9rem; line-height: 1.55; color: var(--slate-700); max-width: 75ch; }
+.pr-det-cuenta strong, .pr-det-texto strong { color: var(--slate-900); }
+.pr-det-bloque h4 {
+  margin: 0 0 0.5rem; font-size: 0.7rem; font-weight: 700;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--slate-500);
+}
+.pr-det-texto { margin: 0 0 0.6rem; font-size: 0.86rem; line-height: 1.5; color: var(--slate-700); max-width: 75ch; }
+.pr-det .small { font-size: 0.8rem; margin: 0.45rem 0 0; }
+.pr-det .ind-ficha { margin: 0; }
+.pr-det-ir { align-self: flex-start; }
+.pr-det-cifras { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.5rem; margin: 0; }
+.pr-det-cifras > div { padding: 0.5rem 0.7rem; background: var(--slate-50); border: 1px solid var(--slate-100); border-radius: var(--radius-sm); }
+.pr-det-cifras dt { font-size: 0.68rem; font-weight: 700; line-height: 1.35; letter-spacing: 0.03em; text-transform: uppercase; color: var(--slate-500); }
+.pr-det-cifras dt .muted { font-weight: 500; letter-spacing: 0; text-transform: none; }
+.pr-det-cifras dd { margin: 0.3rem 0 0; font-size: 0.95rem; font-weight: 600; color: var(--slate-900); font-variant-numeric: tabular-nums; }
+.pr-det-tabla-wrap { overflow-x: auto; border: 1px solid var(--slate-200); border-radius: var(--radius-sm); }
+.pr-det-tabla { width: 100%; font-size: 0.84rem; }
+/* Más peso que `.tabla-gerencia-anual th:nth-child(n)` (anchos de la tabla
+   de afuera) y que el nowrap de su segunda columna. */
+.tabla-gerencia .pr-det-tabla th,
+.tabla-gerencia .pr-det-tabla td { width: auto; white-space: normal; padding: 0.5rem 0.7rem; vertical-align: top; font-variant-numeric: tabular-nums; }
+.pr-det-grupo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.75rem; margin-bottom: 0.45rem; }
+.pr-det-grupo-rot { flex: 0 0 9.5rem; font-size: 0.8rem; font-weight: 600; color: var(--slate-700); }
+.pr-det-meses { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.pr-det-mes,
+.pr-det-mes:hover {
+  display: inline-flex; align-items: baseline; gap: 0.4rem;
+  padding: 0.3rem 0.6rem; border-radius: 6px; font-size: 0.8rem; font-weight: 500;
+}
+.pr-det-mes strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pr-det-grupo.no .pr-det-mes { background: var(--danger-bg); color: var(--danger-text); }
+.pr-det-grupo.si .pr-det-mes { background: var(--success-bg); color: var(--success-text); }
+.pr-det-grupo.plazo .pr-det-mes { background: #fef3e0; color: #8a5a04; }
+.pr-det-mes:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.pr-det-mes:active { transform: none; }
+.pr-det-mes:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
+/* "Ir a la sección": la barra de arriba es fija y taparía el título. */
+section[data-view="tablero-gerencia"] > .panel-card { scroll-margin-top: 5.5rem; }
+@keyframes pr-resalta { from { background: #fff1c2; } to { background: transparent; } }
+.pr-fila-resaltada > td { animation: pr-resalta 3s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .pr-anual-flecha { transition: none; }
+  .pr-fila-resaltada > td { animation: none; background: #fff1c2; }
+}
+@media (max-width: 640px) {
+  /* En celular cada fila es una tarjeta: el detalle va pegado debajo de la
+     suya, sin etiqueta a la izquierda, y sus tablas de personas se vuelven
+     tarjetas también (sus celdas traen data-label). */
+  .table-wrap tr.pr-anual-detalle { padding: 0; border: none; box-shadow: none; background: transparent; margin-top: -0.35rem; }
+  .table-wrap td.pr-det-celda { display: block; padding: 0; text-align: left; border-bottom: none; background: transparent; }
+  .pr-det { padding: 0.8rem; }
+  /* De a una por renglón, las seis cifras de rotación ocupaban una pantalla. */
+  .pr-det-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pr-det-grupo-rot { flex-basis: 100%; }
+  .pr-det-tabla-wrap { border: none; overflow-x: visible; }
+}
+
 /* Acciones de los planes de mejora: una tabla de verdad, que cabe entera.
    El nombre y los participantes pasan de renglón y los botones van
    apilados en su propia columna, siempre a la vista. */
