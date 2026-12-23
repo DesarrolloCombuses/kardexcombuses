@@ -2191,6 +2191,22 @@ const DB = {
     if (error) throw error;
   },
 
+  // Lo mismo, pero comprueba que de verdad se quitó. Con RLS, un DELETE sin
+  // permiso no da error: borra cero filas y ya. Sin esta comprobación la
+  // pantalla de Planes de mejora diría "Foto quitada" sin haber quitado
+  // nada. El archivo también se queda en el bucket, como en Actividades.
+  async quitarFotoActividad(id) {
+    const { data, error } = await window.supabaseClient
+      .from('kardex_actividad_fotos')
+      .delete()
+      .eq('id', id)
+      .select('id');
+    if (error) throw error;
+    if (!data || !data.length) {
+      throw new Error('La foto no se quitó: tu cuenta no tiene permiso para quitar fotos, o alguien ya la había quitado.');
+    }
+  },
+
   // ---- Permisos y vacaciones ---------------------------------------------
 
   // Id del empleado propio del usuario autenticado, o null si es una cuenta

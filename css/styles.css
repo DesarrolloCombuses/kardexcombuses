@@ -947,6 +947,50 @@ section[data-view="tablero-gerencia"] > .panel-card { scroll-margin-top: 5.5rem;
   .pr-anual-flecha { transition: none; }
   .pr-fila-resaltada > td { animation: none; background: #fff1c2; }
 }
+/* Indicador 5: las actividades del mes. Cada tarjeta es una acción, con la
+   primera foto de portada; la que tiene fotos es un botón que abre el
+   carrusel debajo de la cuadrícula. */
+.pr-act-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 0.65rem;
+}
+.pr-act {
+  display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; padding: 0.45rem 0.45rem 0.6rem;
+  text-align: left; font-weight: 400; font-size: 0.8rem; color: var(--slate-700);
+  background: var(--white); border: 1px solid var(--slate-200); border-radius: var(--radius);
+}
+button.pr-act { cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; }
+button.pr-act:hover { background: var(--white); border-color: var(--slate-300); box-shadow: var(--shadow-md); }
+button.pr-act:active { transform: none; }
+button.pr-act:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
+button.pr-act[aria-pressed="true"] { border-color: var(--blue-600); box-shadow: 0 0 0 2px var(--blue-50); }
+.pr-act.sin-fotos { background: var(--slate-50); }
+.pr-act-portada {
+  position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden;
+  border-radius: var(--radius-sm); background: var(--slate-100);
+}
+.pr-act-portada img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pr-act-n {
+  position: absolute; right: 6px; bottom: 6px; padding: 0.1rem 0.5rem; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.75); color: #fff; font-size: 0.72rem; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pr-act-vacia {
+  display: flex; align-items: center; justify-content: center; height: 100%; padding: 0.5rem;
+  text-align: center; font-size: 0.75rem; color: var(--slate-400);
+}
+.pr-act-nombre {
+  font-weight: 600; color: var(--slate-900); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.pr-act-meta { display: block; font-size: 0.72rem; color: var(--slate-500); }
+.pr-act-estado .tag { font-size: 0.68rem; }
+.pr-act-visor { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--slate-200); }
+.pr-act-visor-cab {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem;
+  margin-bottom: 0.6rem;
+}
+.pr-act-visor-cab strong { display: block; color: var(--slate-900); font-size: 0.88rem; line-height: 1.35; }
+.pr-act-carrusel .cf-escena { max-height: min(60vh, 460px); }
 @media (max-width: 640px) {
   /* En celular cada fila es una tarjeta: el detalle va pegado debajo de la
      suya, sin etiqueta a la izquierda, y sus tablas de personas se vuelven
@@ -958,6 +1002,8 @@ section[data-view="tablero-gerencia"] > .panel-card { scroll-margin-top: 5.5rem;
   .pr-det-cifras { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pr-det-grupo-rot { flex-basis: 100%; }
   .pr-det-tabla-wrap { border: none; overflow-x: visible; }
+  .pr-act-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+  .pr-act-visor-cab { flex-direction: column; }
 }
 
 /* Acciones de los planes de mejora: una tabla de verdad, que cabe entera.
@@ -1003,6 +1049,14 @@ section[data-view="tablero-gerencia"] > .panel-card { scroll-margin-top: 5.5rem;
 @media (min-width: 641px) and (max-width: 900px) {
   .pm-botones { grid-template-columns: 1fr; }
 }
+/* La pregunta antes de borrar un plan o una acción. El "no" queda
+   seleccionado al abrir (un Enter no borra) y el "sí" va en rojo. */
+.pm-borrar-lista { margin: 0.6rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.4rem; color: var(--slate-700); font-size: 0.9rem; line-height: 1.45; }
+.pm-borrar-aviso { margin: 0.9rem 0 0; padding: 0.6rem 0.75rem; border-radius: var(--radius-sm); background: var(--danger-bg); color: var(--danger-text); font-weight: 600; font-size: 0.86rem; }
+.pm-borrar-botones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-top: 1.1rem; }
+.pm-borrar-botones button:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
+button.pm-btn-borrar { background: var(--danger); }
+button.pm-btn-borrar:hover { background: var(--danger-text); }
 @media (max-width: 640px) {
   .pm-botones { display: flex; flex-wrap: wrap; justify-content: flex-end; }
   .pm-botones button { width: auto; }
@@ -2026,6 +2080,114 @@ td.num.negativo { color: var(--danger-text); font-weight: 600; }
   .ac-foto { width: 150px; }
   .ac-tira-foto { width: 46px; height: 34px; }
   .ac-lightbox { padding: 1rem; }
+}
+
+/* =====================================================================
+   Carrusel de fotos (js/carrusel-fotos.js): Planes de mejora y Tablero
+   ===================================================================== */
+/* La foto va sobre fondo oscuro y "contain": las del evento vienen
+   verticales y horizontales, y recortarlas para llenar el cuadro cortaba
+   justo a la gente de los bordes. */
+.pm-fotos-carrusel { margin-top: 0.8rem; }
+.cf { display: grid; gap: 0.6rem; min-width: 0; }
+.cf:focus { outline: none; }
+.cf:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 4px; border-radius: var(--radius); }
+.cf-escena {
+  position: relative; width: 100%; aspect-ratio: 16 / 10; max-height: min(62vh, 500px);
+  background: var(--slate-900); border-radius: var(--radius); overflow: hidden;
+  touch-action: pan-y; user-select: none; -webkit-user-select: none;
+}
+.cf-img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; display: block; cursor: zoom-in;
+}
+.cf-img.cf-entra { animation: cf-entra 0.24s ease-out; }
+@keyframes cf-entra { from { opacity: 0.2; } to { opacity: 1; } }
+/* Los botones del carrusel anulan el verde de "button" y su translateY del
+   :active, que sacaría las flechas de su sitio. */
+button.cf-flecha {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  width: 42px; height: 42px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.92); color: var(--slate-900);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+button.cf-flecha:hover { background: #fff; }
+button.cf-flecha:active { transform: translateY(-50%) scale(0.95); }
+button.cf-flecha:focus-visible { outline: 3px solid var(--blue-600); outline-offset: 2px; }
+button.cf-flecha svg { width: 20px; height: 20px; }
+.cf-ant { left: 12px; }
+.cf-sig { right: 12px; }
+.cf-contador {
+  position: absolute; left: 12px; top: 12px; padding: 0.2rem 0.65rem; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72); color: #fff; font-size: 0.75rem; font-weight: 600;
+  font-variant-numeric: tabular-nums; pointer-events: none;
+}
+button.cf-ampliar {
+  position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; padding: 0;
+  border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.72); color: #fff;
+}
+button.cf-ampliar:hover { background: rgba(15, 23, 42, 0.92); }
+button.cf-ampliar:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.cf-pie { margin: 0; font-size: 0.8rem; color: var(--slate-500); }
+/* Miniaturas y "Quitar esta foto" en un mismo renglón, para que el
+   carrusel entero quepa en el modal sin bajar. La pregunta y el error
+   ocupan su propio renglón (.abierta). */
+.cf-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; }
+.cf-controles > .cf-miniaturas { flex: 1 1 14rem; min-width: 0; }
+.cf-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; }
+.cf-barra.abierta { flex-basis: 100%; margin-left: 0; }
+/* Dentro del modal de Planes la foto es un poco más baja: con el título,
+   el estado y las miniaturas tiene que caber en una pantalla. */
+.pm-fotos-carrusel .cf-escena { max-height: min(46vh, 440px); }
+button.cf-quitar {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8rem;
+  background: var(--white); color: var(--danger-text); border: 1px solid #f1c3bc; font-size: 0.8rem;
+}
+button.cf-quitar:hover { background: var(--danger-bg); }
+.cf-confirma {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; width: 100%;
+  padding: 0.6rem 0.75rem; border-radius: var(--radius-sm);
+  background: var(--danger-bg); border: 1px solid #f1c3bc;
+}
+.cf-confirma-texto { flex: 1 1 16rem; font-size: 0.84rem; line-height: 1.45; color: var(--danger-text); }
+.cf-confirma-botones { display: flex; gap: 0.45rem; margin-left: auto; }
+.cf-confirma-botones button:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
+button.cf-si { background: var(--danger); }
+button.cf-si:hover { background: var(--danger-text); }
+.cf-msg { margin: 0; width: 100%; font-size: 0.82rem; color: var(--danger-text); }
+.cf-miniaturas {
+  display: flex; gap: 0.4rem; overflow-x: auto; padding: 3px 2px 0.4rem;
+  scroll-behavior: smooth;
+}
+button.cf-mini {
+  flex: none; width: 72px; height: 54px; padding: 0; border-radius: var(--radius-sm);
+  overflow: hidden; background: var(--slate-100); border: 2px solid transparent;
+  opacity: 0.6; transition: opacity 0.15s, border-color 0.15s;
+}
+button.cf-mini:hover { background: var(--slate-100); opacity: 0.9; }
+button.cf-mini.activa { opacity: 1; border-color: var(--blue-600); }
+button.cf-mini:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; opacity: 1; }
+button.cf-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* En grande: el visor de Actividades, con flechas y la cuenta. */
+.cf-lb img { cursor: default; }
+.cf-lb .cf-contador { top: 1.2rem; left: 1.25rem; }
+.cf-lb button.cf-flecha { position: fixed; }
+.cf-lb .cf-ant { left: 1.25rem; }
+.cf-lb .cf-sig { right: 1.25rem; }
+@media (prefers-reduced-motion: reduce) {
+  .cf-img.cf-entra { animation: none; }
+  .cf-miniaturas { scroll-behavior: auto; }
+}
+@media (max-width: 600px) {
+  .cf-escena { aspect-ratio: 4 / 3; }
+  button.cf-flecha { width: 36px; height: 36px; }
+  .cf-ant { left: 8px; }
+  .cf-sig { right: 8px; }
+  button.cf-mini { width: 58px; height: 44px; }
+  .cf-confirma-botones { margin-left: 0; }
+  .cf-barra { flex-basis: 100%; margin-left: 0; }
 }
 
 /* --- Visor de documentos (vista previa antes de emitir) ------------------ */

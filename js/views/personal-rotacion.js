@@ -547,6 +547,9 @@ const PersonalRotacion = {
   },
 
   async _load() {
+    // Las actividades del indicador 5 (con sus fotos) se vuelven a pedir en
+    // cada entrada: entre una visita y otra alguien pudo subir o quitar fotos.
+    this._actCache = {};
     const todos = await DB.getEmployeesConPerfil({ onlyActive: false });
     // Las fichas cerradas como "ERROR" o "DUPLICADO" quedan fuera de todo el
     // módulo: ni salida, ni planta, ni ingreso, ni el aviso de fechas que
@@ -2385,6 +2388,10 @@ const PersonalRotacion = {
     det.id = 'pr-anual-det';
     det.innerHTML = `<td colspan="5" class="pr-det-celda">${this._detalleAnualHtml(f, vista)}</td>`;
     fila.after(det);
+    // Las actividades del indicador 5 llegan después: son consultas aparte
+    // (planes, acciones, fotos) y el resto del detalle no debe esperarlas.
+    const act = det.querySelector('[data-pr-act-mes]');
+    if (act) this._llenarActividadesMes(act);
   },
 
   _detalleAnualHtml(f, vista) {
@@ -2396,6 +2403,7 @@ const PersonalRotacion = {
       // declaró o lo reportó Gestión Humana, esas cifras son justo las que no
       // sirvieron para medirlo, y ponerlas al lado lo contradirían.
       if (!f.origen || f.origen === 'medido') partes.push(this._cifrasDeSeccion(f.n, periodo));
+      if (f.n === 5) partes.push(this._actividadesBloqueHtml(periodo));
       if (f.origen === 'medido' && f.n === 1) partes.push(this._salidasDelMesHtml(periodo));
       if (f.origen === 'medido' && (f.n === 9 || f.n === 10)) partes.push(this._cohorteDetalleHtml(periodo));
     } else {
@@ -2616,6 +2624,173 @@ const PersonalRotacion = {
         ? `<p class="muted small">Sin dato: ${sin.map(({ k }) => nombreMes(k).toLowerCase()).join(', ')}.</p>`
         : '')
       + '<p class="muted small">Cada mes abre ese mes en este mismo cuadro.</p></div>';
+  },
+
+  // ---- Indicador 5: las actividades del mes, con sus fotos ---------------
+  //
+  // El indicador cuenta ACCIONES por el mes en que vencían (igual que
+  // kardex_gh_indicador_planes), así que aquí van las acciones con fecha de
+  // compromiso en ese mes, sea cual sea el mes de su plan. Las que se prueban
+  // con fotos muestran la portada y, al elegirlas, el carrusel. Solo para
+  // ver: quitar o subir fotos se hace en Planes de mejora.
+  _actividadesBloqueHtml(key) {
+    const mes = prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase());
+    return `<div class="pr-det-bloque pr-act-bloque" data-pr-act-mes="${prEscapeHtml(key)}">`
+      + `<h4>Las actividades de ${mes}</h4>`
+      + '<p class="muted">Cargando las actividades y sus fotos…</p></div>';
+  },
+
+  // Una consulta por mes y por visita. Las URL firmadas duran una hora: pasada
+  // media hora larga se vuelven a pedir, para no pintar fotos que ya no abren.
+  _actividadesDelMes(key) {
+    this._actCache = this._actCache || {};
+    const previo = this._actCache[key];
+    if (previo && Date.now() - previo.t < 40 * 60 * 1000) return previo.p;
+    const p = (async () => {
+      const planes = await DB.getPlanesMejora(14);
+      const porPlan = await Promise.all(planes.map(async (pl) => ({
+        pl, lista: await DB.getAccionesPlan(pl.id),
+      })));
+      const acciones = [];
+      porPlan.forEach(({ pl, lista }) => (lista || []).forEach((a) => {
+        if (String(a.fecha_compromiso || '').slice(0, 7) === key) acciones.push({ ...a, plan_nombre: pl.nombre });
+      }));
+      acciones.sort((x, y) => String(x.fecha_compromiso).localeCompare(String(y.fecha_compromiso))
+        || String(x.descripcion || '').localeCompare(String(y.descripcion || ''), 'es'));
+      const ids = [...new Set(acciones.filter((a) => a.actividad_id).map((a) => a.actividad_id))];
+      const fotos = ids.length ? await DB.getFotosDeActividades(ids) : {};
+      const rutas = Object.values(fotos).flat().map((f) => f.storage_path);
+      const urls = rutas.length ? await DB.getSignedUrls('actividades-fotos', rutas) : {};
+      return { acciones, fotos, urls };
+    })();
+    this._actCache[key] = { t: Date.now(), p };
+    p.catch(() => { if (this._actCache[key] && this._actCache[key].p === p) delete this._actCache[key]; });
+    return p;
+  },
+
+  _estadoAccionTag(a) {
+    const h = new Date();
+    const hoy = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+    if (a.estado === 'cumplida') {
+      return a.cuenta_en_el_indicador
+        ? '<span class="tag activo">Cumplida en plazo</span>'
+        : '<span class="tag pendiente">Cumplida, no cuenta</span>';
+    }
+    if (a.estado === 'no_cumplida') return '<span class="tag descartado">No cumplida</span>';
+    return String(a.fecha_compromiso) < hoy
+      ? '<span class="tag pendiente">Vencida</span>'
+      : '<span class="tag">Pendiente</span>';
+  },
+
+  async _llenarActividadesMes(caja) {
+    const key = caja.dataset.prActMes;
+    const mes = prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase());
+    const titulo = `<h4>Las actividades de ${mes}</h4>`;
+    let datos;
+    try {
+      datos = await this._actividadesDelMes(key);
+    } catch (err) {
+      if (!caja.isConnected) return;
+      const t = String((err && err.message) || err || '');
+      caja.innerHTML = titulo + '<p class="form-msg error">'
+        + (/42501|permiso|permission/i.test(t)
+          ? 'Tu cuenta no tiene permiso para ver los planes de mejora, así que aquí no se pueden mostrar sus actividades.'
+          : `No se pudieron cargar las actividades: ${prEscapeHtml(t)}`)
+        + '</p>';
+      return;
+    }
+    // El detalle pudo cerrarse, o pintarse otra vez, mientras se cargaba.
+    if (!caja.isConnected) return;
+    const { acciones, fotos, urls } = datos;
+    if (!acciones.length) {
+      caja.innerHTML = `${titulo}<p class="muted">Ninguna acción de los planes de mejora vence en ${mes}.</p>`;
+      return;
+    }
+    const nFotos = (a) => ((a.actividad_id && fotos[a.actividad_id]) || []).length;
+    const conFotos = acciones.filter((a) => nFotos(a)).length;
+    const tarjeta = (a, k) => {
+      const lista = (a.actividad_id && fotos[a.actividad_id]) || [];
+      const n = lista.length;
+      const portada = n
+        ? `<img src="${prEscapeHtml(urls[lista[0].storage_path] || '')}" alt="" loading="lazy" />`
+          + `<span class="pr-act-n">${n} foto${n === 1 ? '' : 's'}</span>`
+        : `<span class="pr-act-vacia">${a.actividad_id ? 'Sin fotos todavía' : 'No se prueba con fotos'}</span>`;
+      const cuerpo = `<span class="pr-act-portada">${portada}</span>`
+        + `<span class="pr-act-nombre">${prEscapeHtml(a.descripcion)}</span>`
+        + `<span class="pr-act-meta">${prEscapeHtml(a.plan_nombre)} · ${prFormatFecha(prParseFechaIso(a.fecha_compromiso))}</span>`
+        + `<span class="pr-act-estado">${this._estadoAccionTag(a)}</span>`;
+      return n
+        ? `<button type="button" class="pr-act" data-pr-act="${k}" aria-pressed="false">${cuerpo}</button>`
+        : `<div class="pr-act sin-fotos">${cuerpo}</div>`;
+    };
+    caja.innerHTML = titulo
+      + `<p class="pr-det-texto">${acciones.length === 1
+        ? 'Vence <strong>1</strong> acción'
+        : `Vencen <strong>${acciones.length}</strong> acciones`} en ${mes} y `
+      + `${conFotos === 1 ? '<strong>1</strong> tiene fotos' : `<strong>${conFotos}</strong> tienen fotos`}.`
+      + `${conFotos ? ' Haga clic en una para ver sus fotos.' : ''}</p>`
+      + `<div class="pr-act-grid">${acciones.map(tarjeta).join('')}</div>`
+      + '<div class="pr-act-visor hidden"></div>';
+
+    caja.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-pr-act-cerrar]')) {
+        this._actAbierta = null;
+        this._pintarVisorActividad(caja, datos);
+        return;
+      }
+      const b = ev.target.closest('[data-pr-act]');
+      if (!b) return;
+      const a = acciones[Number(b.dataset.prAct)];
+      const yaAbierta = this._actAbierta && this._actAbierta.key === key && this._actAbierta.id === a.id;
+      this._actAbierta = yaAbierta ? null : { key, id: a.id, indice: 0 };
+      this._pintarVisorActividad(caja, datos);
+      const visor = caja.querySelector('.pr-act-visor');
+      if (!yaAbierta && visor) {
+        const quieto = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        visor.scrollIntoView({ behavior: quieto ? 'auto' : 'smooth', block: 'nearest' });
+      }
+    });
+    // Si el tablero se volvió a pintar con una actividad abierta (otra
+    // sección terminó de cargar), se reabre en la misma foto.
+    this._pintarVisorActividad(caja, datos);
+  },
+
+  _pintarVisorActividad(caja, { acciones, fotos, urls }) {
+    const visor = caja.querySelector('.pr-act-visor');
+    if (!visor) return;
+    const sel = this._actAbierta;
+    const k = sel && sel.key === caja.dataset.prActMes ? acciones.findIndex((a) => a.id === sel.id) : -1;
+    caja.querySelectorAll('[data-pr-act]').forEach((b) => {
+      b.setAttribute('aria-pressed', Number(b.dataset.prAct) === k ? 'true' : 'false');
+    });
+    if (this._carruselTablero) {
+      this._carruselTablero.destruir();
+      this._carruselTablero = null;
+    }
+    const a = k >= 0 ? acciones[k] : null;
+    const lista = a ? ((a.actividad_id && fotos[a.actividad_id]) || []) : [];
+    if (!a || !lista.length) {
+      visor.classList.add('hidden');
+      visor.innerHTML = '';
+      return;
+    }
+    visor.classList.remove('hidden');
+    visor.innerHTML = `
+      <div class="pr-act-visor-cab">
+        <div>
+          <strong>${prEscapeHtml(a.descripcion)}</strong>
+          <span class="pr-act-meta">${prEscapeHtml(a.plan_nombre)} · ${prFormatFecha(prParseFechaIso(a.fecha_compromiso))}
+            · ${lista.length} foto${lista.length === 1 ? '' : 's'}</span>
+        </div>
+        <button type="button" class="btn-secondary btn-sm" data-pr-act-cerrar>Cerrar las fotos</button>
+      </div>
+      <div class="pr-act-carrusel"></div>`;
+    this._carruselTablero = CarruselFotos.montar(visor.querySelector('.pr-act-carrusel'), {
+      fotos: lista.map((f) => ({ id: f.id, url: urls[f.storage_path] || '', descripcion: f.descripcion || '' })),
+      titulo: a.descripcion,
+      inicio: sel.indice || 0,
+      onCambio: (i) => { if (this._actAbierta) this._actAbierta.indice = i; },
+    });
   },
 
   // Lleva a la sección del indicador, más abajo en la página, y marca un

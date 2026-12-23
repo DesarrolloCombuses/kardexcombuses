@@ -353,12 +353,13 @@ Router.register('planes-mejora', {
   // aquí se ven y se suben sin salir del plan. La primera foto deja la
   // acción cumplida en la fecha de la actividad -- lo hace la base de datos,
   // no esta pantalla (sql/planes_actividades_fotos_2026-12-22.sql).
-  async _abrirFotos(id, aviso = null) {
+  async _abrirFotos(id, aviso = null, inicio = 0) {
     const a = this._accionPorId(id);
     if (!a || !a.actividad_id) return;
     const puede = this._puedeEditar();
     const fechaAct = a.actividad_fecha || a.fecha_compromiso;
     const futura = String(fechaAct) > pmHoyIso();
+    const nFotos = Number(a.fotos) || 0;
 
     let estado;
     if (a.estado === 'cumplida' && a.cuenta_en_el_indicador) {
@@ -369,6 +370,14 @@ Router.register('planes-mejora', {
       estado = 'Cerrada como no cumplida.';
     } else if (futura) {
       estado = `La actividad es el ${pmFecha(fechaAct)}. Las fotos que se suban desde ese día la dejan cumplida.`;
+    } else if (nFotos) {
+      // Pasa cuando alguien la reabrió a mano, o cuando las fotos se subieron
+      // antes del día de la actividad: el cierre solo se revisa al subir o
+      // quitar una foto. Decir "con la primera foto queda cumplida" aquí
+      // sería falso, porque ya tiene fotos y sigue pendiente.
+      estado = `Pendiente, aunque ya tiene ${nFotos === 1 ? 'una foto' : `${nFotos} fotos`}: se reabrió a mano, `
+        + `o las fotos se subieron antes del ${pmFecha(fechaAct)}. Al subir o quitar una foto se cierra sola `
+        + `como cumplida el ${pmFecha(fechaAct)}; también se puede cerrar con «Cerrar».`;
     } else {
       estado = `Pendiente: con la primera foto queda cumplida el ${pmFecha(fechaAct)}, que es la fecha de la actividad.`;
     }
@@ -389,39 +398,92 @@ Router.register('planes-mejora', {
         </label>
         <input type="file" id="pm-fotos-input" accept="image/*" multiple class="hidden" />` : ''}
         <p id="pm-fotos-msg" class="form-msg${aviso ? ` ${aviso.tipo}` : ''}">${aviso ? pmEscapeHtml(aviso.texto) : ''}</p>
-        <div id="pm-fotos-galeria" class="ac-collage"><p class="empty-note">Cargando las fotos…</p></div>
-        <p class="empty-note">Son las mismas fotos de la actividad en el módulo Actividades: allá se arma el collage y se quitan las que sobren.</p>
+        <div id="pm-fotos-galeria" class="pm-fotos-carrusel"><p class="empty-note">Cargando las fotos…</p></div>
+        <p class="empty-note">Son las mismas fotos de la actividad en el módulo Actividades.</p>
       </div>`;
     document.getElementById('modal-backdrop').classList.remove('hidden');
 
     const input = document.getElementById('pm-fotos-input');
     if (input) input.addEventListener('change', (e) => this._subirFotos(a, e));
-    await this._pintarFotos(a);
+    await this._pintarFotos(a, inicio);
   },
 
-  async _pintarFotos(a) {
+  // Quitar una foto lo permite la base a quien puede borrar en el módulo
+  // Actividades (sql/actividades_fotos_2026-10-13.sql): admin, Gestión
+  // Humana o el permiso "borrar" de Actividades. El botón sigue esa misma
+  // regla, para no ofrecerle a nadie algo que la base le va a negar.
+  _puedeQuitarFotos() {
+    if (window.APP_ROLE === 'admin') return true;
+    if (window.APP_GRUPO === 'GESTION HUMANA') return true;
+    const p = (window.APP_PERMISOS_MODULOS || {}).actividades;
+    return !!(p && p.borrar);
+  },
+
+  async _pintarFotos(a, inicio = 0) {
     const caja = document.getElementById('pm-fotos-galeria');
     if (!caja) return;
     try {
       const fotos = await DB.getFotosActividad(a.actividad_id);
       this._fotosAbiertas = fotos;
-      if (!fotos.length) {
-        caja.innerHTML = '<p class="empty-note">Esta actividad todavía no tiene fotos.</p>';
-        return;
-      }
-      const urls = await DB.getSignedUrls('actividades-fotos', fotos.map((f) => f.storage_path));
-      caja.innerHTML = fotos.map((f, i) => `
-        <figure class="ac-foto">
-          <img src="${urls[f.storage_path] || ''}" loading="lazy" data-pm-ver
-               alt="${pmEscapeHtml(f.descripcion || `Foto ${i + 1} de la actividad`)}" />
-          ${f.descripcion ? `<figcaption>${pmEscapeHtml(f.descripcion)}</figcaption>` : ''}
-        </figure>`).join('');
-      caja.querySelectorAll('[data-pm-ver]').forEach((img) => {
-        img.addEventListener('click', () => this._verFoto(img.src, img.alt));
+      const urls = fotos.length
+        ? await DB.getSignedUrls('actividades-fotos', fotos.map((f) => f.storage_path))
+        : {};
+      // El modal pudo cerrarse, o abrirse con otra acción, mientras cargaba.
+      if (!caja.isConnected) return;
+      const fechaAct = a.actividad_fecha || a.fecha_compromiso;
+      CarruselFotos.montar(caja, {
+        fotos: fotos.map((f) => ({ id: f.id, url: urls[f.storage_path] || '', descripcion: f.descripcion || '' })),
+        titulo: a.descripcion,
+        inicio,
+        onQuitar: this._puedeQuitarFotos() ? (foto, i) => this._quitarFoto(a, foto, i) : null,
+        // Lo que le pasa a la acción, dicho antes de quitar: el disparador de
+        // la base la cierra o la reabre según las fotos que queden.
+        avisoQuitar: (foto, total) => {
+          if (total === 1) {
+            return a.estado === 'cumplida' && a.evidencia === 'Fotos de la actividad (módulo Actividades)'
+              ? 'Es la única: la acción vuelve a quedar pendiente.'
+              : 'Es la única foto de la actividad.';
+          }
+          if (a.estado === 'pendiente' && String(fechaAct) <= pmHoyIso()) {
+            const quedan = total - 1;
+            return `Con ${quedan === 1 ? 'la que queda' : `las ${quedan} que quedan`}, la acción queda cumplida el ${pmFecha(fechaAct)}.`;
+          }
+          return '';
+        },
       });
     } catch (err) {
       caja.innerHTML = `<p class="empty-note">${pmEscapeHtml(pmMensajeFotos(err))}</p>`;
     }
+  },
+
+  // Quita la foto y vuelve a abrir el carrusel en la misma posición (la
+  // siguiente foto ocupa su lugar). Se recargan los planes porque la base
+  // pudo cerrar o reabrir la acción al quitarla, y el aviso dice cuál de las
+  // dos pasó. Si falla, el error sube al carrusel, que lo muestra.
+  async _quitarFoto(a, foto, i) {
+    const antes = a.estado;
+    Loading.show('Quitando la foto…');
+    try {
+      await DB.quitarFotoActividad(foto.id);
+    } catch (err) {
+      Loading.hide();
+      throw new Error(pmMensajeFotos(err));
+    }
+    try {
+      await this._load();
+    } finally {
+      Loading.hide();
+    }
+    const ahora = this._accionPorId(a.id);
+    let texto = 'Foto quitada.';
+    if (ahora && ahora.estado !== antes) {
+      if (ahora.estado === 'cumplida') {
+        texto = `Foto quitada. La acción quedó cumplida el ${pmFecha(ahora.fecha_verificacion)}, con las fotos que quedan como evidencia.`;
+      } else if (ahora.estado === 'pendiente') {
+        texto = 'Foto quitada. Era la única: la acción volvió a quedar pendiente.';
+      }
+    }
+    await this._abrirFotos(a.id, { tipo: 'success', texto }, i);
   },
 
   async _subirFotos(a, e) {
@@ -452,26 +514,10 @@ Router.register('planes-mejora', {
       Loading.hide();
     }
     // La primera foto pudo cerrar la acción: se recarga el plan para que la
-    // fila y el porcentaje del mes lo digan, y se vuelve a abrir la galería.
+    // fila y el porcentaje del mes lo digan, y se vuelve a abrir la galería
+    // en la primera de las fotos que se acaban de subir.
     await this._load();
-    await this._abrirFotos(a.id, aviso);
-  },
-
-  _verFoto(src, alt) {
-    const previo = document.getElementById('ac-lightbox');
-    if (previo) previo.remove();
-    const caja = document.createElement('div');
-    caja.id = 'ac-lightbox';
-    caja.className = 'ac-lightbox';
-    caja.innerHTML = `<img src="${src}" alt="${pmEscapeHtml(alt || '')}" /><button type="button" class="ac-lightbox-cerrar" aria-label="Cerrar">×</button>`;
-    const cerrar = () => {
-      caja.remove();
-      document.removeEventListener('keydown', alTeclear);
-    };
-    const alTeclear = (ev) => { if (ev.key === 'Escape') cerrar(); };
-    caja.addEventListener('click', cerrar);
-    document.addEventListener('keydown', alTeclear);
-    document.body.appendChild(caja);
+    await this._abrirFotos(a.id, aviso, subidas ? base : 0);
   },
 
   _abrirPlan(id) {
@@ -771,14 +817,95 @@ Router.register('planes-mejora', {
     }
   },
 
+  // ---- Borrar ---------------------------------------------------------------
+  // Borrar no tiene vuelta atrás: kardex_plan_eliminar y kardex_accion_eliminar
+  // hacen un DELETE y no queda copia en ninguna parte. El 23/12/2026 se borró
+  // una acción ya cumplida con fotos y hubo que reconstruirla a mano. Por eso
+  // la pregunta no es el confirm() del navegador: ese deja "Aceptar"
+  // seleccionado (un Enter borra) y no dice qué se pierde. Esta abre con
+  // "No, dejarla" seleccionado y cuenta qué pasa con el indicador y las fotos.
+  _confirmarBorrado({ titulo, nombre, datos, consecuencias, botonSi, botonNo }) {
+    return new Promise((resolve) => {
+      const backdrop = document.getElementById('modal-backdrop');
+      const cerrarX = document.getElementById('modal-close');
+      document.getElementById('modal-box').classList.remove('modal-wide');
+      document.getElementById('modal-body').innerHTML = `
+        <div class="modal-header">
+          <span class="modal-header-fecha" id="pm-borrar-titulo">${pmEscapeHtml(titulo)}</span>
+        </div>
+        <div class="modal-section">
+          <p class="prose-p"><strong>${pmEscapeHtml(nombre)}</strong></p>
+          ${datos ? `<p class="empty-note">${pmEscapeHtml(datos)}</p>` : ''}
+          <ul class="pm-borrar-lista">${consecuencias.map((c) => `<li>${c}</li>`).join('')}</ul>
+          <p class="pm-borrar-aviso">Borrar no se puede deshacer: el ERP no guarda copia de lo que se borra.</p>
+          <div class="pm-borrar-botones">
+            <button type="button" class="btn-secondary" id="pm-borrar-no">${pmEscapeHtml(botonNo)}</button>
+            <button type="button" class="pm-btn-borrar" id="pm-borrar-si">${pmEscapeHtml(botonSi)}</button>
+          </div>
+        </div>`;
+
+      // Cualquier salida que no sea el botón rojo es un "no": la X, el clic
+      // fuera del cuadro y Escape. Los listeners se quitan al contestar para
+      // no quedar pegados al modal compartido, que lo usan otras pantallas.
+      let contestada = false;
+      const contestar = (si) => {
+        if (contestada) return;
+        contestada = true;
+        cerrarX.removeEventListener('click', alCerrar);
+        backdrop.removeEventListener('click', alFondo);
+        document.removeEventListener('keydown', alTecla, true);
+        this._cerrarModal();
+        resolve(si);
+      };
+      const alCerrar = () => contestar(false);
+      const alFondo = (e) => { if (e.target === backdrop) contestar(false); };
+      const alTecla = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); contestar(false); }
+      };
+      cerrarX.addEventListener('click', alCerrar);
+      backdrop.addEventListener('click', alFondo);
+      document.addEventListener('keydown', alTecla, true);
+      document.getElementById('pm-borrar-no').addEventListener('click', () => contestar(false));
+      document.getElementById('pm-borrar-si').addEventListener('click', () => contestar(true));
+
+      backdrop.classList.remove('hidden');
+      document.getElementById('pm-borrar-no').focus();
+    });
+  },
+
   async _borrarPlan(id) {
     const p = (this._planes || []).find((x) => x.id === id);
     if (!p) return;
-    const n = (this._acciones[id] || []).length;
-    if (!confirm(`¿Borrar el plan "${p.nombre}"?\n\n`
-      + (n ? `Se borran también sus ${n} acción(es), y con ellas lo que aportaban al indicador 5 `
-           : 'No tiene acciones. ')
-      + 'de los meses en que vencían. Esto no se puede deshacer.')) return;
+    const acciones = this._acciones[id] || [];
+    const n = acciones.length;
+    const cumplidas = acciones.filter((a) => a.estado === 'cumplida').length;
+    const conFotos = acciones.filter((a) => a.actividad_id && Number(a.fotos)).length;
+    const consecuencias = [];
+    if (n === 1) {
+      consecuencias.push('Se borra también su <strong>única acción</strong>'
+        + (cumplidas ? ', que está cumplida' : '')
+        + ', y con ella lo que aportaba al indicador 5 en el mes en que vencía.');
+    } else if (n) {
+      consecuencias.push(`Se borran también sus <strong>${n} acciones</strong>`
+        + (cumplidas === 1 ? ', una de ellas cumplida' : cumplidas ? `, ${cumplidas} de ellas cumplidas` : '')
+        + ', y con ellas lo que aportaban al indicador 5 en los meses en que vencían.');
+    } else {
+      consecuencias.push('No tiene acciones: borrarlo no cambia el indicador 5.');
+    }
+    if (conFotos) {
+      consecuencias.push('Las fotos no se borran: quedan en las actividades del módulo Actividades.');
+    }
+    const si = await this._confirmarBorrado({
+      titulo: '¿Borrar este plan?',
+      nombre: p.nombre,
+      datos: `Plan de ${pmMesLargo(p.mes).toLowerCase()} · `
+        + (n === 0 ? 'sin acciones' : n === 1 ? '1 acción' : `${n} acciones`),
+      consecuencias,
+      botonNo: 'No, dejarlo',
+      botonSi: n === 0 ? 'Sí, borrar el plan'
+        : n === 1 ? 'Sí, borrar el plan y su acción' : `Sí, borrar el plan y sus ${n} acciones`,
+    });
+    if (!si) return;
     Loading.show('Borrando…');
     try {
       await DB.eliminarPlanMejora(id);
@@ -793,9 +920,36 @@ Router.register('planes-mejora', {
   async _borrarAccion(id) {
     const a = this._accionPorId(id);
     if (!a) return;
-    if (!confirm(`¿Borrar la acción "${a.descripcion}"?\n\n`
-      + 'Sale del indicador del mes en que vencía. Si no se va a hacer, lo correcto '
-      + 'es cerrarla como "No se cumplió": así queda el registro.')) return;
+    const plan = (this._planes || []).find((x) => x.id === a.plan_id);
+    const mes = pmMesLargo(a.fecha_compromiso).toLowerCase();
+    const nFotos = Number(a.fotos) || 0;
+    const consecuencias = [];
+    if (a.estado === 'cumplida' && a.cuenta_en_el_indicador) {
+      consecuencias.push(`Está <strong>cumplida en plazo</strong>: el indicador 5 de ${mes} pierde ese cumplimiento.`);
+    } else if (a.estado === 'cumplida') {
+      consecuencias.push(`Está cumplida, pero no cuenta (fuera de plazo o sin evidencia): si se borra, el indicador 5 de ${mes} se ve mejor de lo que fue.`);
+    } else if (a.estado === 'no_cumplida') {
+      consecuencias.push(`Está cerrada como no cumplida: si se borra, el indicador 5 de ${mes} se ve mejor de lo que fue.`);
+    } else {
+      consecuencias.push(`Sale del indicador 5 de ${mes}. Si no se va a hacer, lo correcto es cerrarla como «No se cumplió»: así queda el registro.`);
+    }
+    if (a.actividad_id && nFotos) {
+      consecuencias.push(nFotos === 1
+        ? 'Su foto no se borra: queda en la actividad del módulo Actividades.'
+        : `Sus ${nFotos} fotos no se borran: quedan en la actividad del módulo Actividades.`);
+    }
+    const estado = a.estado === 'cumplida' ? 'cumplida'
+      : a.estado === 'no_cumplida' ? 'no cumplida' : 'pendiente';
+    const si = await this._confirmarBorrado({
+      titulo: '¿Borrar esta acción?',
+      nombre: a.descripcion,
+      datos: [plan ? `Plan «${plan.nombre}»` : '', `fecha ${pmFecha(a.fecha_compromiso)}`, estado]
+        .filter(Boolean).join(' · '),
+      consecuencias,
+      botonNo: 'No, dejarla',
+      botonSi: 'Sí, borrar la acción',
+    });
+    if (!si) return;
     Loading.show('Borrando…');
     try {
       await DB.eliminarAccionPlan(id);
