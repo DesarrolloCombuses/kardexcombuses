@@ -287,6 +287,15 @@ function prRenderTablaPersonas(elId, personas, tipo) {
 // (PR_DADOS_POR_GH) y el ERP manda desde enero de 2027.
 const PR_CONTRATOS_DESDE = '2027-01';
 
+// Desde cuando la BASE cuenta las evaluaciones de contrato (el v_corte de
+// kardex_contratos_indicador_evaluacion). El detalle del indicador 4 muestra
+// lo anotado desde este mes, aunque el tablero lo tome desde
+// PR_CONTRATOS_DESDE: antes de diciembre el registro no esta completo (solo
+// estan los contratos del Excel de nomina) y noviembre lo declaro Gestion
+// Humana con otra cuenta (11 de 12); ponerle al lado una lista corta lo
+// contradiria.
+const PR_CONTRATOS_REGISTRO_DESDE = '2026-12';
+
 // Indicadores 9 (retencion de personal nuevo) y 10 (rotacion temprana): la
 // cohorte se mide al terminar el PERIODO DE PRUEBA, 18 dias contando el de
 // ingreso (CT_PRUEBA_DIAS en js/contratos-alertas.js). Decision del usuario
@@ -569,7 +578,12 @@ const PersonalRotacion = {
     // Las actividades del indicador 5 (con sus fotos) se vuelven a pedir en
     // cada entrada: entre una visita y otra alguien pudo subir o quitar fotos.
     this._actCache = {};
+    // Lo mismo con las evaluaciones de contrato del indicador 4.
+    this._ctMesCache = {};
     const todos = await DB.getEmployeesConPerfil({ onlyActive: false });
+    // Todas las fichas, tambien las cerradas como ERROR: las evaluaciones de
+    // contrato se cruzan por employee_id y la base no saca a nadie.
+    this._empleadosPorId = new Map(todos.map((e) => [e.id, e]));
     // Las fichas cerradas como "ERROR" o "DUPLICADO" quedan fuera de todo el
     // módulo: ni salida, ni planta, ni ingreso, ni el aviso de fechas que
     // faltan. Un activo nunca se saca. Ver prEsRegistroErrado().
@@ -2538,6 +2552,8 @@ const PersonalRotacion = {
     // (planes, acciones, fotos) y el resto del detalle no debe esperarlas.
     const act = det.querySelector('[data-pr-act-mes]');
     if (act) this._llenarActividadesMes(act);
+    const ct = det.querySelector('[data-pr-ct-mes]');
+    if (ct) this._llenarContratosMes(ct);
   },
 
   _detalleAnualHtml(f, vista) {
@@ -2550,6 +2566,11 @@ const PersonalRotacion = {
       // sirvieron para medirlo, y ponerlas al lado lo contradirían.
       if (!f.origen || f.origen === 'medido') partes.push(this._cifrasDeSeccion(f.n, periodo));
       if (f.n === 5) partes.push(this._actividadesBloqueHtml(periodo));
+      // El 4 va con lo anotado sea cual sea el origen: en un mes dado por
+      // cumplido es lo único que el ERP sabe de él, y el bloque lo dice.
+      if (f.n === 4 && periodo >= PR_CONTRATOS_REGISTRO_DESDE) {
+        partes.push(this._contratosBloqueHtml(periodo, Boolean(f.dado)));
+      }
       // Con días reportados a mano o con la regla de la prueba, lo que el ERP
       // sí sabe del mes son las contrataciones: van con su cuenta.
       if (f.n === 6 && f.origen !== 'medido') partes.push(this._vacantesReglaHtml(periodo, !f.reglaPrueba));
@@ -2825,6 +2846,183 @@ const PersonalRotacion = {
         ? `<p class="muted small">Sin dato: ${sin.map(({ k }) => nombreMes(k).toLowerCase()).join(', ')}.</p>`
         : '')
       + '<p class="muted small">Cada mes abre ese mes en este mismo cuadro.</p></div>';
+  },
+
+  // ---- Indicador 4: las evaluaciones de contrato del mes ------------------
+  //
+  // Pedido del usuario el 2026-12-24 («falta la información en el indicador
+  // 4»): el detalle de diciembre salía solo con el texto del dado por
+  // cumplido, sin una sola de las evaluaciones que ya estaban cargadas, y la
+  // sección del indicador corta antes de PR_CONTRATOS_DESDE.
+  //
+  // Es la misma cuenta de kardex_contratos_indicador_evaluacion, con los
+  // nombres: cada contrato a término fijo pone su evaluación de prueba (vence
+  // el último día de la prueba) y la de prórroga (vence en la fecha interna);
+  // a tiempo = anotada a más tardar en el plazo; quien se retiró antes del
+  // plazo sin evaluación no cuenta. Cuando el indicador tiene la fila del mes
+  // se compara el total: si no cuadra se dice, en vez de pintar dos números
+  // distintos sin aviso.
+  //
+  // `dado`: el mes lo dio por cumplido Gestión Humana. La lista no cambia el
+  // resultado, y eso va escrito al lado.
+  _contratosBloqueHtml(key, dado = false) {
+    const mes = prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase());
+    return `<div class="pr-det-bloque" data-pr-ct-mes="${prEscapeHtml(key)}"${dado ? ' data-pr-ct-dado="1"' : ''}>`
+      + `<h4>Las evaluaciones de contrato de ${mes}</h4>`
+      + '<p class="muted">Cargando las evaluaciones…</p></div>';
+  },
+
+  // Una consulta por mes y por visita (se vacía en _load).
+  _contratosDelMes(key) {
+    this._ctMesCache = this._ctMesCache || {};
+    if (this._ctMesCache[key]) return this._ctMesCache[key];
+    const [a, m] = key.split('-').map(Number);
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const p = DB.getEvaluacionesContratosDelMes(iso(new Date(a, m - 1, 1)), iso(new Date(a, m, 1)));
+    this._ctMesCache[key] = p;
+    p.catch(() => { if (this._ctMesCache[key] === p) delete this._ctMesCache[key]; });
+    return p;
+  },
+
+  // Los puntos de evaluación del mes, clasificados como los clasifica la base.
+  _puntosDeContratos(contratos, key) {
+    const h = new Date();
+    const hoy = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+    const dia = (v) => String(v || '').slice(0, 10);
+    const puntos = [];
+    (contratos || []).forEach((c) => {
+      const e = (this._empleadosPorId && this._empleadosPorId.get(c.employee_id)) || null;
+      const poner = (que, plazo, hecha, resultado) => {
+        if (!plazo || plazo.slice(0, 7) !== key) return;
+        const salida = e ? dia(e.fecha_salida) : '';
+        let estado;
+        if (!hecha && salida && salida < plazo) estado = 'retiro';
+        else if (hecha && hecha <= plazo) estado = 'a_tiempo';
+        else if (hecha) estado = 'tarde';
+        else if (plazo < hoy) estado = 'sin_anotar';
+        else estado = 'por_vencer';
+        puntos.push({ c, e, que, plazo, hecha, resultado, salida, estado });
+      };
+      poner('prueba', dia(c.fin_periodo_prueba), dia(c.prueba_evaluada_en), c.prueba_resultado);
+      poner('prorroga', dia(c.fecha_evaluacion_interna), dia(c.evaluacion_realizada_en), c.evaluacion_recomendacion);
+    });
+    return puntos.sort((x, y) => x.plazo.localeCompare(y.plazo)
+      || String((x.e && x.e.nombre) || '').localeCompare(String((y.e && y.e.nombre) || ''), 'es')
+      || (x.que === y.que ? 0 : x.que === 'prueba' ? -1 : 1));
+  },
+
+  async _llenarContratosMes(caja) {
+    const key = caja.dataset.prCtMes;
+    const dado = caja.dataset.prCtDado === '1';
+    const mes = prEscapeHtml(prEtiquetaMesLarga(key).toLowerCase());
+    const titulo = `<h4>Las evaluaciones de contrato de ${mes}</h4>`;
+    const sinPermiso = titulo + '<p class="form-msg error">Tu cuenta no tiene permiso para ver los contratos, '
+      + 'así que aquí no se pueden mostrar sus evaluaciones.</p>';
+    // El indicador ya respondió que esta cuenta no puede ver: ni se pregunta.
+    if (this._evalError && /42501|permiso/i.test(this._evalError)) {
+      caja.innerHTML = sinPermiso;
+      return;
+    }
+    let contratos;
+    try {
+      contratos = await this._contratosDelMes(key);
+    } catch (err) {
+      if (!caja.isConnected) return;
+      const t = String((err && err.message) || err || '');
+      caja.innerHTML = /42501|permiso|permission/i.test(t)
+        ? sinPermiso
+        : `${titulo}<p class="form-msg error">No se pudieron cargar las evaluaciones: ${prEscapeHtml(t)}</p>`;
+      return;
+    }
+    // El detalle pudo cerrarse, o pintarse otra vez, mientras se cargaba.
+    if (!caja.isConnected) return;
+
+    const puntos = this._puntosDeContratos(contratos, key);
+    const cuentan = puntos.filter((p) => p.estado !== 'retiro');
+    const filaInd = Array.isArray(this._evalMeses)
+      ? this._evalMeses.find((m) => String(m.mes || '').slice(0, 7) === key) : null;
+    // La base devuelve los meses desde su corte hasta el en curso: dentro de
+    // ese rango, un mes sin fila es un mes en que no vencía nada.
+    const hoyKey = (() => { const h = new Date(); return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}`; })();
+    const delIndicador = Array.isArray(this._evalMeses) && key <= hoyKey
+      ? (filaInd ? Number(filaInd.debian) || 0 : 0) : null;
+
+    if (!puntos.length) {
+      // La RLS le devuelve una lista vacía, sin error, a quien no puede ver
+      // los contratos: vacía solo quiere decir "no vencía nada" si el
+      // indicador, que sí falla sin permiso, ya respondió.
+      if (!Array.isArray(this._evalMeses)) {
+        caja.innerHTML = titulo + (this._evalError
+          ? `<p class="form-msg error">No se pudo leer el indicador de contratos (${prEscapeHtml(this._evalError)}), `
+            + 'así que una lista vacía no prueba que no venciera nada.</p>'
+          : '<p class="muted">Cargando las evaluaciones…</p>');
+        return;
+      }
+      if (delIndicador) {
+        caja.innerHTML = titulo + `<p class="form-msg error">El indicador cuenta ${delIndicador} evaluaciones en ${mes}, `
+          + 'pero la lista llegó vacía. Vuelve a entrar a la pantalla para leer las dos otra vez.</p>';
+        return;
+      }
+      caja.innerHTML = `${titulo}<p class="muted">Ninguna evaluación de contrato vencía en ${mes}.</p>`;
+      return;
+    }
+
+    const n = (estado) => cuentan.filter((p) => p.estado === estado).length;
+    const pruebas = cuentan.filter((p) => p.que === 'prueba').length;
+    const prorrogas = cuentan.length - pruebas;
+    const retiros = puntos.length - cuentan.length;
+    const resumen = (cuentan.length === 1 ? 'Vencía <strong>1</strong> evaluación' : `Vencían <strong>${cuentan.length}</strong> evaluaciones`)
+      + ` en ${mes}: ${pruebas} de periodo de prueba y ${prorrogas} de prórroga. `
+      + `Anotadas a tiempo: <strong>${n('a_tiempo')}</strong> · tarde: <strong>${n('tarde')}</strong> · `
+      + `sin anotar: <strong>${n('sin_anotar')}</strong>`
+      + (n('por_vencer') ? ` · con el plazo por delante: <strong>${n('por_vencer')}</strong>` : '')
+      + '.'
+      + (retiros ? ` ${retiros === 1 ? 'Otra no cuenta' : `Otras ${retiros} no cuentan`}: la persona se retiró antes del plazo.` : '');
+    const notaDado = dado
+      ? '<p class="pr-det-texto">Esto es lo que tiene anotado el ERP y <strong>no cambia el resultado del mes</strong>: '
+        + 'Gestión Humana lo dio por cumplido porque las evaluaciones se hicieron pero no se anotaban. '
+        + 'Si se anotan con la fecha real (Personal → Alertas, o el contrato en la ficha del empleado), quedan registradas aquí.</p>'
+      : '';
+    const cuadra = delIndicador === null || delIndicador === cuentan.length
+      ? ''
+      : `<p class="form-msg error">El indicador cuenta ${delIndicador} y esta lista ${cuentan.length}: alguien pudo `
+        + 'anotar o cambiar un contrato mientras tanto. Vuelve a entrar a la pantalla para leer las dos otra vez.</p>';
+
+    const RESULTADO = {
+      prueba: { CONTINUAR: 'se queda', NO_CONTINUAR: 'sale' },
+      prorroga: { CONTINUAR: 'se prorroga', NO_CONTINUAR: 'no se prorroga' },
+    };
+    const fecha = (iso) => prFormatFecha(prParseFechaIso(iso));
+    const ESTADO = {
+      a_tiempo: '<span class="tag activo">A tiempo</span>',
+      tarde: '<span class="tag pendiente">Tarde</span>',
+      sin_anotar: '<span class="tag pendiente">Sin anotar</span>',
+      por_vencer: '<span class="tag">Por vencer</span>',
+    };
+    const filas = puntos.map((p) => {
+      const res = p.resultado && RESULTADO[p.que][p.resultado];
+      // En un solo span: en el celular cada celda es flex, y con dos hijos el
+      // fin del contrato se iba a otra columna.
+      const evaluacion = p.que === 'prueba'
+        ? 'Periodo de prueba'
+        : `<span>Prórroga${p.c.fecha_fin ? ` <span class="muted">· contrato hasta ${fecha(p.c.fecha_fin)}</span>` : ''}</span>`;
+      const estado = p.estado === 'retiro'
+        ? `<span class="muted">Se retiró el ${fecha(p.salida)}: no cuenta</span>`
+        : ESTADO[p.estado];
+      return `
+      <tr${p.estado === 'retiro' ? ' class="muted"' : ''}>
+        <td data-label="Plazo">${fecha(p.plazo)}</td>
+        <td data-label="Persona">${prEscapeHtml((p.e && p.e.nombre) || '—')}</td>
+        <td data-label="Cargo">${prEscapeHtml((p.e && p.e.cargo) || '—')}</td>
+        <td data-label="Evaluación">${evaluacion}</td>
+        <td data-label="Anotada">${p.hecha ? `${fecha(p.hecha)}${res ? ` · ${res}` : ''}` : '—'}</td>
+        <td data-label="Estado">${estado}</td>
+      </tr>`;
+    }).join('');
+    caja.innerHTML = `${titulo}<p class="pr-det-texto">${resumen}</p>${notaDado}${cuadra}`
+      + '<div class="pr-det-tabla-wrap"><table class="pr-det-tabla"><thead><tr><th>Plazo</th><th>Persona</th>'
+      + '<th>Cargo</th><th>Evaluación</th><th>Anotada</th><th>Estado</th></tr></thead>'
+      + `<tbody>${filas}</tbody></table></div>`;
   },
 
   // ---- Indicador 5: las actividades del mes, con sus fotos ---------------
@@ -3147,8 +3345,14 @@ const PersonalRotacion = {
     let filas;
     try {
       filas = await DB.getIndicadorEvaluacionContratos(12);
+      this._evalError = null;
     } catch (err) {
       const texto = String((err && err.message) || err || '');
+      // El detalle del 4 en el tablero lo necesita: sin permiso, la lista de
+      // contratos llega vacía en vez de fallar, y sin esto diría "no vencía
+      // nada". Si está abierto, se repinta con el aviso.
+      this._evalError = texto;
+      if (this._anualAbierto === 4) this._pintarDetalleAnual();
       // Que falte el permiso no es un error que haya que arreglar, y que
       // falte la tabla tampoco se dice como "fallo": se dice que hacer.
       if (/42501|permiso/i.test(texto)) {

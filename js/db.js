@@ -1676,6 +1676,25 @@ const DB = {
     return data;
   },
 
+  // Las evaluaciones de contrato (prueba y prorroga) con plazo en un mes,
+  // para el detalle del indicador 4 en el tablero: el RPC de arriba solo da
+  // los totales. La RLS de lectura usa kardex_contratos_puede_ver(), el mismo
+  // permiso del indicador, pero sin el permiso la respuesta llega VACIA, no
+  // con error: quien la pinta tiene que saber por otro lado si la cuenta
+  // puede ver (ver _llenarContratosMes en js/views/personal-rotacion.js).
+  // `desde` y `hasta` son fechas ISO armadas por el llamador, no texto libre.
+  async getEvaluacionesContratosDelMes(desde, hasta) {
+    const { data, error } = await window.supabaseClient
+      .from('kardex_contratos')
+      .select('id, employee_id, fecha_inicio, fecha_fin, fin_periodo_prueba, prueba_evaluada_en, '
+        + 'prueba_resultado, fecha_evaluacion_interna, evaluacion_realizada_en, evaluacion_recomendacion')
+      .eq('tipo', 'FIJO')
+      .or(`and(fin_periodo_prueba.gte.${desde},fin_periodo_prueba.lt.${hasta}),`
+        + `and(fecha_evaluacion_interna.gte.${desde},fecha_evaluacion_interna.lt.${hasta})`);
+    if (error) throw error;
+    return data || [];
+  },
+
   async getIndicadorEvaluacionContratos(meses = 12) {
     const { data, error } = await window.supabaseClient
       .rpc('kardex_contratos_indicador_evaluacion', { p_meses: meses });
