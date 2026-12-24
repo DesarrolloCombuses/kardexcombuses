@@ -2535,6 +2535,13 @@ tr[data-revisar="fechas"] .inc-td-acciones, tr[data-revisar="tipo"] .inc-td-acci
   display: block; color: var(--slate-500); font-size: 0.75rem;
   margin-top: 0.2rem; overflow-wrap: anywhere;
 }
+/* La captura del informe técnico que se subía a mano: ahora la hoja va sola
+   en la prueba a), y esta la repetiría. Ámbar, como .callout.warn: hay que
+   decidir algo, pero no es un error. */
+.pd-prueba-aviso {
+  display: block; margin-top: 0.3rem; font-size: 0.78rem; font-weight: 600;
+  line-height: 1.35; color: #8a5a04;
+}
 .pd-prueba-botones { flex: 0 0 auto; display: flex; gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end; }
 .pd-prueba-botones button { padding: 0.25rem 0.5rem; font-size: 0.8rem; min-height: 0; width: auto; }
 

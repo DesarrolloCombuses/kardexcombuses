@@ -41,8 +41,6 @@ function disFaltaNumero(texto) {
   return (window.CATALOGO_FALTAS || []).some((x) => x.n === n) ? n : null;
 }
 
-const DIS_IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-
 function disFormatFecha(iso) {
   // Por componentes y no new Date(iso): Colombia es UTC-5 y una fecha ISO
   // suelta se interpreta como medianoche UTC, que acá es el día anterior.
@@ -133,11 +131,6 @@ function disHoraDeTexto(texto) {
   if (!m) return '';
   return new Date(2000, 0, 1, Number(m[1]), Number(m[2]))
     .toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
-}
-
-function disEsImagen(nombreOPath) {
-  const ext = String(nombreOPath || '').split('.').pop().toLowerCase();
-  return DIS_IMG_EXT.includes(ext);
 }
 
 // Las vistas no esconden los botones de escritura (ninguna del repo lo hace:
@@ -1548,40 +1541,16 @@ Router.register('informes-disciplinarios', {
     }
     ventana.document.write('<p style="font-family:Arial,Helvetica,sans-serif;padding:2rem;color:#445">Generando informe…</p>');
 
-    // Las fotos se incrustan en el documento (no solo su nombre): la
-    // evidencia es media razón de ser del informe, y un PDF que diga "ver
-    // foto adjunta" sin la foto no sirve de nada al entregarlo.
-    //
-    // Van como data URI y NO como enlace al bucket. El enlace firmado expira
-    // en una hora -- el documento se quedaba sin fotos al reabrirlo -- y
-    // html2canvas, que es quien dibuja la hoja para el PDF, deja en blanco
-    // la imagen que viene de otro dominio: el PDF salía con el texto y sin
-    // la evidencia. Ver imagenComoDataUri en js/documento-imprimible.js.
-    const adjuntos = informe.archivos || [];
-    const imagenes = [];
-    const otros = [];
-    const fallaron = [];
-    const paraIncrustar = adjuntos.filter((a) => disEsImagen(a.archivo_nombre || a.archivo_url));
-    let hechas = 0;
-    Loading.show(paraIncrustar.length ? `Preparando evidencia… 1 de ${paraIncrustar.length}` : 'Generando informe…');
+    // La hoja la arma js/informe-fogh06.js, que es de donde sale también la
+    // que va en el anexo de la citación a descargos: tiene que ser el mismo
+    // documento en los dos sitios. Acá solo se pone el letrero de espera.
+    const total = InformeFOGH06.cuantasFotos(informe);
+    Loading.show(total ? `Preparando evidencia… 1 de ${total}` : 'Generando informe…');
+    let evidencias;
     try {
-      for (const a of adjuntos) {
-        if (!disEsImagen(a.archivo_nombre || a.archivo_url)) {
-          otros.push(a);
-          continue;
-        }
-        Loading.setMessage(`Preparando evidencia… ${hechas + 1} de ${paraIncrustar.length}`);
-        try {
-          const url = await DB.getSignedUrl('informes-disciplinarios', a.archivo_url);
-          imagenes.push({ src: await imagenComoDataUri(url), nombre: a.archivo_nombre });
-        } catch {
-          // Una foto que no se pudo leer no bota el informe: se nombra
-          // entre los anexos y el documento sale con las demás.
-          otros.push(a);
-          fallaron.push(a.archivo_nombre || a.archivo_url);
-        }
-        hechas += 1;
-      }
+      evidencias = await InformeFOGH06.prepararEvidencias(informe, (hechas, n) => {
+        Loading.setMessage(`Preparando evidencia… ${hechas + 1} de ${n}`);
+      });
     } finally {
       Loading.hide();
     }
@@ -1591,120 +1560,7 @@ Router.register('informes-disciplinarios', {
     // el membrete sale con el SVG de respaldo de siempre.
     const logoUri = await LogoEmpresa.dataUri();
 
-    const caja = (texto) => `<div class="caja">${texto ? escapeHtml(texto) : ''}</div>`;
-
-    const evidenciaHtml = `
-      <div class="caja">
-        ${informe.evidencia ? escapeHtml(informe.evidencia) : ''}
-        ${imagenes.length ? `<div class="evidencias">${imagenes.map((i) => `
-          <figure>
-            <img src="${i.src}" alt="Evidencia" />
-            ${i.nombre ? `<figcaption>${escapeHtml(i.nombre)}</figcaption>` : ''}
-          </figure>`).join('')}</div>` : ''}
-        ${otros.length ? `<p class="otros-adjuntos"><b>Otros anexos:</b> ${otros.map((a) => escapeHtml(a.archivo_nombre || a.archivo_url)).join(', ')}</p>` : ''}
-        ${fallaron.length ? `<p class="otros-adjuntos"><b>Sin incrustar:</b> ${fallaron.map((n) => escapeHtml(n)).join(', ')} — abre el informe en el ERP para verlas.</p>` : ''}
-      </div>`;
-
-    const cuerpoHtml = `
-  <table>
-    <tr class="doc-header">
-      <td class="brand-cell">
-        <div class="brand">${LogoEmpresa.marcaHtml(logoUri)}</div>
-      </td>
-      <td class="title-cell">FORMATO INFORME TÉCNICO DISCIPLINARIO</td>
-      <td class="meta-cell">
-        <b>Código:</b> FO-GH-06<br>
-        <b>Versión:</b> 1<br>
-        <b>Fecha:</b> 09/02/2026
-      </td>
-    </tr>
-  </table>
-
-  <h2 class="punto">1. DATOS DEL CASO</h2>
-  <table class="datos">
-    <tr>
-      <td class="label-cell">Fecha de Entrega</td><td class="value-cell">${disFormatFecha(informe.fecha_entrega)}</td>
-      <td class="label-cell">Fecha de los hechos</td><td class="value-cell">${disFormatFecha(informe.fecha_hechos)}</td>
-    </tr>
-    <tr>
-      <td class="label-cell">Lugar de los hechos</td><td class="value-cell">${escapeHtml(informe.lugar_hechos || '')}</td>
-      <td class="label-cell">Tipo de novedad</td><td class="value-cell">${escapeHtml(informe.tipo_novedad || '')}</td>
-    </tr>
-    <tr>
-      <td class="label-cell">Nombre</td><td class="value-cell">${escapeHtml(informe.empleado_nombre)}</td>
-      <td class="label-cell">Cédula</td><td class="value-cell">${escapeHtml(informe.empleado_cedula)}</td>
-    </tr>
-    <tr>
-      <td class="label-cell">Área</td><td class="value-cell">${escapeHtml(informe.empleado_area || '')}</td>
-      <td class="label-cell">Cargo</td><td class="value-cell">${escapeHtml(informe.empleado_cargo || '')}</td>
-    </tr>
-  </table>
-
-  <h2 class="punto">2. DESCRIPCIÓN DE LOS HECHOS</h2>
-  ${caja(informe.descripcion_hechos)}
-
-  <h2 class="punto">3. EVIDENCIA</h2>
-  ${evidenciaHtml}
-
-  <h2 class="punto">4. OBSERVACIONES Y/O COMPROMISOS</h2>
-  ${caja(informe.observaciones)}
-
-  <h2 class="punto">6. FIRMAS</h2>
-  <table class="firmas">
-    <tr>
-      <th>Firma del colaborador</th>
-      <th>Firma de quien recibe</th>
-    </tr>
-    <tr class="espacio-firma"><td></td><td></td></tr>
-    <tr>
-      <td>
-        Nombre: ${escapeHtml(informe.empleado_nombre)}<br><br>
-        Cédula: ${escapeHtml(informe.empleado_cedula)}
-      </td>
-      <td>
-        Nombre: ${escapeHtml(informe.recibe_nombre || '______________________________')}<br><br>
-        Cargo: ${escapeHtml(informe.recibe_cargo || '_______________________________')}
-      </td>
-    </tr>
-  </table>
-`;
-
-    const estilos = `
-  .page { padding: 28px 32px; font-size: 12.5px; line-height: 1.55; }
-  table { width: 100%; border-collapse: collapse; }
-  .doc-header td { border: 1.6px solid #000; padding: 10px 12px; vertical-align: middle; }
-  .doc-header .brand-cell { width: 24%; }
-  .doc-header .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; color: #0a1930; }
-  .doc-header .brand svg { flex: none; }
-  /* max-width: sin el, la celda del logo crece con la imagen y deja al
-     titulo del formato sin ancho (ver el mismo estilo en empleados.js). */
-  .doc-header .brand .logo-img { max-height: 48px; max-width: 100%; object-fit: contain; }
-  .doc-header .title-cell { text-align: center; font-weight: 800; font-size: 14px; letter-spacing: 0.02em; }
-  .doc-header .meta-cell { width: 22%; font-size: 11.5px; line-height: 1.5; }
-  .punto { font-size: 12.5px; font-weight: 800; margin: 20px 0 6px; letter-spacing: 0.02em; }
-  .datos td { border: 1px solid #000; padding: 7px 9px; }
-  .datos .label-cell { width: 18%; font-weight: 700; background: #f3f4f6; }
-  .datos .value-cell { width: 32%; }
-  .caja { border: 1px solid #000; padding: 10px 12px; min-height: 96px; white-space: pre-wrap; }
-  .evidencias { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
-  /* break-inside: una foto cortada por la mitad entre dos hojas no sirve
-     como evidencia. Con varias fotos el PDF las baja enteras a la hoja
-     siguiente en vez de partirlas. */
-  .evidencias figure { margin: 0; width: 46%; break-inside: avoid; page-break-inside: avoid; }
-  .evidencias img { width: 100%; border: 1px solid #94a3b8; display: block; }
-  .evidencias figcaption { font-size: 10.5px; color: #334; margin-top: 3px; word-break: break-all; }
-  .otros-adjuntos { margin: 10px 0 0; font-size: 11.5px; }
-  .firmas td, .firmas th { border: 1px solid #000; padding: 8px 10px; width: 50%; vertical-align: top; }
-  .firmas th { background: #f3f4f6; font-weight: 700; text-align: center; }
-  .firmas .espacio-firma td { height: 78px; }
-`;
-
-    const html = paginaImprimible({
-      titulo: `Informe disciplinario — ${informe.empleado_nombre}`,
-      estilos,
-      cuerpoHtml,
-      archivo: `informe-disciplinario-${slugArchivo(informe.empleado_nombre)}-${(informe.fecha_hechos || '').slice(0, 10)}.pdf`,
-    });
+    const html = paginaImprimible(InformeFOGH06.hoja(informe, Object.assign({}, evidencias, { logoUri })));
 
     ventana.document.open();
     ventana.document.write(html);

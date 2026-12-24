@@ -153,6 +153,88 @@ const CitacionWord = (() => {
     return { evidencias, avisos };
   }
 
+  // ---- La prueba a): el informe FO-GH-06 ---------------------------------
+  //
+  // La hoja entera, con sus fotos adentro, dibujada con el mismo generador
+  // que la imprime en el módulo de Informes (js/informe-fogh06.js). Va como
+  // PÁGINA (grande: true): una por fila y a casi todo el ancho, el trato que
+  // el kit les da a las hojas de un PDF. Como foto suelta entraba de a tres
+  // por fila, a unos 3,7 cm, y una hoja entera a ese tamaño no se lee.
+  // Como página sale a 480 px de docx: 12,7 cm de ancho.
+  //
+  // Si no se puede dibujar (sin internet para el dibujante, una hoja que el
+  // navegador no exportó), la citación no se cae: van por lo menos las fotos
+  // del informe con la letra a), y un aviso dice que falta la hoja.
+  const BUCKET_INFORMES = 'informes-disciplinarios';
+  const LEYENDA_INFORME = 'Informe técnico disciplinario, formato FO-GH-06';
+
+  async function evidenciasDelInforme(informe, progreso) {
+    const avisos = [];
+    const id = window.DatosCitacion ? window.DatosCitacion.PRUEBA_INFORME : 'informe';
+    if (!informe) return { evidencias: [], avisos };
+    let motivo = '';
+    if (window.InformeFOGH06) {
+      try {
+        if (progreso) progreso('Dibujando el informe técnico…');
+        const { hojas, fallaron } = await window.InformeFOGH06.comoImagenes(informe);
+        const evidencias = [];
+        for (let i = 0; i < hojas.length; i += 1) {
+          const h = hojas[i];
+          const varias = hojas.length > 1;
+          evidencias.push({
+            prueba_id: id,
+            tipo: 'imagen',
+            grande: true,
+            archivo: `informe-FO-GH-06${varias ? `-hoja-${i + 1}` : ''}.jpg`,
+            leyenda: LEYENDA_INFORME + (varias ? ` (hoja ${i + 1} de ${hojas.length})` : ''),
+            base64: await _base64(h.blob),
+            ancho_px: h.ancho_px,
+            alto_px: h.alto_px,
+          });
+        }
+        if (fallaron.length) {
+          avisos.push('En la hoja del informe técnico (prueba a) no se pudieron '
+            + `incrustar estas fotos: ${fallaron.join(', ')}. La hoja las nombra como `
+            + '«Sin incrustar»; ábrelas en el informe y llévalas a la diligencia.');
+        }
+        return { evidencias, avisos };
+      } catch (err) {
+        motivo = mensajeError(err);
+      }
+    } else {
+      motivo = 'no se cargó el generador del informe; recarga la página';
+    }
+
+    // Sin la hoja: por lo menos sus fotos, con la letra a).
+    const evidencias = [];
+    const fotos = (informe.archivos || [])
+      .filter((a) => EXT_IMAGEN.test(a.archivo_nombre || a.archivo_url || ''));
+    for (const a of fotos) {
+      const nombre = a.archivo_nombre || a.archivo_url;
+      try {
+        const blob = await DB.descargarDeBucket(BUCKET_INFORMES, a.archivo_url);
+        const img = await _reducir(blob, nombre);
+        evidencias.push({
+          prueba_id: id,
+          tipo: 'imagen',
+          archivo: nombre,
+          leyenda: `Evidencia del ${LEYENDA_INFORME.charAt(0).toLowerCase()}${LEYENDA_INFORME.slice(1)}`,
+          base64: img.base64,
+          ancho_px: img.ancho_px,
+          alto_px: img.alto_px,
+        });
+      } catch {
+        // Ya va el aviso de abajo: la hoja tampoco salió.
+      }
+    }
+    avisos.push(`La hoja del informe técnico (prueba a) no se pudo dibujar para el anexo (${motivo}). `
+      + 'La citación lo nombra'
+      + (evidencias.length ? ` y lleva ${evidencias.length === 1 ? 'su foto' : `sus ${evidencias.length} fotos`}` : '')
+      + ', pero no muestra la hoja. Vuelve a generarla; si sigue igual, imprime el '
+      + 'informe desde el módulo de Informes y llévalo a la diligencia.');
+    return { evidencias, avisos };
+  }
+
   // ---- La firma de quien firma --------------------------------------------
   //
   // El PNG de la ficha ya viene limpio y recortado (js/firma-imagen.js le
@@ -244,9 +326,16 @@ const CitacionWord = (() => {
       throw new Error('no está cargado el armador de los datos de la citación');
     }
     const primero = window.DatosCitacion.armar(proceso, opciones);
-    const { evidencias, avisos: avisosEv } = opciones.sinEvidencias
-      ? { evidencias: [], avisos: [] }
-      : await evidenciasDe(primero.pruebas, proceso);
+    // El informe primero: es la prueba a), y el anexo va en el orden de
+    // las pruebas.
+    let evidencias = [];
+    let avisosEv = [];
+    if (!opciones.sinEvidencias) {
+      const delInforme = await evidenciasDelInforme(opciones.informe, opciones.progreso);
+      const delProceso = await evidenciasDe(primero.pruebas, proceso);
+      evidencias = delInforme.evidencias.concat(delProceso.evidencias);
+      avisosEv = delInforme.avisos.concat(delProceso.avisos);
+    }
     const { firma, avisos: avisosFirma } = await firmaDe(opciones.firmante);
 
     // Se vuelve a armar CON las evidencias: las leyendas del anexo llevan la
@@ -264,7 +353,10 @@ const CitacionWord = (() => {
     };
   }
 
-  return { generar, evidenciasDe, firmaDe, mensajeError, _reducir, _base64, _nombreDe, _descargar };
+  return {
+    generar, evidenciasDe, evidenciasDelInforme, firmaDe, mensajeError,
+    _reducir, _base64, _nombreDe, _descargar,
+  };
 })();
 
 window.CitacionWord = CitacionWord;

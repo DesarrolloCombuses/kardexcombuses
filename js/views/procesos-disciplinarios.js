@@ -1725,13 +1725,13 @@ Router.register('procesos-disciplinarios', {
       <div class="modal-section">
         <h3 class="modal-section-title">Pruebas</h3>
         ${p.informe_id
-          ? '<p class="muted" style="margin:0 0 0.5rem">La prueba a) de la citación es el informe disciplinario FO-GH-06 que dio origen al proceso, con sus evidencias. Las de abajo van después.</p>'
+          ? '<p class="muted" style="margin:0 0 0.5rem">La prueba a) de la citación es el informe disciplinario FO-GH-06 que dio origen al proceso: el Word pone sola la hoja completa, con sus fotos, en el anexo. No hace falta subirle una captura. Las de abajo van desde la b).</p>'
           : '<p class="muted" style="margin:0 0 0.5rem">Este proceso no está enlazado a ningún informe disciplinario: la citación empieza por la prueba a) de esta lista.</p>'}
         ${p.pruebas_texto ? `<p class="prose-p" style="white-space:pre-wrap">${pdEsc(p.pruebas_texto)}</p>` : ''}
         ${pruebas.length
           ? `<div class="pd-pruebas-lista">${pdOrdenarPruebas(pruebas).map((a, i) => `
               <div class="pd-prueba" data-id="${a.id}">
-                <span class="pd-prueba-letra">${pdLetra(i)})</span>
+                <span class="pd-prueba-letra">${pdLetra(i + (p.informe_id ? 1 : 0))})</span>
                 <span class="pd-prueba-vista" data-vista="${pdEsc(a.archivo_url)}">${pdEsImagen(a.archivo_nombre || a.archivo_url)
                   ? '<span class="pd-prueba-tipo">foto</span>'
                   : `<span class="pd-prueba-tipo">${pdEsVideo(a.archivo_nombre || a.archivo_url) ? 'video' : 'PDF'}</span>`}</span>
@@ -1740,6 +1740,9 @@ Router.register('procesos-disciplinarios', {
                          value="${pdEsc(a.descripcion || '')}"
                          placeholder="Qué es esta prueba — es lo que se imprime en la citación" />
                   <span class="pd-prueba-archivo">${pdEsc(a.archivo_nombre || a.archivo_url)}</span>
+                  ${p.informe_id && window.DatosCitacion && DatosCitacion.pareceElInforme(a)
+                    ? '<span class="pd-prueba-aviso">Parece una captura del mismo informe técnico, que ya va solo como prueba a). Si es eso, quítala para que no salga repetido.</span>'
+                    : ''}
                 </span>
                 <span class="pd-prueba-botones">
                   ${i > 0 ? `<button type="button" class="btn-secondary" data-subir-prueba="${a.id}" title="Subirla">↑</button>` : ''}
@@ -3235,10 +3238,14 @@ Router.register('procesos-disciplinarios', {
     const pista = document.getElementById('pd-pruebas-pista');
     if (!pista) return;
     const ya = ((p && p.pruebas) || []).length;
-    pista.textContent = ya
+    // El informe de origen no se sube: lo pone solo la citación. Antes se
+    // subía una captura de la hoja y salía dos veces.
+    const informe = ' El informe disciplinario de origen no se sube: la citaci\u00f3n lo pone solo como prueba a), con la hoja entera.';
+    pista.textContent = (ya
       ? `Este proceso ya tiene ${ya} prueba${ya === 1 ? '' : 's'} adjunta${ya === 1 ? '' : 's'}; `
         + 'esas se mueven y se describen en la ficha. Las que adjuntes ac\u00e1 se agregan al final.'
-      : 'Entran a la citaci\u00f3n que se genera al guardar: cada una con su letra, y las fotos en el anexo.';
+      : 'Entran a la citaci\u00f3n que se genera al guardar: cada una con su letra, y las fotos en el anexo.')
+      + informe;
   },
 
   // Sube las que esperaban y devuelve las que NO se pudieron subir. Una que
@@ -3924,6 +3931,9 @@ Router.register('procesos-disciplinarios', {
         informe,
         firmante: this._firmante(),
         reincidencia: this._hayReincidencia(p),
+        // Dibujar la hoja del informe tarda un par de segundos; que se
+        // sepa en qué va.
+        progreso: (texto) => Loading.setMessage(texto),
       });
       Loading.hide();
       this._avisosCitacion(r, p);

@@ -3034,7 +3034,7 @@
 
                 <li><strong>Normas presuntamente vulneradas.</strong> Marca en los recuadros qué hay en los hechos y el sistema propone numerales, diciendo de dónde sale cada uno. <strong>Cuáles citar lo decides tú:</strong> puedes marcar y desmarcar lo que quieras. Si editas el texto a mano, «Devolver el texto que tenía» lo deja como estaba. Acá está el <strong>reglamento completo</strong>: los siete artículos con todos sus numerales. El buscador los recorre de una vez — escribe una palabra de los hechos, o el número del numeral.</li>
 
-                <li><strong>Pruebas.</strong> Las que no son archivo (testimonios, el GPS, la planilla) van escritas en el campo de texto, una por línea. Las de archivo se suben con «Adjuntar prueba». Las <strong>fotos</strong> se incrustan en el anexo del documento con su letra; los <strong>PDF y los videos</strong> quedan nombrados en la citación pero no se incrustan — hay que llevarlos aparte a la diligencia.</li>
+                <li><strong>Pruebas.</strong> Las que no son archivo (testimonios, el GPS, la planilla) van escritas en el campo de texto, una por línea. Las de archivo se suben con «Adjuntar prueba». Las <strong>fotos</strong> se incrustan en el anexo del documento con su letra; los <strong>PDF y los videos</strong> quedan nombrados en la citación pero no se incrustan — hay que llevarlos aparte a la diligencia. <strong>El informe disciplinario de origen no se sube:</strong> si el proceso está enlazado a él, la citación lo pone solo como prueba a), con la hoja entera y sus fotos en el anexo.</li>
 
                 <li><strong>«Guardar y generar la citación».</strong> Guarda el proceso y descarga un archivo <strong>.docx</strong>. Si algo no cuadra con los plazos del RIT, el aviso sale aquí mismo.</li>
 
@@ -3089,7 +3089,7 @@
                    había que volver a adjuntarlo a mano con sus fotos. Se
                    esconde si la cuenta no puede leer los informes: son otro
                    módulo con otro permiso. -->
-              <label id="pd-informe-campo" class="hidden">Informe disciplinario que da origen <span class="pd-pista">(se cita como prueba a) y sus fotos van al anexo)</span>
+              <label id="pd-informe-campo" class="hidden">Informe disciplinario que da origen <span class="pd-pista">(va solo como prueba a): la hoja entera, con sus fotos, en el anexo)</span>
                 <select id="pd-informe"></select>
               </label>
 
@@ -4870,6 +4870,10 @@
   <!-- Hoja imprimible compartida por el certificado laboral (Empleados) y
        el informe tecnico disciplinario. -->
   <script src="js/documento-imprimible.js"></script>
+  <!-- El informe FO-GH-06 como hoja: lo imprime la vista de Informes y lo
+       pone en el anexo la citacion en Word. Va despues de
+       documento-imprimible.js, que le da paginaImprimible(). -->
+  <script src="js/informe-fogh06.js"></script>
   <script src="js/visor-documento.js"></script>
   <script src="js/carrusel-fotos.js"></script>
   <script src="js/views/dashboard.js"></script>

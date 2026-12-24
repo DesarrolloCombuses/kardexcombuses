@@ -37,6 +37,28 @@ const DatosCitacion = (() => {
   const ARTS_RIT = ['96', '98', '100', '108', '112'];
   const ARTS_CST = ['cst58', 'cst62'];
 
+  // El id de la prueba a) cuando es el informe FO-GH-06. No es una fila de
+  // kardex_procesos_disc_pruebas: es para que las hojas del informe que
+  // dibuja js/citacion-word.js queden en el anexo con la letra a).
+  const PRUEBA_INFORME = 'informe';
+
+  // Una prueba subida a mano que parece ser el mismo informe técnico. Hasta
+  // la v1.264.0 la citación solo NOMBRABA el informe, y Gestión Humana subía
+  // una captura de la hoja para que se viera («INF TEC.png», «INF TC.png»).
+  // Ahora la hoja va sola en la prueba a), y esa captura la repetiría. Se
+  // mira el nombre del archivo y la descripción. No se quita sola: puede ser
+  // otro informe, y eso lo sabe quien la subió.
+  const RE_INFORME = [
+    /(?:^|[^a-z])inf(?:orme)?[\s._-]*t[eé]?c(?:nico)?(?![a-z])/i,
+    /(?:^|[^a-z])fo[\s._-]*gh[\s._-]*0?6(?!\d)/i,
+    /informe[\s._-]+(?:t[eé]cnico[\s._-]+)?disciplinario/i,
+  ];
+  function pareceElInforme(prueba) {
+    const nombre = String((prueba && prueba.archivo_nombre) || '');
+    const desc = String((prueba && prueba.descripcion) || '');
+    return RE_INFORME.some((re) => re.test(nombre) || re.test(desc));
+  }
+
   // La nota de los arts. 102 y 103, cuando hay reincidencia. Del art. 102 se
   // cita el fragmento literal; del 103 se nombran los criterios y su numeral
   // en vez de citarlos, porque el literal del RIT trae ahí una errata
@@ -345,7 +367,7 @@ const DatosCitacion = (() => {
     const pruebas = [];
     if (opciones.informe) {
       pruebas.push({
-        prueba_id: null,
+        prueba_id: PRUEBA_INFORME,
         texto: 'Informe técnico disciplinario, formato FO-GH-06'
           + (informeAuto
             ? ', generado por el sistema biométrico de asistencia'
@@ -381,6 +403,24 @@ const DatosCitacion = (() => {
     // La letra con la que queda cada una, para que la ficha la pueda mostrar
     // y para que las leyendas del anexo empiecen por la letra correcta.
     pruebas.forEach((x, i) => { x.letra = String.fromCharCode(97 + i); });
+
+    // La captura del informe que se subía a mano, ahora que la hoja va sola
+    // en la a). Solo si el informe entró: sin él, esa captura es la única
+    // forma en que el documento lo muestra.
+    if (opciones.informe) {
+      const repetidas = adjuntas.filter(pareceElInforme).map((x) => {
+        const suya = pruebas.find((y) => y.prueba_id === x.id);
+        return `${suya ? `${suya.letra}) ` : ''}«${x.archivo_nombre || 'sin nombre'}»`;
+      });
+      if (repetidas.length) {
+        const una = repetidas.length === 1;
+        avisos.push(`${una ? 'La prueba' : 'Las pruebas'} ${repetidas.join(', ')} `
+          + `${una ? 'parece ser' : 'parecen ser'} el mismo informe técnico, que ahora va `
+          + 'solo como prueba a), con la hoja completa en el anexo. Si es así, '
+          + `${una ? 'quítala' : 'quítalas'} en la ficha del proceso (Pruebas → Quitar) y `
+          + 'vuelve a generar la citación, para que el informe no salga repetido.');
+      }
+    }
 
     // --- Evidencias del anexo. Las arma quien rasteriza (el navegador); acá
     //     solo se les pone la letra de la prueba que soportan.
@@ -480,6 +520,8 @@ const DatosCitacion = (() => {
     armar,
     ENCABEZADOS,
     NOTA_REINCIDENCIA,
+    PRUEBA_INFORME,
+    pareceElInforme,
     // Expuestos para poder medirlos uno por uno y para que la pantalla
     // muestre lo mismo que va a salir impreso.
     tituloCase,
