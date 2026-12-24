@@ -311,6 +311,9 @@ Router.register('usuarios', {
         <span class="modal-header-fecha">Permisos de ${usuario?.alias || 'este usuario'}</span>
       </div>
       <p class="view-intro">Permisos sueltos por módulo, además de lo que ya le da su grupo (${usuario?.grupo || '—'}).</p>
+      ${usuario?.grupo === 'GERENCIA'
+        ? '<p class="view-intro">GERENCIA ya ve todos los módulos sin que se marque nada aquí, y no puede cambiar nada. Marca solo lo que esta cuenta deba poder agregar, editar o borrar.</p>'
+        : ''}
       <div class="table-wrap">
         <table id="perm-tabla">
           <thead><tr><th>Módulo</th><th style="text-align:center">Ver</th><th style="text-align:center">Agregar</th><th style="text-align:center">Editar</th><th style="text-align:center">Borrar</th></tr></thead>

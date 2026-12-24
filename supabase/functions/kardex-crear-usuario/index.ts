@@ -29,7 +29,10 @@ function json(body: unknown, status = 200): Response {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Los mismos del check de kardex_empleado_grupos. GERENCIA ve todos los
+// módulos y no cambia nada (sql/gerencia_ver_todo_2026-12-24.sql).
 const GRUPOS_VALIDOS = [
+  "GERENCIA",
   "CONTABILIDAD",
   "DIRECCION ADMINISTRATIVA",
   "OPERACIONES",

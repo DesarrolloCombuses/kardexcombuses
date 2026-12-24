@@ -27,23 +27,18 @@
     // visible por accidente para este rol. GESTION HUMANA además tiene todo
     // el dominio de Personal (ver kardex_es_gestion_humana()), así que
     // también ve esas vistas.
-    // La lista sale de js/permissions.js, que es la misma que decide si el
-    // Router deja entrar. Tenerla copiada aquí ya nos costó una vez: las dos
-    // se desincronizaron y hubo vistas abiertas sin enlace en el menú. Se
-    // copia el array (no se usa el original) porque abajo se le agregan los
-    // permisos sueltos y no se puede ensuciar la constante compartida.
-    const extra = [...(window.Permissions.GRUPO_EXTRA_VIEWS[window.APP_GRUPO] || [])];
-    // Permisos sueltos por módulo (ver DB.getMisPermisosModulos()): cualquier
-    // módulo donde el admin le haya dado "ver" a esta cuenta puntual, por
-    // encima de lo que ya da el grupo.
-    Object.keys(window.APP_PERMISOS_MODULOS || {}).forEach((modulo) => {
-      if (window.APP_PERMISOS_MODULOS[modulo].ver && !extra.includes(modulo)) extra.push(modulo);
-    });
-    // "Mis permisos" y "Mi perfil" son el autoservicio base: los ve todo
-    // empleado con cuenta, sin que haya que darle ningún permiso.
-    const PROPIAS = ['mis-permisos', 'mi-perfil'];
+    // El enlace se queda solo si el Router dejaría entrar: es la misma
+    // función (Permissions.canAccessView), no una lista copiada. Tenerla
+    // copiada aquí ya nos costó dos veces. La primera, las dos listas se
+    // desincronizaron y hubo vistas abiertas sin enlace en el menú. La
+    // segunda, la copia no sabía de VISTA_USA_MODULO: a quien tenía el
+    // permiso suelto de Rotación el Router le abría el Tablero de Gerencia,
+    // pero el menú le escondía el enlace (y lo mismo la Agenda de
+    // diligencias). canAccessView ya cubre todo lo de antes: "Mis permisos"
+    // y "Mi perfil" para todo empleado, las vistas del grupo y los módulos
+    // con "ver" (los sueltos y, para GERENCIA, los 37 que da la base).
     document.querySelectorAll('[data-nav]').forEach((el) => {
-      if (!PROPIAS.includes(el.dataset.nav) && !extra.includes(el.dataset.nav)) el.remove();
+      if (!Permissions.canAccessView(window.APP_ROLE, el.dataset.nav, window.APP_GRUPO, window.APP_PERMISOS_MODULOS)) el.remove();
     });
     document.querySelectorAll('.nav-group').forEach((group) => {
       if (!group.querySelector('[data-nav]')) group.remove();

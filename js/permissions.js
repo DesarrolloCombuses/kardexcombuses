@@ -21,11 +21,11 @@ const VIEWER_ALLOWED_VIEWS = [
 const EMPLEADO_ALLOWED_VIEWS = ['mis-permisos', 'mi-perfil'];
 
 // Vistas extra que desbloquea cada grupo (ver sql/usuarios_grupos_2026-09-16.sql
-// y js/views/usuarios.js) por encima de EMPLEADO_ALLOWED_VIEWS. Por ahora
-// solo GESTION HUMANA tiene algo -- todo el dominio de Personal (mismas
-// tablas que ya puede ver/editar/agregar admin ahí, ver
-// sql/gestion_humana_modulos_2026-09-16.sql), más la bandeja de aprobación
-// de permisos. Los demás grupos son solo un dato organizativo todavía, sin
+// y js/views/usuarios.js) por encima de EMPLEADO_ALLOWED_VIEWS. GESTION
+// HUMANA tiene todo el dominio de Personal (mismas tablas que ya puede
+// ver/editar/agregar admin ahí, ver sql/gestion_humana_modulos_2026-09-16.sql),
+// más la bandeja de aprobación de permisos. GERENCIA ve todo, sin cambiar
+// nada (abajo). Los demás grupos son solo un dato organizativo todavía, sin
 // vista extra.
 const GRUPO_EXTRA_VIEWS = {
   'GESTION HUMANA': [
@@ -47,6 +47,13 @@ const GRUPO_EXTRA_VIEWS = {
     'procesos-disciplinarios-gh', 'procesos-disciplinarios-historico',
     'agenda-diligencias',
   ],
+  // GERENCIA ve TODOS los modulos y no cambia nada. Los modulos no van en
+  // esta lista: los da la base, que le devuelve 'ver' en los 37 desde
+  // kardex_mis_permisos_modulos() (ver sql/gerencia_ver_todo_2026-12-24.sql),
+  // igual que kardex_tiene_permiso() se lo da en cada tabla. Copiarlos aca
+  // seria tener dos listas que se desincronizan. Solo va lo que no es modulo:
+  // la Ayuda, que ningun permiso abre.
+  'GERENCIA': ['ayuda'],
 };
 
 // Módulos en marcha blanca: todavía no se abren a nadie mientras se termina
