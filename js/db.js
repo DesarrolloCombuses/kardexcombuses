@@ -497,6 +497,55 @@ const DB = {
     return data.signedUrl;
   },
 
+  // Historia de flota_vehiculos y flota_documentos. La escribe un disparador
+  // en la base (sql/flota_auditoria_interno_2026-12-28.sql), venga el cambio
+  // del ERP, del Portal de Documentos o de SQL directo: por eso aqui solo se
+  // lee. Sin placa trae lo ultimo de toda la flota.
+  //
+  // Con placa son dos consultas y no una: un documento que se paso a otra
+  // placa queda guardado con la placa NUEVA, y sin la segunda consulta el
+  // vehiculo del que salio no mostraria que se lo quitaron.
+  async getAuditoriaFlota({ placa = null, limite = 500 } = {}) {
+    const columnas = 'id, creado_en, tabla, accion, placa, documento_id, documento_tipo, cambios, quien_email, quien_rol, motivo, operacion';
+    const consulta = () => window.supabaseClient
+      .from('kardex_flota_auditoria')
+      .select(columnas)
+      .order('creado_en', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(limite);
+    if (!placa) {
+      const { data, error } = await consulta();
+      if (error) throw error;
+      return data || [];
+    }
+    const [propios, salieron] = await Promise.all([
+      consulta().eq('placa', placa),
+      consulta().eq('cambios->placa->>antes', placa),
+    ]);
+    if (propios.error) throw propios.error;
+    if (salieron.error) throw salieron.error;
+    const porId = new Map();
+    [...(propios.data || []), ...(salieron.data || [])].forEach((f) => porId.set(f.id, f));
+    return [...porId.values()].sort((a, b) => (b.creado_en > a.creado_en ? 1 : b.creado_en < a.creado_en ? -1 : b.id - a.id));
+  },
+
+  // Deja un interno en una placa. Quien lo tenia queda desvinculado y sin
+  // operar (con su interno: es su historia), y la placa queda vinculada y
+  // operando. Lo hace la base en una sola operacion, que pide el permiso de
+  // editar en Parque automotor y deja el motivo en la auditoria. La placa no
+  // se cambia nunca. vehiculoNuevo ({marca, modelo, clase}) solo hace falta
+  // si la placa todavia no esta en la flota.
+  async asignarInternoFlota({ placa, interno, motivo, vehiculoNuevo = null }) {
+    const { data, error } = await window.supabaseClient.rpc('kardex_flota_asignar_interno', {
+      p_placa: placa,
+      p_interno: interno,
+      p_motivo: motivo,
+      p_vehiculo_nuevo: vehiculoNuevo,
+    });
+    if (error) throw error;
+    return data;
+  },
+
   // Crea el empleado a partir de los datos ya digitados del aspirante (nombre,
   // cédula, cargo al que aspiraba) y deja el vínculo guardado en
   // aspirantes.employee_id -- así no se puede convertir dos veces por error

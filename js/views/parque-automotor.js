@@ -128,6 +128,180 @@ const PA_SECCIONES_FICHA = [
   ] },
 ];
 
+// ---- Auditoria y cambio de interno -----------------------------------------
+// La historia la escribe un disparador en la base (ver
+// sql/flota_auditoria_interno_2026-12-28.sql) sobre flota_vehiculos y
+// flota_documentos, venga el cambio de donde venga. Aqui solo se lee y se
+// traduce a algo que se entienda en pantalla.
+
+// Mismo criterio que la base (kardex_flota_asignar_interno): "030" y "30" son
+// el mismo interno. Si no se normalizara igual aca, la pantalla diria "nadie
+// tiene ese interno" justo cuando la base va a desvincular a alguien.
+function paNormInterno(valor) {
+  const s = String(valor ?? '').trim();
+  return /^\d+$/.test(s) ? String(parseInt(s, 10)) : s;
+}
+
+function paNormPlaca(valor) {
+  return String(valor ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+const PA_AUDIT_CAMPOS = {
+  placa: 'Placa', interno: 'Interno', vinculado: 'Vinculado', operante: 'Operante',
+  marca: 'Marca', modelo: 'Modelo', clase: 'Clase', motor: 'N.º de motor', chasis: 'Chasis',
+  ruta: 'Ruta', nombre_ruta: 'Nombre de ruta', propietario_nit: 'NIT propietario', propietario_nombre: 'Propietario',
+  contrato: 'N.º de contrato', fecha_contrato: 'Fecha de contrato', fecha_ingreso: 'Fecha de ingreso', fecha_retiro: 'Fecha de retiro',
+  tipo: 'Tipo de documento', fecha_vencimiento: 'Vencimiento', nombre_archivo_original: 'Nombre del archivo',
+  subido_por_conductor: 'Lo subió el conductor', revisado: 'Revisado', rechazado: 'Rechazado',
+  motivo_rechazo: 'Motivo del rechazo', rechazado_en: 'Rechazado el', created_at: 'Creado el',
+};
+
+function paAuditValor(campo, valor) {
+  if (valor === null || valor === undefined || valor === '') return 'vacío';
+  if (typeof valor === 'boolean') return valor ? 'Sí' : 'No';
+  if (campo === 'tipo') return PA_TIPO_LABELS[valor] || String(valor);
+  const s = String(valor);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return paFormatFecha(s) || s;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? s : d.toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
+  }
+  return s;
+}
+
+function paAuditTitulo(f) {
+  const doc = PA_TIPO_LABELS[f.documento_tipo] || f.documento_tipo || 'Documento';
+  if (f.tabla === 'flota_vehiculos') {
+    if (f.accion === 'INSERT') return 'Vehículo registrado';
+    if (f.accion === 'DELETE') return 'Vehículo borrado';
+    return 'Datos del vehículo';
+  }
+  if (f.accion === 'INSERT') return `${doc}: registrado`;
+  if (f.accion === 'DELETE') return `${doc}: borrado`;
+  return doc;
+}
+
+// Lo que cambio, en renglones. La ruta interna del archivo en el deposito no
+// se muestra (no le dice nada a nadie): lo que importa es que el archivo se
+// adjunto o se reemplazo. En un registro o un borrado va un resumen, no la
+// fila entera.
+function paAuditLineas(f) {
+  const c = f.cambios || {};
+  if (f.accion === 'UPDATE') {
+    const lineas = [];
+    Object.keys(c).forEach((campo) => {
+      const { antes, despues } = c[campo] || {};
+      if (campo === 'storage_path') {
+        lineas.push({ campo: 'Archivo', texto: !despues ? 'se quitó' : antes ? 'se reemplazó' : 'se adjuntó' });
+        return;
+      }
+      if (campo === 'nombre_archivo_original' && c.storage_path) return;
+      if (campo === 'placa' && f.tabla === 'flota_documentos') {
+        lineas.push({ campo: 'Placa', texto: `se pasó de ${antes || 'vacío'} a ${despues || 'vacío'}` });
+        return;
+      }
+      lineas.push({ campo: PA_AUDIT_CAMPOS[campo] || campo, antes: paAuditValor(campo, antes), despues: paAuditValor(campo, despues) });
+    });
+    return lineas;
+  }
+  const partes = [];
+  if (f.tabla === 'flota_vehiculos') {
+    if (!paVacio(c.interno)) partes.push(`interno ${c.interno}`);
+    const descripcion = [c.clase, c.marca, c.modelo].filter((x) => !paVacio(x)).join(' ');
+    if (descripcion) partes.push(descripcion);
+    if (!paVacio(c.nombre_ruta) || !paVacio(c.ruta)) partes.push(`ruta ${c.nombre_ruta || c.ruta}`);
+    partes.push(c.vinculado ? 'vinculado' : 'desvinculado');
+  } else {
+    if (c.fecha_vencimiento) partes.push(`vence ${paFormatFecha(c.fecha_vencimiento) || c.fecha_vencimiento}`);
+    partes.push(c.storage_path ? 'con archivo' : 'sin archivo');
+    if (c.subido_por_conductor) partes.push('lo subió el conductor');
+  }
+  return [{ texto: partes.join(' · ') }];
+}
+
+// Quien hizo el cambio. El Portal de Documentos y el enlace del conductor
+// guardan a traves de funciones del servidor, con la llave del servidor: la
+// base sabe que fue el Portal, pero no que coordinador. Para saberlo, el
+// Portal tendria que mandarlo.
+function paAuditQuien(f) {
+  if (f.quien_email) return { texto: f.quien_email, nota: '' };
+  if (f.quien_rol === 'service_role') {
+    const conductor = f.tabla === 'flota_documentos' && f.accion === 'INSERT'
+      && f.cambios && f.cambios.subido_por_conductor === true;
+    return {
+      texto: conductor ? 'Enlace del conductor' : 'Portal de Documentos',
+      nota: 'El Portal guarda con la llave del servidor y no dice qué persona fue.',
+    };
+  }
+  if (f.quien_rol === 'authenticated') return { texto: 'Sesión sin correo', nota: '' };
+  return { texto: 'Sistemas (SQL directo)', nota: `Usuario de la base: ${f.quien_rol || 'sin dato'}` };
+}
+
+function paAuditFecha(iso) {
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? String(iso || '') : d.toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function paAuditTablaHtml(filas, { conPlaca = false, internoDe = null } = {}) {
+  return `
+    <div class="table-wrap">
+      <table class="pa-audit-tabla">
+        <thead><tr><th>Fecha</th>${conPlaca ? '<th>Placa</th>' : ''}<th>Qué pasó</th><th>Quién</th><th>Motivo</th></tr></thead>
+        <tbody>
+          ${filas.map((f) => {
+            const quien = paAuditQuien(f);
+            const lineas = paAuditLineas(f);
+            const interno = internoDe ? internoDe(f.placa) : '';
+            return `
+            <tr>
+              <td data-label="Fecha" class="pa-audit-fecha">${paEscapeHtml(paAuditFecha(f.creado_en))}</td>
+              ${conPlaca ? `<td data-label="Placa">
+                <button type="button" class="pa-audit-placa" data-placa="${paEscapeHtml(f.placa || '')}">${paEscapeHtml(f.placa || 'sin placa')}</button>
+                ${interno ? `<div class="pa-vehiculo-sub muted">Interno ${paEscapeHtml(interno)}</div>` : ''}
+              </td>` : ''}
+              <td data-label="Qué pasó">
+                <div class="pa-audit-que">
+                  ${f.operacion ? '<span class="tag activo">Cambio de interno</span>' : ''}
+                  <strong>${paEscapeHtml(paAuditTitulo(f))}</strong>
+                </div>
+                ${lineas.length ? `<ul class="pa-audit-cambios">${lineas.map((l) => `
+                  <li>${l.campo ? `<span class="pa-audit-campo">${paEscapeHtml(l.campo)}:</span> ` : ''}${l.texto !== undefined
+                    ? paEscapeHtml(l.texto)
+                    : `<span class="pa-audit-antes">${paEscapeHtml(l.antes)}</span> → ${paEscapeHtml(l.despues)}`}</li>`).join('')}
+                </ul>` : ''}
+              </td>
+              <td data-label="Quién" class="pa-audit-quien"${quien.nota ? ` title="${paEscapeHtml(quien.nota)}"` : ''}>${paEscapeHtml(quien.texto)}</td>
+              <td data-label="Motivo">${f.motivo ? paEscapeHtml(f.motivo) : '<span class="muted">—</span>'}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function paMensajeErrorAuditoria(err) {
+  const texto = [err && err.code, err && err.message, err && err.details].filter(Boolean).join(' ') || String(err || '');
+  if (/PGRST205|42P01|does not exist|not find/i.test(texto)) {
+    return 'La auditoría todavía no está activa en la base: falta correr sql/flota_auditoria_interno_2026-12-28.sql.';
+  }
+  return 'No se pudo leer el historial: ' + ((err && err.message) || texto);
+}
+
+function paMensajeErrorInterno(err) {
+  const codigo = String((err && err.code) || '');
+  const texto = [err && err.message, err && err.details, err && err.hint].filter(Boolean).join(' ') || String(err || '');
+  if (/PGRST202|Could not find the function|does not exist/i.test(codigo + ' ' + texto)) {
+    return 'La base todavía no tiene el cambio de interno: falta correr sql/flota_auditoria_interno_2026-12-28.sql.';
+  }
+  if (codigo === '42501' || /permission denied/i.test(texto)) {
+    return 'Tu cuenta no tiene permiso para cambiar internos. Hace falta el permiso de editar en Parque automotor.';
+  }
+  // Los demas los escribe la base para que se lean en pantalla (placa mal
+  // escrita, falta el motivo, la placa ya tiene ese interno...).
+  if (codigo === '22023' || codigo === 'P0002') return err.message;
+  return 'No se pudo cambiar el interno: ' + texto;
+}
+
 // Las fechas van al Excel como número de serie (no como texto) para que allá
 // se puedan ordenar y filtrar como fecha de verdad. El cálculo es manual y no
 // con new Date(...): construir la fecha desde el ISO y restar la época de
@@ -193,6 +367,7 @@ Router.register('parque-automotor', {
       document.getElementById('pa-filtro-ruta').addEventListener('change', () => this._aplicarFiltro());
       document.getElementById('pa-mostrar-desvinculados').addEventListener('change', () => this._aplicarFiltro());
       document.getElementById('pa-export-btn').addEventListener('click', () => this._exportExcel());
+      document.getElementById('pa-historial-btn').addEventListener('click', () => this._verHistorial());
       document.getElementById('pa-tbody').addEventListener('click', (e) => {
         const btnFicha = e.target.closest('.pa-ver-ficha');
         if (btnFicha) { this._verDetalle(this._filasRenderizadas[Number(btnFicha.dataset.idx)]); return; }
@@ -203,7 +378,17 @@ Router.register('parque-automotor', {
         const btnDoc = e.target.closest('.pa-ver-doc');
         if (btnDoc) { this._abrirDocumento(btnDoc); return; }
         const btnEditar = e.target.closest('.pa-editar-doc');
-        if (btnEditar) this._abrirFormDocumento(btnEditar.dataset.tipo);
+        if (btnEditar) { this._abrirFormDocumento(btnEditar.dataset.tipo); return; }
+        const btnInterno = e.target.closest('.pa-interno-abrir');
+        if (btnInterno) { this._abrirFormInterno(btnInterno.dataset.modo); return; }
+        // Desde el historial general se salta a la ficha del vehiculo. Uno
+        // que ya se borro de la flota no tiene ficha que abrir.
+        const btnPlaca = e.target.closest('.pa-audit-placa');
+        if (btnPlaca) {
+          const v = (this._vehiculos || []).find((x) => x.placa === btnPlaca.dataset.placa);
+          if (v) this._verDetalle(v);
+          else alert('Ese vehículo ya no está en la flota: solo queda su historia.');
+        }
       });
       this._bound = true;
     }
@@ -613,13 +798,348 @@ Router.register('parque-automotor', {
           <span class="tag ${v.operante ? 'completo' : 'pendiente'}">${v.operante ? 'Operante' : 'No operante'}</span>
         </div>
       </div>
+      ${this._internoCardHtml(v)}
       ${seccionesHtml}
       ${vigenciaHtml}
       ${documentosHtml}
+      <div class="detalle-card">
+        <div class="detalle-card-header"><h4 class="detalle-card-title">Historial de cambios</h4></div>
+        <div id="pa-historial-ficha"><p class="empty-note">Cargando el historial…</p></div>
+      </div>
     `;
     document.getElementById('modal-box').classList.add('modal-wide');
     document.getElementById('modal-backdrop').classList.remove('hidden');
     this._vehiculoAbierto = v;
+    this._cargarHistorialFicha(v.placa);
+  },
+
+  async _cargarHistorialFicha(placa) {
+    const caja = document.getElementById('pa-historial-ficha');
+    if (!caja) return;
+    try {
+      const filas = await DB.getAuditoriaFlota({ placa, limite: 200 });
+      // Si mientras tanto se abrio otra ficha (o la misma, recargada), esta
+      // caja ya no esta en pantalla y la otra carga se encarga.
+      if (!caja.isConnected) return;
+      caja.innerHTML = filas.length
+        ? paAuditTablaHtml(filas)
+        : '<p class="empty-note">Sin cambios registrados desde que se activó la auditoría.</p>';
+    } catch (err) {
+      if (caja.isConnected) caja.innerHTML = `<p class="form-msg error">${paEscapeHtml(paMensajeErrorAuditoria(err))}</p>`;
+    }
+  },
+
+  // ---- Historial de toda la flota -----------------------------------------
+
+  async _verHistorial() {
+    this._vehiculoAbierto = null;
+    document.getElementById('modal-body').innerHTML = `
+      <div class="detalle-header">
+        <div class="detalle-header-info">
+          <div class="detalle-nombre">Historial de cambios</div>
+          <div class="detalle-sub">Vehículos y documentos de la flota, se hayan cambiado desde el ERP o desde el Portal de Documentos.</div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="search-input">
+          <svg viewBox="0 0 20 20" fill="none"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="M17 17l-3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input type="search" id="pa-hist-q" placeholder="Placa, interno, persona o motivo…" />
+        </div>
+        <label class="filtro-inline">
+          Mostrar
+          <select id="pa-hist-tipo">
+            <option value="">Todos los cambios</option>
+            <option value="internos">Interno y vinculación</option>
+            <option value="vehiculos">Datos de vehículos</option>
+            <option value="documentos">Documentos</option>
+          </select>
+        </label>
+        <span class="muted" id="pa-hist-contador"></span>
+      </div>
+      <div id="pa-hist-tabla"><p class="empty-note">Cargando el historial…</p></div>
+      <p class="empty-note">La historia empieza el día en que se activó la auditoría: lo anterior no quedó guardado en ninguna parte.
+        Lo que se hace desde el Portal de Documentos aparece como «Portal de Documentos»: el Portal guarda con la llave del servidor y no dice qué persona fue.</p>
+    `;
+    document.getElementById('modal-box').classList.add('modal-wide');
+    document.getElementById('modal-backdrop').classList.remove('hidden');
+
+    const caja = document.getElementById('pa-hist-tabla');
+    try {
+      const filas = await DB.getAuditoriaFlota({ limite: 500 });
+      if (!caja.isConnected) return;
+      const internoDe = (placa) => {
+        const v = (this._vehiculos || []).find((x) => x.placa === placa);
+        return v && v.raw.interno ? String(v.raw.interno) : '';
+      };
+      this._histInternoDe = internoDe;
+      this._histLimite = 500;
+      // El texto de busqueda se arma una vez: incluye el interno de HOY de
+      // cada placa, porque es por donde la mayoria busca un bus.
+      this._histFilas = filas.map((f) => ({
+        f,
+        texto: [
+          f.placa, internoDe(f.placa), paAuditTitulo(f), paAuditQuien(f).texto, f.motivo,
+          ...paAuditLineas(f).map((l) => [l.campo, l.texto, l.antes, l.despues].filter(Boolean).join(' ')),
+        ].filter(Boolean).join(' ').toLowerCase(),
+      }));
+      document.getElementById('pa-hist-q').addEventListener('input', () => this._pintarHistorial());
+      document.getElementById('pa-hist-tipo').addEventListener('change', () => this._pintarHistorial());
+      this._pintarHistorial();
+    } catch (err) {
+      if (caja.isConnected) caja.innerHTML = `<p class="form-msg error">${paEscapeHtml(paMensajeErrorAuditoria(err))}</p>`;
+    }
+  },
+
+  _pintarHistorial() {
+    const caja = document.getElementById('pa-hist-tabla');
+    if (!caja) return;
+    const q = document.getElementById('pa-hist-q').value.trim().toLowerCase();
+    const tipo = document.getElementById('pa-hist-tipo').value;
+    const todas = this._histFilas || [];
+    const esInterno = (f) => !!f.operacion
+      || (f.tabla === 'flota_vehiculos' && f.accion === 'UPDATE'
+          && ['interno', 'vinculado', 'operante'].some((c) => f.cambios && c in f.cambios));
+    const filtradas = todas.filter(({ f, texto }) => {
+      if (tipo === 'internos' && !esInterno(f)) return false;
+      if (tipo === 'vehiculos' && f.tabla !== 'flota_vehiculos') return false;
+      if (tipo === 'documentos' && f.tabla !== 'flota_documentos') return false;
+      return !q || texto.includes(q);
+    });
+    const tope = todas.length >= this._histLimite ? ` (los últimos ${this._histLimite})` : '';
+    document.getElementById('pa-hist-contador').textContent = filtradas.length === todas.length
+      ? `${todas.length} cambio(s)${tope}`
+      : `Mostrando ${filtradas.length} de ${todas.length} cambio(s)${tope}`;
+    caja.innerHTML = filtradas.length
+      ? paAuditTablaHtml(filtradas.map((x) => x.f), { conPlaca: true, internoDe: this._histInternoDe })
+      : `<p class="empty-note">${todas.length ? 'Ningún cambio coincide con la búsqueda.' : 'Todavía no hay cambios registrados.'}</p>`;
+  },
+
+  // ---- Interno y vinculacion ----------------------------------------------
+  //
+  // La placa no se cambia nunca: es la llave del vehiculo y de sus
+  // documentos. Lo que se mueve es el interno. La regla (la misma que ya
+  // seguian los internos repetidos de la flota): el bus que tenia el interno
+  // queda desvinculado y sin operar, conservando ese interno como historia, y
+  // el otro queda vinculado y operando. Lo hace la base, en una sola
+  // operacion, con el permiso de editar.
+
+  _internoCardHtml(v) {
+    const interno = paNormInterno(v.raw.interno);
+    const otras = interno
+      ? (this._vehiculos || []).filter((x) => x.placa !== v.placa && paNormInterno(x.raw.interno) === interno)
+      : [];
+    const estado = v.vinculado
+      ? (v.operante ? 'Vinculado y operando' : 'Vinculado, sin operar')
+      : (v.operante ? 'Desvinculado' : 'Desvinculado y sin operar');
+    const acciones = paPuede('editar')
+      ? `<div class="pa-interno-acciones">
+          ${v.vinculado && interno ? `<button type="button" class="btn-secondary pa-interno-abrir" data-modo="pasar">Pasar el interno ${paEscapeHtml(interno)} a otra placa</button>` : ''}
+          <button type="button" class="btn-secondary pa-interno-abrir" data-modo="cambiar">${v.vinculado ? 'Cambiar el interno de esta placa' : 'Vincular esta placa con un interno'}</button>
+        </div>`
+      : '';
+    return `
+      <div class="detalle-card" id="pa-interno-card">
+        <div class="detalle-card-header"><h4 class="detalle-card-title">Interno y vinculación</h4></div>
+        <div class="detalle-grid">
+          ${paCampoDetalle('Interno', v.raw.interno)}
+          ${paCampoDetalle('Estado', estado)}
+          ${paCampoDetalle('Otras placas con este interno', interno
+            ? (otras.map((x) => `${x.placa} (${x.vinculado ? 'vinculada' : 'desvinculada'})`).join(', ') || 'Ninguna')
+            : '')}
+        </div>
+        ${acciones}
+        <div id="pa-interno-form"></div>
+        <p id="pa-interno-msg" class="form-msg"></p>
+      </div>`;
+  },
+
+  _abrirFormInterno(modo) {
+    const v = this._vehiculoAbierto;
+    const caja = document.getElementById('pa-interno-form');
+    if (!v || !caja) return;
+    const pasar = modo === 'pasar';
+    const interno = paNormInterno(v.raw.interno);
+    const titulo = pasar
+      ? `Pasar el interno ${interno} a otra placa`
+      : (v.vinculado ? `Cambiar el interno de ${v.placa}` : `Vincular ${v.placa} con un interno`);
+    document.getElementById('pa-interno-msg').textContent = '';
+
+    caja.innerHTML = `
+      <form class="form pa-interno-form" id="pa-int-form-el" novalidate>
+        <div class="pa-interno-form-titulo">${paEscapeHtml(titulo)}</div>
+        <div class="form-row">
+          ${pasar
+            ? '<label>Placa que recibe el interno <input type="text" id="pa-int-placa" maxlength="8" autocomplete="off" placeholder="Ej.: TRN163" /></label>'
+            : '<label>Interno <input type="text" id="pa-int-interno" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="Ej.: 709" /></label>'}
+        </div>
+        <div id="pa-int-nuevo" class="hidden">
+          <p class="empty-note">Esa placa no está en la flota: se registra con estos datos. El resto de la ficha se completa después en el Portal de Documentos.</p>
+          <div class="form-row">
+            <label>Clase <input type="text" id="pa-int-clase" maxlength="30" placeholder="Ej.: BUS" /></label>
+            <label>Marca <input type="text" id="pa-int-marca" maxlength="40" /></label>
+            <label>Modelo <input type="text" id="pa-int-modelo" maxlength="10" placeholder="Ej.: 2024" /></label>
+          </div>
+        </div>
+        <label>Motivo del cambio
+          <textarea id="pa-int-motivo" rows="2" maxlength="500" placeholder="Ej.: TRN163 reemplaza a EQT486 en la ruta"></textarea>
+        </label>
+        <div id="pa-int-resumen"></div>
+        <div style="display:flex; gap:0.6rem; flex-wrap:wrap; margin-top:0.8rem">
+          <button type="submit" id="pa-int-guardar">${pasar ? 'Pasar el interno' : 'Guardar el interno'}</button>
+          <button type="button" class="btn-secondary" id="pa-int-cancelar">Cancelar</button>
+        </div>
+        <p id="pa-int-msg" class="form-msg"></p>
+      </form>`;
+
+    const entrada = document.getElementById(pasar ? 'pa-int-placa' : 'pa-int-interno');
+    entrada.addEventListener('input', () => this._previsualizarInterno(modo));
+    document.getElementById('pa-int-cancelar').addEventListener('click', () => { caja.innerHTML = ''; });
+    document.getElementById('pa-int-form-el').addEventListener('submit', (e) => this._guardarInterno(e, modo));
+    document.getElementById('pa-int-form-el').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    entrada.focus();
+  },
+
+  // Lo que va a pasar, calculado con los datos que ya estan en pantalla. Es
+  // solo para mostrarlo y preguntar: la que decide es la base, que vuelve a
+  // mirar todo al guardar (si entre tanto alguien cambio algo, gana lo que
+  // haya en la base).
+  _planInterno(modo) {
+    const v = this._vehiculoAbierto;
+    const pasar = modo === 'pasar';
+    const placa = pasar ? paNormPlaca(document.getElementById('pa-int-placa').value) : v.placa;
+    const interno = pasar
+      ? paNormInterno(v.raw.interno)
+      : paNormInterno(document.getElementById('pa-int-interno').value);
+    const plan = { placa, interno, destino: null, desvincula: [], internoSinBus: null, ruta: null, rutaHeredada: false, error: null, vacio: false };
+
+    if (!placa || !interno) {
+      plan.vacio = true;
+      plan.error = pasar ? 'Escribe la placa que recibe el interno.' : 'Escribe el interno.';
+      return plan;
+    }
+    if (!/^[A-Z]{3}\d{3}$/.test(placa)) {
+      plan.error = 'La placa va con tres letras y tres números, por ejemplo TRN163.';
+      return plan;
+    }
+    if (!/^\d{1,5}$/.test(interno) || interno === '0') {
+      plan.error = 'El interno va en números, por ejemplo 709.';
+      return plan;
+    }
+    plan.destino = (this._vehiculos || []).find((x) => x.placa === placa) || null;
+    if (plan.destino && plan.destino.vinculado && paNormInterno(plan.destino.raw.interno) === interno) {
+      plan.error = `${placa} ya está vinculada con el interno ${interno}.`;
+      return plan;
+    }
+    plan.desvincula = (this._vehiculos || []).filter((x) =>
+      x.vinculado && x.placa !== placa && paNormInterno(x.raw.interno) === interno);
+    if (plan.destino && plan.destino.vinculado && paNormInterno(plan.destino.raw.interno)) {
+      plan.internoSinBus = paNormInterno(plan.destino.raw.interno);
+    }
+    // Igual que la base: la ruta solo se hereda si la placa no tiene una.
+    const origen = plan.desvincula[0];
+    const rutaPropia = plan.destino ? (plan.destino.raw.nombre_ruta || plan.destino.raw.ruta) : null;
+    const rutaOrigen = origen ? (origen.raw.nombre_ruta || origen.raw.ruta) : null;
+    plan.ruta = rutaPropia || rutaOrigen || null;
+    plan.rutaHeredada = !rutaPropia && !!rutaOrigen;
+    return plan;
+  },
+
+  _resumenInterno(plan) {
+    const lineas = [];
+    if (plan.destino) {
+      lineas.push(`${plan.placa} queda con el interno ${plan.interno}, vinculada y operando`
+        + (plan.rutaHeredada ? `, en la ruta ${plan.ruta} (no tenía ruta).` : '.'));
+    } else {
+      lineas.push(`${plan.placa} no está en la flota: se registra con el interno ${plan.interno}, vinculada y operando`
+        + (plan.ruta ? `, en la ruta ${plan.ruta}.` : '.'));
+    }
+    plan.desvincula.forEach((x) => {
+      lineas.push(`${x.placa} queda desvinculada y sin operar. Conserva el interno ${plan.interno} como historia y el Portal deja de mostrarla.`);
+    });
+    if (!plan.desvincula.length) lineas.push(`Hoy ningún bus vinculado tiene el interno ${plan.interno}: nadie queda desvinculado.`);
+    if (plan.internoSinBus) lineas.push(`El interno ${plan.internoSinBus}, que hoy tiene ${plan.placa}, queda sin bus.`);
+    return lineas;
+  },
+
+  _previsualizarInterno(modo) {
+    const plan = this._planInterno(modo);
+    const caja = document.getElementById('pa-int-resumen');
+    const nuevo = document.getElementById('pa-int-nuevo');
+    nuevo.classList.toggle('hidden', !!(plan.error || plan.destino));
+    if (plan.vacio) { caja.innerHTML = ''; return; }
+    if (plan.error) {
+      caja.innerHTML = `<p class="form-msg aviso">${paEscapeHtml(plan.error)}</p>`;
+      return;
+    }
+    caja.innerHTML = `
+      <div class="callout warn">
+        <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.5"/><path d="M10 6v4.3M10 13v.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <div>
+          <strong>Al guardar</strong>
+          <ul class="pa-int-lista">${this._resumenInterno(plan).map((l) => `<li>${paEscapeHtml(l)}</li>`).join('')}</ul>
+        </div>
+      </div>`;
+  },
+
+  async _guardarInterno(evento, modo) {
+    evento.preventDefault();
+    const msg = document.getElementById('pa-int-msg');
+    msg.textContent = '';
+    msg.className = 'form-msg';
+    const fallar = (texto) => { msg.textContent = texto; msg.className = 'form-msg error'; };
+
+    const plan = this._planInterno(modo);
+    if (plan.error) return fallar(plan.error);
+    const motivo = document.getElementById('pa-int-motivo').value.trim();
+    if (motivo.length < 5) return fallar('Escribe el motivo del cambio: queda en la auditoría.');
+    let vehiculoNuevo = null;
+    if (!plan.destino) {
+      vehiculoNuevo = {
+        clase: document.getElementById('pa-int-clase').value.trim(),
+        marca: document.getElementById('pa-int-marca').value.trim(),
+        modelo: document.getElementById('pa-int-modelo').value.trim(),
+      };
+      if (!vehiculoNuevo.clase && !vehiculoNuevo.marca) {
+        return fallar(`${plan.placa} no está en la flota: escribe al menos la clase o la marca del vehículo.`);
+      }
+    }
+
+    // El paso es serio (un bus deja de aparecer en el Portal), asi que se
+    // pregunta con todo escrito, no con un "¿seguro?".
+    const pregunta = ['Esto va a pasar:', '', ...this._resumenInterno(plan).map((l) => '• ' + l), '', '¿Seguir?'].join('\n');
+    if (!confirm(pregunta)) return;
+
+    const boton = document.getElementById('pa-int-guardar');
+    boton.disabled = true;
+    Loading.show('Guardando el interno…');
+    let r;
+    try {
+      r = await DB.asignarInternoFlota({ placa: plan.placa, interno: plan.interno, motivo, vehiculoNuevo });
+    } catch (err) {
+      boton.disabled = false;
+      Loading.hide();
+      return fallar(paMensajeErrorInterno(err));
+    }
+
+    const partes = [`${r.placa} quedó con el interno ${r.interno}, vinculada y operando`];
+    if ((r.desvinculados || []).length) partes.push(`${r.desvinculados.join(', ')} quedó desvinculada y sin operar`);
+    if (r.interno_sin_bus) partes.push(`el interno ${r.interno_sin_bus} quedó sin bus`);
+    const listo = 'Listo: ' + partes.join('; ') + '.';
+    try {
+      await this.onEnter();
+      const v = (this._vehiculos || []).find((x) => x.placa === r.placa);
+      if (v) this._verDetalle(v);
+      const nuevoMsg = document.getElementById('pa-interno-msg');
+      if (nuevoMsg) { nuevoMsg.textContent = listo; nuevoMsg.className = 'form-msg success'; }
+    } catch (err) {
+      // El cambio ya quedo en la base: lo que fallo fue volver a leer la
+      // lista. Decir "no se pudo" aqui haria que lo intentaran otra vez.
+      msg.textContent = listo + ' No se pudo recargar la lista: recarga la página para verla.';
+      msg.className = 'form-msg aviso';
+    } finally {
+      boton.disabled = false;
+      Loading.hide();
+    }
   },
 
   // ---- Corregir un documento --------------------------------------------
