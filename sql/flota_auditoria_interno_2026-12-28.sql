@@ -42,7 +42,9 @@
 --     en que orden escribe el Portal o quien haga cargas, y un indice asi les
 --     haria fallar la escritura. La regla la cumple la funcion del ERP.
 --
--- Seguro de re-ejecutar.
+-- Seguro de re-ejecutar. OJO: el disparador de aqui lo reemplaza
+-- sql/flota_auditoria_portal_usuario_2026-12-29.sql (dice que coordinador
+-- del Portal hizo cada cambio). Si se vuelve a correr este, correr ese despues.
 -- ============================================================================
 
 begin;

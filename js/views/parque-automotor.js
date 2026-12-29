@@ -220,21 +220,30 @@ function paAuditLineas(f) {
 }
 
 // Quien hizo el cambio. El Portal de Documentos y el enlace del conductor
-// guardan a traves de funciones del servidor, con la llave del servidor: la
-// base sabe que fue el Portal, pero no que coordinador. Para saberlo, el
-// Portal tendria que mandarlo.
+// guardan a traves de funciones del servidor, con la llave del servidor. Desde
+// el 2026-12-29 el Portal le dice a la base que coordinador fue (encabezado
+// x-portal-usuario) y la base guarda su correo y su nombre
+// (sql/flota_auditoria_portal_usuario_2026-12-29.sql). Lo de antes, y lo del
+// enlace del conductor (que no tiene usuario), queda sin persona.
+const PA_AUDIT_PORTAL_DESDE = '29/12/2026';
 function paAuditQuien(f) {
-  if (f.quien_email) return { texto: f.quien_email, nota: '' };
   if (f.quien_rol === 'service_role') {
+    const persona = f.quien_nombre || f.quien_email;
+    if (persona) {
+      return { texto: persona, sub: 'Portal de Documentos', nota: f.quien_nombre && f.quien_email ? f.quien_email : '' };
+    }
     const conductor = f.tabla === 'flota_documentos' && f.accion === 'INSERT'
       && f.cambios && f.cambios.subido_por_conductor === true;
+    if (conductor) return { texto: 'Enlace del conductor', sub: '', nota: 'Lo subió el conductor desde su enlace, que no tiene usuario.' };
     return {
-      texto: conductor ? 'Enlace del conductor' : 'Portal de Documentos',
-      nota: 'El Portal guarda con la llave del servidor y no dice qué persona fue.',
+      texto: 'Portal de Documentos',
+      sub: '',
+      nota: `Antes del ${PA_AUDIT_PORTAL_DESDE} el Portal no decía qué coordinador hacía el cambio.`,
     };
   }
-  if (f.quien_rol === 'authenticated') return { texto: 'Sesión sin correo', nota: '' };
-  return { texto: 'Sistemas (SQL directo)', nota: `Usuario de la base: ${f.quien_rol || 'sin dato'}` };
+  if (f.quien_email) return { texto: f.quien_email, sub: '', nota: '' };
+  if (f.quien_rol === 'authenticated') return { texto: 'Sesión sin correo', sub: '', nota: '' };
+  return { texto: 'Sistemas (SQL directo)', sub: '', nota: `Usuario de la base: ${f.quien_rol || 'sin dato'}` };
 }
 
 function paAuditFecha(iso) {
@@ -270,7 +279,7 @@ function paAuditTablaHtml(filas, { conPlaca = false, internoDe = null } = {}) {
                     : `<span class="pa-audit-antes">${paEscapeHtml(l.antes)}</span> → ${paEscapeHtml(l.despues)}`}</li>`).join('')}
                 </ul>` : ''}
               </td>
-              <td data-label="Quién" class="pa-audit-quien"${quien.nota ? ` title="${paEscapeHtml(quien.nota)}"` : ''}>${paEscapeHtml(quien.texto)}</td>
+              <td data-label="Quién" class="pa-audit-quien"${quien.nota ? ` title="${paEscapeHtml(quien.nota)}"` : ''}>${paEscapeHtml(quien.texto)}${quien.sub ? `<div class="pa-vehiculo-sub muted">${paEscapeHtml(quien.sub)}</div>` : ''}</td>
               <td data-label="Motivo">${f.motivo ? paEscapeHtml(f.motivo) : '<span class="muted">—</span>'}</td>
             </tr>`;
           }).join('')}
@@ -858,7 +867,7 @@ Router.register('parque-automotor', {
       </div>
       <div id="pa-hist-tabla"><p class="empty-note">Cargando el historial…</p></div>
       <p class="empty-note">La historia empieza el día en que se activó la auditoría: lo anterior no quedó guardado en ninguna parte.
-        Lo que se hace desde el Portal de Documentos aparece como «Portal de Documentos»: el Portal guarda con la llave del servidor y no dice qué persona fue.</p>
+        Desde el ${PA_AUDIT_PORTAL_DESDE}, lo que se hace en el Portal de Documentos dice qué coordinador lo hizo; lo de antes aparece solo como «Portal de Documentos».</p>
     `;
     document.getElementById('modal-box').classList.add('modal-wide');
     document.getElementById('modal-backdrop').classList.remove('hidden');
@@ -878,7 +887,7 @@ Router.register('parque-automotor', {
       this._histFilas = filas.map((f) => ({
         f,
         texto: [
-          f.placa, internoDe(f.placa), paAuditTitulo(f), paAuditQuien(f).texto, f.motivo,
+          f.placa, internoDe(f.placa), paAuditTitulo(f), paAuditQuien(f).texto, paAuditQuien(f).sub, f.quien_email, f.motivo,
           ...paAuditLineas(f).map((l) => [l.campo, l.texto, l.antes, l.despues].filter(Boolean).join(' ')),
         ].filter(Boolean).join(' ').toLowerCase(),
       }));

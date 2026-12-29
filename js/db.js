@@ -506,7 +506,7 @@ const DB = {
   // placa queda guardado con la placa NUEVA, y sin la segunda consulta el
   // vehiculo del que salio no mostraria que se lo quitaron.
   async getAuditoriaFlota({ placa = null, limite = 500 } = {}) {
-    const columnas = 'id, creado_en, tabla, accion, placa, documento_id, documento_tipo, cambios, quien_email, quien_rol, motivo, operacion';
+    const columnas = 'id, creado_en, tabla, accion, placa, documento_id, documento_tipo, cambios, quien_email, quien_nombre, quien_rol, motivo, operacion';
     const consulta = () => window.supabaseClient
       .from('kardex_flota_auditoria')
       .select(columnas)
