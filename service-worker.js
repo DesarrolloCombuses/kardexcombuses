@@ -1,6 +1,6 @@
 // Service Worker con caché versionado. Al liberar una nueva versión:
 // 1) subir el número en version.json, 2) actualizar APP_VERSION aquí abajo.
-const APP_VERSION = '1.269.0';
+const APP_VERSION = '1.270.0';
 const CACHE_NAME = `kardex-cache-v${APP_VERSION}`;
 
 const APP_SHELL = [
@@ -35,6 +35,7 @@ const APP_SHELL = [
   'js/informe-fogh06.js',
   'js/visor-documento.js',
   'js/carrusel-fotos.js',
+  'js/guia.js',
   'js/logo-empresa.js',
   'js/views/dashboard.js',
   'js/views/mis-permisos.js',

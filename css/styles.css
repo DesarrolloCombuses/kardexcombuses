@@ -4328,3 +4328,44 @@ label.er-label { display: block; font-size: 0.89rem; }
   .dis-row > .tag,
   .dis-row > button { order: 2; }
 }
+
+/* =====================================================================
+   Recorrido guiado (js/guia.js): un recuadro sobre la parte real de la
+   pantalla y una burbuja que explica. Va por encima de todo, incluido el
+   modal (50) y el visor de fotos (1200).
+   ===================================================================== */
+.guia { position: fixed; inset: 0; z-index: 1300; }
+.guia-bloqueo { position: absolute; inset: 0; }
+.guia-foco {
+  position: fixed; top: 50%; left: 50%; width: 0; height: 0;
+  border-radius: var(--radius); pointer-events: none;
+  box-shadow: 0 0 0 3px var(--blue-600), 0 0 0 6px rgba(15, 138, 79, 0.25), 0 0 0 9999px rgba(10, 20, 40, 0.62);
+}
+.guia--centro .guia-foco { box-shadow: 0 0 0 9999px rgba(10, 20, 40, 0.62); }
+.guia-burbuja {
+  position: fixed; top: 50%; left: 50%;
+  width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto;
+  background: var(--white); color: var(--slate-900);
+  border-radius: var(--radius); box-shadow: var(--shadow-lg);
+  padding: 1rem 1.1rem 0.9rem;
+}
+.guia-avance { height: 3px; background: var(--slate-100); border-radius: 3px; overflow: hidden; margin-bottom: 0.75rem; }
+.guia-avance span { display: block; height: 100%; width: 0; background: var(--blue-600); }
+.guia-paso { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--blue-700); font-variant-numeric: tabular-nums; }
+.guia-titulo { margin: 0.25rem 0 0.45rem; font-size: 1.02rem; line-height: 1.3; color: var(--slate-900); text-wrap: balance; }
+.guia-texto { font-size: 0.88rem; line-height: 1.5; color: var(--slate-600); }
+.guia-texto p { margin: 0 0 0.5rem; }
+.guia-texto ul { margin: 0.1rem 0 0.55rem; padding-left: 1.1rem; display: grid; gap: 0.3rem; }
+.guia-texto strong { color: var(--slate-900); }
+.guia-texto .guia-nota { background: var(--blue-50); color: var(--blue-700); border-radius: var(--radius-sm); padding: 0.45rem 0.65rem; font-size: 0.82rem; }
+.guia-acciones { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.85rem; }
+.guia-espacio { flex: 1; }
+.guia-acciones button:not(.btn-link) { padding: 0.5rem 0.95rem; font-size: 0.85rem; }
+.guia-acciones button[hidden] { display: none; }
+.guia-burbuja button:focus-visible { outline: 2px solid var(--blue-600); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .guia-foco { transition: top 0.35s ease, left 0.35s ease, width 0.35s ease, height 0.35s ease; }
+  .guia-burbuja { transition: top 0.35s ease, left 0.35s ease; }
+  .guia-avance span { transition: width 0.35s ease; }
+}
+.pa-guia-btn { margin-left: 0.35rem; white-space: nowrap; }

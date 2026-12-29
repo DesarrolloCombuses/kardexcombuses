@@ -365,6 +365,10 @@ const PA_COLUMNAS_VEHICULO = [
 // exactamente a quién le faltan es media razón para bajar el archivo.
 const PA_TIPOS_EXPORT = Object.keys(PA_TIPO_LABELS);
 
+// La guia "Ver como funciona" (js/guia.js). Si se le cambia algo de fondo,
+// subir el numero: asi les vuelve a salir sola a quienes ya la vieron.
+const PA_GUIA_ID = 'parque-automotor-v1';
+
 Router.register('parque-automotor', {
   title: 'Parque automotor',
 
@@ -377,6 +381,7 @@ Router.register('parque-automotor', {
       document.getElementById('pa-mostrar-desvinculados').addEventListener('change', () => this._aplicarFiltro());
       document.getElementById('pa-export-btn').addEventListener('click', () => this._exportExcel());
       document.getElementById('pa-historial-btn').addEventListener('click', () => this._verHistorial());
+      document.getElementById('pa-guia-btn').addEventListener('click', () => this._iniciarGuia());
       document.getElementById('pa-tbody').addEventListener('click', (e) => {
         const btnFicha = e.target.closest('.pa-ver-ficha');
         if (btnFicha) { this._verDetalle(this._filasRenderizadas[Number(btnFicha.dataset.idx)]); return; }
@@ -463,6 +468,18 @@ Router.register('parque-automotor', {
     this._llenarFiltroRuta(this._vehiculos);
     this._render();
     this._aplicarFiltro();
+
+    // La primera vez que entra alguien que puede cambiar la flota, la guia
+    // arranca sola: una vez por cuenta y navegador (si la termina o la
+    // salta, no vuelve; queda el boton "Ver como funciona").
+    if (paPuede('editar') && typeof Guia !== 'undefined' && !Guia.vista(PA_GUIA_ID) && !this._guiaAuto) {
+      this._guiaAuto = true;
+      setTimeout(() => {
+        const enPantalla = Router.current === 'parque-automotor'
+          && document.getElementById('modal-backdrop').classList.contains('hidden');
+        if (enPantalla && !Guia.activa()) this._iniciarGuia();
+      }, 400);
+    }
   },
 
   async _abrirDocumento(btn) {
@@ -773,7 +790,7 @@ Router.register('parque-automotor', {
     `;
 
     const documentosHtml = `
-      <div class="detalle-card">
+      <div class="detalle-card" id="pa-docs-card">
         <div class="detalle-card-header"><h4 class="detalle-card-title">Documentos</h4></div>
         <div class="detalle-grid">
           ${Object.keys(PA_TIPO_LABELS).map((tipo) => {
@@ -811,7 +828,7 @@ Router.register('parque-automotor', {
       ${seccionesHtml}
       ${vigenciaHtml}
       ${documentosHtml}
-      <div class="detalle-card">
+      <div class="detalle-card" id="pa-historial-card">
         <div class="detalle-card-header"><h4 class="detalle-card-title">Historial de cambios</h4></div>
         <div id="pa-historial-ficha"><p class="empty-note">Cargando el historial…</p></div>
       </div>
@@ -923,6 +940,184 @@ Router.register('parque-automotor', {
       : `<p class="empty-note">${todas.length ? 'Ningún cambio coincide con la búsqueda.' : 'Todavía no hay cambios registrados.'}</p>`;
   },
 
+  // ---- Guia "Ver como funciona" -------------------------------------------
+  //
+  // Recorre la pantalla real: la lista, la ficha de un bus de ejemplo, el
+  // formulario del interno (abierto, sin escribir nada) y el historial. La
+  // guia no deja tocar nada mientras dura, asi que no se puede guardar un
+  // cambio por error. Quien solo ve recibe la misma guia sin los pasos de
+  // cambiar el interno.
+
+  // El bus de ejemplo: el primero de la lista que se ve, para que la ficha
+  // que se abre sea la del boton que se acaba de senalar.
+  _guiaEjemplo() {
+    const filas = this._filasRenderizadas || [];
+    return filas[0] || (this._vehiculos || []).find((v) => v.vinculado) || (this._vehiculos || [])[0] || null;
+  },
+
+  // Deja abierta la ficha del ejemplo, con el formulario del interno abierto
+  // en `form` ('pasar' / 'cambiar') o cerrado (null). Se puede llamar las
+  // veces que sea: con "Anterior" se vuelve a pasar por aqui.
+  _guiaFicha(v, form) {
+    const modalAbierto = !document.getElementById('modal-backdrop').classList.contains('hidden');
+    const esEsta = modalAbierto && this._vehiculoAbierto && this._vehiculoAbierto.placa === v.placa
+      && document.getElementById('pa-interno-card');
+    if (!esEsta) {
+      this._verDetalle(v);
+      this._guiaAbrioModal = true;
+    }
+    const caja = document.getElementById('pa-interno-form');
+    if (!caja) return;
+    if (!form) {
+      caja.innerHTML = '';
+    } else if (!document.getElementById('pa-int-form-el') || caja.dataset.guiaModo !== form) {
+      this._abrirFormInterno(form, { enfocar: false });
+      caja.dataset.guiaModo = form;
+    }
+  },
+
+  // Cierra lo que abrio la guia; lo que ya estaba abierto no lo toca.
+  _guiaSinFicha() {
+    if (!this._guiaAbrioModal) return;
+    this._guiaAbrioModal = false;
+    const caja = document.getElementById('pa-interno-form');
+    if (caja) caja.innerHTML = '';
+    if (!document.getElementById('modal-backdrop').classList.contains('hidden')) {
+      document.getElementById('modal-close').click();
+    }
+  },
+
+  _pasosGuia() {
+    const editar = paPuede('editar');
+    const docs = paPuedeEditarDocs();
+    const seccion = () => document.querySelector('[data-view="parque-automotor"]');
+    const ej = this._guiaEjemplo();
+    const interno = ej ? paNormInterno(ej.raw.interno) : '';
+    const modo = ej && ej.vinculado && interno ? 'pasar' : 'cambiar';
+    const placaHtml = ej ? paEscapeHtml(ej.placa) : '';
+    const internoHtml = paEscapeHtml(interno);
+    const conFicha = (form) => () => this._guiaFicha(ej, form);
+    const sinFicha = () => this._guiaSinFicha();
+
+    return [
+      {
+        titulo: 'Así funciona el Parque automotor',
+        antes: sinFicha,
+        html: `<p>Aquí está toda la flota: cada bus con su interno, si está vinculado y cómo van sus documentos.</p>
+          <p>${editar
+            ? 'Tu cuenta puede <strong>ver y editar</strong>. En un minuto te muestro qué puedes cambiar, cómo se hace y dónde queda registrado.'
+            : 'Tu cuenta puede <strong>consultar</strong> la flota y su historial. Te muestro dónde está cada cosa.'}</p>
+          <p class="guia-nota">Es solo un recorrido: lo que abra la guía no guarda nada.</p>`,
+      },
+      {
+        el: () => seccion().querySelector('.cards'),
+        titulo: 'La flota de un vistazo',
+        antes: sinFicha,
+        html: '<p>Cuántos vehículos están vinculados, cuántos tienen algún documento vencido y cuántos vencen en los próximos 30 días.</p>',
+      },
+      {
+        el: () => seccion().querySelector('.toolbar'),
+        titulo: 'Buscar y filtrar',
+        antes: sinFicha,
+        html: `<p>Busca por <strong>placa o interno</strong> y filtra por documento, estado o ruta.</p>
+          <p>Los buses desvinculados no salen en la lista: marca «Mostrar desvinculados» para verlos. «Descargar Excel» baja lo que estés viendo.</p>`,
+      },
+      {
+        el: () => {
+          const btn = document.querySelector('#pa-tbody .pa-ver-ficha');
+          return btn ? btn.closest('tr') : null;
+        },
+        titulo: 'La ficha de cada bus',
+        antes: sinFicha,
+        html: '<p>Con <strong>«Ver ficha»</strong> abres todo lo de un vehículo: su interno, sus datos, sus documentos y su historial.</p>',
+      },
+      ej && {
+        el: () => document.getElementById('pa-interno-card'),
+        titulo: 'Interno y vinculación',
+        antes: conFicha(null),
+        html: `<p>Abrí la ficha de <strong>${placaHtml}</strong> como ejemplo. Aquí ves su interno, si está vinculado y operando, y qué otras placas han tenido ese mismo interno.</p>
+          ${editar ? '' : '<p>Cambiar el interno lo hace quien tiene el permiso de editar en Parque automotor.</p>'}`,
+      },
+      editar && ej && {
+        el: () => document.querySelector('#pa-interno-card .pa-interno-acciones'),
+        titulo: 'Lo que puedes cambiar',
+        antes: conFicha(null),
+        html: `<ul>
+            ${modo === 'pasar' ? `<li><strong>Pasar el interno a otra placa</strong>: cuando un bus reemplaza a otro, el ${internoHtml} se va para el bus nuevo.</li>` : ''}
+            <li><strong>${ej.vinculado ? 'Cambiar el interno de esta placa' : 'Vincular esta placa con un interno'}</strong>: cuando el número está mal o le toca otro.</li>
+          </ul>
+          <p>La <strong>placa nunca cambia</strong>: es la identidad del vehículo y de sus documentos. Lo que se mueve es el interno.</p>`,
+      },
+      editar && ej && {
+        el: () => document.getElementById('pa-int-form-el'),
+        titulo: 'Cómo se hace el cambio',
+        antes: conFicha(modo),
+        html: modo === 'pasar'
+          ? `<p>Escribe la <strong>placa que recibe</strong> el interno y el <strong>motivo</strong>, que es obligatorio. Mientras escribes, el formulario te dice qué va a pasar:</p>
+            <ul>
+              <li>${placaHtml} queda <strong>desvinculado y sin operar</strong>, y conserva el ${internoHtml} como historia.</li>
+              <li>La otra placa queda <strong>vinculada y operando</strong> con el ${internoHtml}, y si no tiene ruta toma la de ${placaHtml}.</li>
+              <li>Si esa placa no está en la flota, se registra: te pide clase, marca y modelo.</li>
+            </ul>`
+          : `<p>Escribe el <strong>interno</strong> y el <strong>motivo</strong>, que es obligatorio. Mientras escribes, el formulario te dice qué va a pasar.</p>
+            <p>Si otro bus tiene ese interno, ese bus queda <strong>desvinculado y sin operar</strong>: nunca quedan dos buses vinculados con el mismo interno.</p>`,
+      },
+      editar && ej && {
+        el: () => document.getElementById('pa-int-guardar'),
+        titulo: 'Nada cambia sin que confirmes',
+        antes: conFicha(modo),
+        html: `<p>Al guardar te muestra el resumen y te pregunta otra vez. Si dices que no, no cambia nada.</p>
+          <p>Si cambias de idea antes, «Cancelar» cierra el formulario.</p>`,
+      },
+      ej && {
+        el: () => document.getElementById('pa-docs-card'),
+        titulo: 'Documentos',
+        antes: conFicha(null),
+        html: docs
+          ? '<p>El <strong>ojo</strong> abre el archivo. El <strong>lápiz</strong> registra o actualiza un documento: la fecha de vencimiento y el archivo.</p>'
+          : '<p>El <strong>ojo</strong> abre el archivo de cada documento.</p>',
+      },
+      ej && {
+        el: () => document.getElementById('pa-historial-card'),
+        titulo: 'Todo queda auditado',
+        antes: conFicha(null),
+        html: `<p>Cada cambio de este bus queda aquí, lo haga quien lo haga: alguien desde el ERP o un coordinador desde el Portal de Documentos.</p>
+          <ul>
+            <li><strong>Cuándo</strong> fue y <strong>quién</strong> lo hizo.</li>
+            <li><strong>Qué había antes</strong> y qué quedó.</li>
+            <li>El <strong>motivo</strong>, en los cambios de interno.</li>
+          </ul>
+          <p>Desde el ERP nadie puede borrar ni corregir este historial.</p>`,
+      },
+      {
+        el: () => document.getElementById('pa-historial-btn'),
+        titulo: 'El historial de toda la flota',
+        antes: sinFicha,
+        html: '<p>Aquí están los cambios de todos los buses juntos. Búscalos por placa, interno, persona o motivo, o mira solo los cambios de interno.</p>',
+      },
+      {
+        el: () => document.getElementById('pa-guia-btn'),
+        titulo: 'Eso es todo',
+        antes: sinFicha,
+        html: '<p>Cuando quieras repasarlo, vuelve a abrir esta guía con <strong>«Ver cómo funciona»</strong>.</p>',
+      },
+    ];
+  },
+
+  _iniciarGuia() {
+    // Si js/guia.js no llego a cargar (cache del service worker), que lo
+    // diga en vez de que el boton no haga nada.
+    if (typeof Guia === 'undefined') {
+      alert('La guía no alcanzó a cargar en este navegador. Recarga la página e inténtalo de nuevo.');
+      return;
+    }
+    Guia.iniciar({
+      id: PA_GUIA_ID,
+      pasos: this._pasosGuia(),
+      alSalir: () => this._guiaSinFicha(),
+    });
+  },
+
   // ---- Interno y vinculacion ----------------------------------------------
   //
   // La placa no se cambia nunca: es la llave del vehiculo y de sus
@@ -962,7 +1157,7 @@ Router.register('parque-automotor', {
       </div>`;
   },
 
-  _abrirFormInterno(modo) {
+  _abrirFormInterno(modo, { enfocar = true } = {}) {
     const v = this._vehiculoAbierto;
     const caja = document.getElementById('pa-interno-form');
     if (!v || !caja) return;
@@ -1004,6 +1199,7 @@ Router.register('parque-automotor', {
     entrada.addEventListener('input', () => this._previsualizarInterno(modo));
     document.getElementById('pa-int-cancelar').addEventListener('click', () => { caja.innerHTML = ''; });
     document.getElementById('pa-int-form-el').addEventListener('submit', (e) => this._guardarInterno(e, modo));
+    if (!enfocar) return;
     document.getElementById('pa-int-form-el').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     entrada.focus();
   },
