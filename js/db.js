@@ -3371,6 +3371,64 @@ const DB = {
     return data || { ok: false, motivo: 'sin_respuesta' };
   },
 
+  // ---- La citación por correo (v1.271.0, sql/pd_correo_citacion_2026-12-29.sql) ----
+  // A qué correo saldría. Viene TAPADO: el correo entero solo lo usa el
+  // servidor, que es quien lo manda.
+  async getCorreoProceso(procesoId) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_correo_de', { p_proceso_id: procesoId });
+    if (error) throw error;
+    return data || { ok: false, motivo: 'sin_respuesta' };
+  },
+
+  // El Word revisado va al bucket del proceso, en notificaciones/. Las
+  // policies del bucket ya dejan subir a quien agrega o edita procesos. Se
+  // sube ANTES de crear la notificacion (con un nombre al azar), para que una
+  // subida fallida no deje un link a medias.
+  async subirCitacionNotificacion(procesoId, idArchivo, blob) {
+    const ruta = `notificaciones/${procesoId}/${idArchivo}.docx`;
+    const { error } = await window.supabaseClient.storage
+      .from('procesos-disciplinarios')
+      .upload(ruta, blob, {
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        upsert: false,
+      });
+    if (error) throw error;
+    return ruta;
+  },
+
+  // El link firmado con el que la persona descarga. Con `download` el
+  // navegador lo baja con ese nombre en vez de intentar abrirlo.
+  async firmarCitacionNotificacion(ruta, segundos, nombreDescarga) {
+    const { data, error } = await window.supabaseClient.storage
+      .from('procesos-disciplinarios')
+      .createSignedUrl(ruta, segundos, { download: nombreDescarga || true });
+    if (error) throw error;
+    return data.signedUrl;
+  },
+
+  async adjuntarArchivoNotificacion(id, { ruta, nombre, url, expira, huella, bytes }) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_notificacion_adjuntar', {
+        p_id: id, p_ruta: ruta, p_nombre: nombre, p_url: url,
+        p_url_expira: expira, p_huella: huella, p_bytes: bytes,
+      });
+    if (error) throw error;
+    return data;
+  },
+
+  // El servidor pone el destinatario, el link y el vencimiento ({{LINK}} y
+  // {{VENCE}} en el html) y lo manda al webhook de Pabbly que está en el
+  // Vault. Ver el encabezado del SQL.
+  async notificarCorreoProceso(id, asunto, html, texto) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_notificar_correo', {
+        p_id: id, p_asunto: asunto, p_html: html, p_texto: texto,
+      });
+    if (error) throw error;
+    return data;
+  },
+
   // ---------------------------------------------------------------
   // Videos del manual (modulo Ayuda)
   //
@@ -3437,6 +3495,14 @@ const DB = {
   async pdPublicaIdentificar(token, cedula) {
     const { data, error } = await window.supabaseClient
       .rpc('kardex_pd_publica_identificar', { p_token: token, p_cedula: cedula });
+    if (error) throw error;
+    return data;
+  },
+
+  // El link firmado del Word. Mismo candado que el documento: token + cédula.
+  async pdPublicaArchivo(token, cedula) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_publica_archivo', { p_token: token, p_cedula: cedula });
     if (error) throw error;
     return data;
   },

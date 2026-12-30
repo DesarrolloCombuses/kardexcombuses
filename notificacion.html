@@ -55,6 +55,9 @@
     .nt-doc-marco iframe { display: block; width: 100%; border: 0; min-height: 320px; }
     .nt-doc-cargando { padding: 1.5rem; color: var(--slate-500); font-size: 0.9rem; }
 
+    .nt-descarga { margin: 0 0 1.3rem; }
+    .nt-descarga-ayuda { margin: 0.5rem 0 0; font-size: 0.82rem; line-height: 1.45; color: var(--slate-500); }
+
     .nt-acciones-doc { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1.5rem; }
     .nt-acciones-doc .btn-secondary { flex: 1 1 auto; }
 
@@ -125,6 +128,14 @@
     <div class="pp-card hidden" id="nt-paso-doc">
       <h2 id="nt-doc-titulo">Documento</h2>
       <div class="nt-yo" id="nt-yo"></div>
+
+      <!-- La citacion que llega por correo trae el Word oficial. Se descarga
+           con un link firmado que solo entrega el servidor, con la cedula. -->
+      <div class="nt-descarga hidden" id="nt-descarga">
+        <button type="button" class="btn-block" id="nt-descargar-word"><span>Descargar la citación (Word)</span></button>
+        <p class="nt-descarga-ayuda">Es el documento oficial. Para abrirlo en el celular sirve Word, Google Docs o una aplicación parecida.</p>
+        <p id="nt-msg-descarga" class="form-msg"></p>
+      </div>
 
       <div class="nt-doc-marco" id="nt-doc-marco">
         <p class="nt-doc-cargando" id="nt-doc-cargando">Cargando el documento…</p>

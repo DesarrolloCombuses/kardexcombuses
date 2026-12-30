@@ -100,6 +100,7 @@ const NotificacionPublica = {
       document.getElementById('nt-form-firma').classList.remove('hidden');
     });
     document.getElementById('nt-guardar-copia').addEventListener('click', () => this._guardarCopia());
+    document.getElementById('nt-descargar-word').addEventListener('click', () => this._descargarWord());
   },
 
   // QUE DICE LA FIRMA, QUE NO ES LO MISMO EN LOS TRES DOCUMENTOS
@@ -214,6 +215,11 @@ const NotificacionPublica = {
 
     this._mostrar('nt-paso-doc');
     this._pintarDocumento(r.html);
+    // Solo la citación que salió por correo trae el Word. Se muestra también
+    // después de firmar: es el documento que la persona tiene que conservar.
+    document.getElementById('nt-descarga').classList.toggle('hidden', !r.tiene_archivo);
+    document.getElementById('nt-msg-descarga').textContent = '';
+    this._cerrada = !!(r.firmada_at || r.rechazada_at);
 
     // Si ya firmó o ya se negó, se muestra el documento pero no se vuelve a
     // pedir la firma: una firma que se puede repetir no prueba nada.
@@ -318,6 +324,61 @@ const NotificacionPublica = {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
+
+  // El Word oficial. El link firmado lo da el servidor solo con el token Y la
+  // cédula, y cuenta la descarga. Se baja como archivo (el servidor lo manda
+  // como adjunto): no se abre nada dentro de esta página.
+  async _descargarWord() {
+    if (this._bajando || !this._cedula) return;
+    const msg = document.getElementById('nt-msg-descarga');
+    const boton = document.getElementById('nt-descargar-word');
+    this._bajando = true;
+    boton.disabled = true;
+    msg.className = 'form-msg';
+    msg.textContent = 'Preparando la descarga…';
+    try {
+      let r;
+      try {
+        r = await DB.pdPublicaArchivo(this._token, this._cedula);
+      } catch (err) {
+        msg.className = 'form-msg error';
+        msg.textContent = 'No pudimos preparar la descarga. Revisa tu conexión e intenta de nuevo.';
+        return;
+      }
+      if (!r || !r.ok) {
+        if (r && r.motivo === 'link_no_valido') {
+          this._aviso('Este link ya no sirve',
+            'Venció o Gestión Humana lo reemplazó. Busca el mensaje más reciente que te enviaron, o pídeles el nuevo.');
+          return;
+        }
+        msg.className = 'form-msg error';
+        msg.textContent = r && r.motivo === 'archivo_vencido'
+          ? 'El Word ya no está disponible para descargar. Pídele a Gestión Humana que te lo envíe de nuevo '
+            + 'o que te lo entregue en físico. El documento sigue acá abajo para leerlo.'
+          : 'Este documento no tiene un Word para descargar. Puedes leerlo acá abajo y guardar una copia.';
+        return;
+      }
+      // Solo un link firmado del almacenamiento de la empresa: lo que no sea
+      // eso no se abre, venga de donde venga.
+      if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/sign\//.test(String(r.url || ''))) {
+        msg.className = 'form-msg error';
+        msg.textContent = 'No pudimos preparar la descarga. Avísale a Gestión Humana.';
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = r.url;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      msg.className = 'form-msg success';
+      msg.textContent = 'Listo: busca el archivo en las descargas de tu celular.'
+        + (this._cerrada ? '' : ' Después firma el recibido aquí abajo.');
+    } finally {
+      this._bajando = false;
+      boton.disabled = false;
+    }
   },
 
   async _firmar() {

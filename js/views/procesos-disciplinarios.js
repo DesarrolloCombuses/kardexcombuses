@@ -1707,6 +1707,17 @@ Router.register('procesos-disciplinarios', {
 
       <div class="modal-section">
         <h3 class="modal-section-title">Notificación por link</h3>
+        <!-- El correo lleva la citación que Gestión Humana ya revisó en Word,
+             no la que arma el ERP: esa sale con el párrafo de las cláusulas en
+             amarillo, que se completa a mano. -->
+        <div class="pd-correo">
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center">
+            <button type="button" class="btn-primary" id="pd-citacion-correo">Enviar la citación por correo</button>
+            <input type="file" id="pd-correo-input" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden" />
+          </div>
+          <p class="muted pd-correo-ayuda">Se sube la citación <strong>ya revisada en Word</strong>: la del botón «Citación a descargos (Word)», con las cláusulas completas y sin nada en amarillo. El correo lleva ese texto y un botón para descargar el Word; la persona lo abre con su cédula y firma el recibido.</p>
+          <p class="muted pd-correo-destino" id="pd-correo-destino">Buscando el correo de la persona…</p>
+        </div>
         <p class="muted" style="margin:0 0 0.7rem">Al celular le llega un mensaje que no cuenta de qué se trata, con un link. Lo abre con su cédula, lee el documento y firma ahí mismo. Queda la hora del servidor, el aparato y la huella del documento exacto que vio.</p>
         <!-- Firmar el acta por link NO es rendir descargos por link: la
              diligencia del Art. 106 es presencial y la conduce quien la
@@ -1820,6 +1831,19 @@ Router.register('procesos-disciplinarios', {
     document.querySelectorAll('[data-pd-notificar]').forEach((b) => {
       b.addEventListener('click', () => this._notificar(p, b.dataset.pdNotificar));
     });
+    // El selector de archivo se abre DENTRO del clic, sin nada en medio: si
+    // antes hubiera una consulta o un confirm(), el navegador ya no lo
+    // considera un gesto de la persona y no abre la ventana.
+    const inputCorreo = document.getElementById('pd-correo-input');
+    document.getElementById('pd-citacion-correo').addEventListener('click', () => {
+      inputCorreo.value = '';
+      inputCorreo.click();
+    });
+    inputCorreo.addEventListener('change', () => {
+      const archivo = inputCorreo.files && inputCorreo.files[0];
+      inputCorreo.value = '';
+      if (archivo) this._enviarCitacionCorreo(p, archivo);
+    });
     const verInforme = document.getElementById('pd-ver-informe');
     if (verInforme) {
       verInforme.addEventListener('click', () => {
@@ -1847,6 +1871,7 @@ Router.register('procesos-disciplinarios', {
     this._toggleSuspension();
     this._cargarAnexosOrigen(p);
     this._cargarNotificaciones(p);
+    this._cargarCorreoDestino(p);
   },
 
   // Archivos que la hoja menciona pero que no se pudieron traer: viven en el
@@ -2297,6 +2322,14 @@ Router.register('procesos-disciplinarios', {
 
       const envio = this._etiquetaEnvio(n);
       const viva = !n.firmada_at && !n.rechazada_at && !n.anulada_at && !n.vencida;
+      // Lo que cuenta es si bajó el Word, no que estuviera disponible.
+      let archivo = '';
+      if (n.tiene_archivo) {
+        archivo = n.archivo_descargas > 0
+          ? `Descargó el Word ${n.archivo_descargas === 1 ? 'una vez' : `${n.archivo_descargas} veces`}`
+            + (n.archivo_primera_descarga_at ? ` (la primera, el ${pdEsc(pdFechaHoraBogota(n.archivo_primera_descarga_at))})` : '') + '.'
+          : 'Todavía no ha descargado el Word.';
+      }
 
       return `<div class="pd-notif">
         <div class="pd-notif-cab">
@@ -2306,6 +2339,7 @@ Router.register('procesos-disciplinarios', {
         </div>
         <p class="pd-notif-detalle">${detalle}</p>
         <p class="pd-notif-envio">${envio}</p>
+        ${archivo ? `<p class="pd-notif-envio">${archivo}</p>` : ''}
         <div class="pd-notif-acciones">
           ${viva ? `<button type="button" class="btn-primary btn-sm" data-pd-wa="${pdEsc(n.token)}">Mandar por WhatsApp</button>` : ''}
           ${viva ? `<button type="button" class="btn-secondary btn-sm" data-pd-copiar="${pdEsc(n.token)}">Copiar el link</button>` : ''}
@@ -2329,17 +2363,51 @@ Router.register('procesos-disciplinarios', {
     });
   },
 
-  // Por dónde salió, y si salió. El celular viene tapado desde el servidor.
+  // Por dónde salió, y si salió. El destino viene tapado desde el servidor.
+  // Con el correo una notificación puede tener envíos por dos canales: se
+  // muestra el último de cada uno. `envios` no existe si la base todavía no
+  // tiene sql/pd_correo_citacion_2026-12-29.sql: entonces, el último envío.
   _etiquetaEnvio(n) {
-    if (!n.canal) return 'No quedó registro del envío. El link sirve igual: cópialo y mándalo.';
-    const donde = n.destino_tapado ? ` al ${pdEsc(n.destino_tapado)}` : '';
-    const fuente = n.destino_fuente === 'agenda' ? ' (el número que confirmó en el biométrico)'
-      : n.destino_fuente === 'hoja_de_vida' ? ' (el número de la hoja de vida, puede estar viejo)' : '';
-    if (n.envio_estado === 'aceptado') return `WhatsApp enviado${donde}${fuente}.`;
-    if (n.envio_estado === 'entregado') return `WhatsApp entregado${donde}${fuente}.`;
-    if (n.envio_estado === 'leido') return `WhatsApp leído${donde}${fuente}.`;
-    if (n.envio_estado === 'encolado') return `WhatsApp en camino${donde}${fuente}. Todavía no hay confirmación.`;
-    return `No se pudo enviar por WhatsApp${donde}: ${pdEsc(n.envio_error || 'sin detalle')} `
+    const sinRegistro = 'No quedó registro del envío. El link sirve igual: cópialo y mándalo.';
+    if (!Array.isArray(n.envios)) {
+      return this._etiquetaUnEnvio({ canal: n.canal, estado: n.envio_estado, destino_tapado: n.destino_tapado,
+        destino_fuente: n.destino_fuente, error: n.envio_error }) || sinRegistro;
+    }
+    const vistos = new Set();
+    const lineas = [];
+    n.envios.forEach((e) => {   // vienen del más nuevo al más viejo
+      if (!e || vistos.has(e.canal)) return;
+      vistos.add(e.canal);
+      const linea = this._etiquetaUnEnvio(e);
+      if (linea) lineas.push(linea);
+    });
+    return lineas.length ? lineas.join('<br>') : sinRegistro;
+  },
+
+  _etiquetaUnEnvio(e) {
+    if (!e.canal) return '';
+    // '(sin correo)' es lo que guarda la base cuando no había a dónde mandarlo.
+    const tapado = e.destino_tapado && !String(e.destino_tapado).startsWith('(') ? pdEsc(e.destino_tapado) : '';
+    if (e.canal === 'correo') {
+      const a = tapado ? ` a ${tapado}` : '';
+      const fuente = e.destino_fuente === 'expediente' ? ' (el correo del expediente, puede estar viejo)'
+        : e.destino_fuente === 'hoja_de_vida' ? ' (el de la hoja de vida)' : '';
+      // Pabbly contesta que RECIBIÓ el pedido. Que el correo llegó a la
+      // bandeja no lo confirma nadie: decir "entregado" sería inventarlo.
+      if (['aceptado', 'entregado', 'leido'].includes(e.estado)) {
+        return `Correo enviado${a}${fuente}: Pabbly lo recibió para mandarlo. Que llegó a la bandeja no lo confirma nadie; lo que sí queda es si abre el link.`;
+      }
+      if (e.estado === 'encolado') return `Correo en camino${a}${fuente}. Todavía no hay confirmación de Pabbly.`;
+      return `No se pudo enviar el correo${a}: ${pdEsc(e.error || 'sin detalle')} Copia el link y mándalo tú.`;
+    }
+    const donde = tapado ? ` al ${tapado}` : '';
+    const fuente = e.destino_fuente === 'agenda' ? ' (el número que confirmó en el biométrico)'
+      : e.destino_fuente === 'hoja_de_vida' ? ' (el número de la hoja de vida, puede estar viejo)' : '';
+    if (e.estado === 'aceptado') return `WhatsApp enviado${donde}${fuente}.`;
+    if (e.estado === 'entregado') return `WhatsApp entregado${donde}${fuente}.`;
+    if (e.estado === 'leido') return `WhatsApp leído${donde}${fuente}.`;
+    if (e.estado === 'encolado') return `WhatsApp en camino${donde}${fuente}. Todavía no hay confirmación.`;
+    return `No se pudo enviar por WhatsApp${donde}: ${pdEsc(e.error || 'sin detalle')} `
       + 'Copia el link y mándalo tú.';
   },
 
@@ -2556,6 +2624,423 @@ Router.register('procesos-disciplinarios', {
     }
 
     await this._cargarNotificaciones(p);
+  },
+
+  // ---- La citación por CORREO (v1.271.0) -----------------------------------
+  // Va el Word que subió Gestión Humana, ya revisado. El correo y la página
+  // del link llevan el texto de ESE Word (no el de PD_DOCS, que dice otra
+  // cosa), y la página deja descargarlo con la cédula. A qué correo sale lo
+  // decide la base, no esta pantalla. Ver sql/pd_correo_citacion_2026-12-29.sql.
+  _TOPE_WORD: 25 * 1024 * 1024,
+  // El link firmado del Word dura más que el de la notificación (30 días):
+  // la base no lo acepta si vence antes.
+  _DIAS_ARCHIVO: 31,
+  _NOMBRE_WORD: 'Citacion_a_descargos_COMBUSES.docx',
+  _TITULO_CORREO: 'Citación a diligencia de descargos',
+
+  // Al abrir la ficha: a dónde saldría, antes de que alguien suba el Word
+  // para nada.
+  async _cargarCorreoDestino(p) {
+    const linea = document.getElementById('pd-correo-destino');
+    if (!linea) return;
+    this._correoPara = p.id;
+    let d;
+    try {
+      d = await DB.getCorreoProceso(p.id);
+    } catch (err) {
+      if (this._correoPara !== p.id || !document.getElementById('pd-correo-destino')) return;
+      linea.textContent = /42501|permiso/i.test(String(err.message || err))
+        ? 'Tu cuenta no puede ver a qué correo saldría la citación.'
+        : 'No se pudo averiguar el correo de la persona.';
+      return;
+    }
+    if (this._correoPara !== p.id || !document.getElementById('pd-correo-destino')) return;
+    if (d && d.ok) {
+      linea.innerHTML = `Saldría a <strong>${pdEsc(d.tapado)}</strong> (${d.fuente === 'expediente'
+        ? 'el correo que quedó en el expediente' : 'el correo de la hoja de vida'}).`;
+      return;
+    }
+    linea.textContent = this._porQueNoCorreo(d);
+    linea.classList.add('pd-correo-no');
+    const boton = document.getElementById('pd-citacion-correo');
+    if (boton) {
+      boton.disabled = true;
+      boton.title = 'Esta persona no tiene un correo al que se le pueda mandar';
+    }
+  },
+
+  _porQueNoCorreo(d) {
+    const donde = d && d.fuente === 'expediente' ? 'el que quedó en el expediente' : 'el de la hoja de vida';
+    const tapado = d && d.tapado ? ` (${d.tapado}, ${donde})` : '';
+    switch (d && d.motivo) {
+      case 'sin_correo':
+        return 'Esta persona no tiene correo ni en la hoja de vida ni en el expediente. '
+          + 'Cárgaselo en Empleados y vuelve a abrir la ficha.';
+      case 'correo_invalido':
+        return `El correo de esta persona está mal escrito${tapado}. Corrígelo en Empleados y vuelve a abrir la ficha.`;
+      case 'correo_compartido': {
+        const otros = Number(d.otros) || 1;
+        return `El correo de esta persona${tapado} también lo ${otros === 1 ? 'tiene otra persona activa' : `tienen otras ${otros} personas activas`} `
+          + 'en su hoja de vida: la citación le podría llegar a alguien más, así que no se manda. '
+          + 'Corrige el correo en Empleados, o notifícala por WhatsApp o en físico.';
+      }
+      case 'sin_cedula':
+        return 'Este proceso no tiene la cédula de la persona: sin ella no se sabe su correo ni se abre el link.';
+      case 'proceso_no_existe':
+        return 'El proceso ya no existe. Recarga la pantalla.';
+      default:
+        return 'No se pudo averiguar el correo de la persona.';
+    }
+  },
+
+  // El recuadro con la fecha va arriba en el correo. Sale del proceso, pero
+  // solo si el Word dice la misma fecha: un correo con una fecha arriba y otra
+  // en el texto de la citación es peor que uno sin recuadro.
+  _citaDelCorreo(p, leido, avisos) {
+    const F = window.FechasProceso;
+    const iso = String(p.fecha_citacion || '').slice(0, 10);
+    if (!iso || !F || !F.textoCorto(iso)) {
+      avisos.push('El proceso no tiene la fecha de la diligencia: el correo no lleva el recuadro con la fecha '
+        + '(la fecha va en el texto del Word).');
+      return { cita: '', pasada: false };
+    }
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/\s+/g, ' ');
+    if (!norm(leido.textoPlano).includes(norm(F.textoCorto(iso)))) {
+      avisos.push(`La fecha de la diligencia que tiene el proceso (${F.texto(iso)}) no aparece en el Word. `
+        + 'El correo no lleva el recuadro con la fecha: revisa cuál de las dos es la buena antes de enviar.');
+      return { cita: '', pasada: false };
+    }
+    const hora = window.DatosCitacion ? DatosCitacion.horaColombiana(p.hora_citacion) : '';
+    return {
+      cita: F.texto(iso) + (hora ? ` a las ${hora}` : ''),
+      pasada: iso < AgendaDiligencias.hoyIso(),
+      fecha: F.texto(iso),
+    };
+  },
+
+  _fechaCortaBogota(fecha) {
+    return fecha.toLocaleDateString('es-CO', {
+      timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric',
+    });
+  },
+
+  async _huellaArchivo(buf) {
+    const h = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  },
+
+  async _enviarCitacionCorreo(p, archivo) {
+    if (this._enviandoCorreo) return;
+    this._enviandoCorreo = true;
+    let cargando = false;
+    const cargar = (m) => {
+      if (cargando) Loading.setMessage(m);
+      else { Loading.show(m); cargando = true; }
+    };
+    const soltar = () => {
+      if (cargando) { Loading.hide(); cargando = false; }
+    };
+    try {
+      await this._enviarCitacionCorreoPasos(p, archivo, cargar, soltar);
+    } finally {
+      soltar();
+      this._enviandoCorreo = false;
+    }
+  },
+
+  async _enviarCitacionCorreoPasos(p, archivo, cargar, soltar) {
+    if (typeof CorreoCitacion === 'undefined') {
+      alert('No cargó la parte del ERP que arma el correo. Recarga la página (Ctrl+F5) e intenta de nuevo.');
+      return;
+    }
+    if (!/\.docx$/i.test(archivo.name || '')) {
+      alert('Tiene que ser el Word (.docx). Si lo tienes en .doc o en PDF, ábrelo en Word y guárdalo '
+        + 'como «Documento de Word (.docx)».');
+      return;
+    }
+    if (archivo.size > this._TOPE_WORD) {
+      alert(`El Word pesa ${pdPeso(archivo.size)} y el tope es 25 MB. Reduce las fotos del anexo `
+        + '(en Word: Archivo › Comprimir imágenes) y vuelve a subirlo.');
+      return;
+    }
+
+    // 1. A dónde sale. Se vuelve a preguntar aunque la ficha ya lo diga: el
+    //    correo pudo cambiar mientras estaba abierta.
+    cargar('Revisando el correo de la persona…');
+    let dest;
+    try {
+      dest = await DB.getCorreoProceso(p.id);
+    } catch (err) {
+      soltar();
+      alert(/42501|permiso/i.test(String(err.message || err))
+        ? 'Tu cuenta no tiene permiso para ver los datos de contacto de los procesos.'
+        : 'No se pudo averiguar el correo de la persona: ' + pdMensajeError(err));
+      return;
+    }
+    if (!dest || !dest.ok) {
+      soltar();
+      alert(this._porQueNoCorreo(dest));
+      return;
+    }
+
+    // 2. Que sea la citación de ESTA persona y que esté terminada.
+    cargar('Leyendo el Word…');
+    let leido;
+    try {
+      leido = await CorreoCitacion.leerDocx(archivo);
+    } catch (err) {
+      soltar();
+      alert('No se pudo leer el Word: ' + (err.message || err)
+        + '\n\nRevisa que sea un .docx que abra bien en Word.');
+      return;
+    }
+    soltar();
+    const problemas = CorreoCitacion.verificar(leido, { cedula: p.empleado_cedula, nombre: p.empleado_nombre });
+    if (problemas.length) {
+      alert('Este Word todavía no se puede mandar:\n\n• ' + problemas.join('\n\n• '));
+      return;
+    }
+
+    const avisos = [];
+    const { cita, pasada, fecha } = this._citaDelCorreo(p, leido, avisos);
+    if (pasada) {
+      alert(`La diligencia es el ${fecha}, que ya pasó. Una citación a una diligencia vencida manda a la `
+        + 'persona a una reunión que no existe. Si se reprogramó, cambia la fecha en el paso 1 y en el Word.');
+      return;
+    }
+    const firmada = (this._notifs || []).find((n) => n.documento === 'citacion' && n.firmada_at);
+    if (firmada) {
+      avisos.push(`Esta persona ya firmó el recibido de una citación (${pdFechaHoraBogota(firmada.firmada_at)}). `
+        + 'Envía esta solo si es una citación nueva o corregida.');
+    }
+    const viva = (this._notifs || []).find((n) => n.documento === 'citacion'
+      && !n.firmada_at && !n.rechazada_at && !n.anulada_at && !n.vencida);
+    if (viva) avisos.push('Ya hay un link de la citación sin firmar. Al enviar se apaga y queda solo el de este correo.');
+
+    // 3. La vista previa, con el destino tapado.
+    const muestra = CorreoCitacion.armar({
+      nombre: p.empleado_nombre, cuerpoHtml: leido.html, cuerpoTexto: leido.texto,
+      link: '#', vence: this._fechaCortaBogota(new Date(Date.now() + 30 * 86400000)),
+      cita, imagenes: leido.imagenes,
+    });
+    if (muestra.html.length > 300000) {
+      alert(`El correo quedaría de ${pdPeso(muestra.html.length)}, y el tope es 300 KB. `
+        + 'El texto del Word es demasiado largo para un correo: entrégala por WhatsApp o en físico.');
+      return;
+    }
+    if (muestra.html.length > 95000) {
+      avisos.push('El correo es largo: Gmail lo va a recortar y la persona tendrá que tocar «Ver mensaje completo». '
+        + 'El botón para descargar va arriba, así que se ve igual.');
+    }
+    if (!(await this._previaCorreo({ dest, archivo, asunto: muestra.asunto, html: muestra.html, avisos }))) return;
+
+    // 4. La página del link: el mismo texto, con las fotos del anexo.
+    cargar('Preparando el documento del link…');
+    let pagina;
+    try {
+      const conFotos = await CorreoCitacion.leerDocx(archivo, { imagenes: true });
+      pagina = CorreoCitacion.paginaHtml(this._TITULO_CORREO, conFotos.html);
+      if (pagina.length > this._TOPE_DOC) {
+        pagina = CorreoCitacion.paginaHtml(this._TITULO_CORREO, leido.html
+          + '<p style="margin-top:16px;color:#4a5a53"><em>Las imágenes del anexo están en el Word, '
+          + 'que se descarga con el botón «Descargar la citación (Word)».</em></p>');
+      }
+    } catch (err) {
+      soltar();
+      alert('No se pudo preparar el documento del link: ' + (err.message || err));
+      return;
+    }
+
+    // 5. El Word al bucket ANTES de crear la notificación: si la subida
+    //    falla no queda un link a medias.
+    cargar('Subiendo el Word…');
+    let ruta, url, huella, expira, buf;
+    try {
+      buf = await archivo.arrayBuffer();
+      huella = await this._huellaArchivo(buf);
+      const idArchivo = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      ruta = await DB.subirCitacionNotificacion(p.id, idArchivo, archivo);
+      // Se calcula ANTES de firmar: así lo que se guarda vence un poco antes
+      // que el link de verdad, nunca después.
+      expira = new Date(Date.now() + this._DIAS_ARCHIVO * 86400000).toISOString();
+      url = await DB.firmarCitacionNotificacion(ruta, this._DIAS_ARCHIVO * 86400, this._NOMBRE_WORD);
+    } catch (err) {
+      soltar();
+      alert((/42501|permiso|row-level|security|403/i.test(String(err.message || err))
+        ? 'Tu cuenta no tiene permiso para subir archivos a los procesos disciplinarios.'
+        : 'No se pudo subir el Word: ' + pdMensajeError(err)) + '\n\nNo se mandó nada.');
+      return;
+    }
+
+    // 6. La notificación (el link). Apaga la citación anterior sin firmar.
+    cargar('Creando el link…');
+    let r;
+    try {
+      r = await DB.notificarProcesoDisciplinario(p.id, 'citacion', this._TITULO_CORREO, pagina);
+    } catch (err) {
+      soltar();
+      alert(/42501|permiso/i.test(String(err.message || err))
+        ? 'Tu cuenta no tiene permiso para notificar procesos disciplinarios. '
+          + 'Pídele a Gestión Humana que te lo habilite en Usuarios.'
+        : 'No se pudo crear el link: ' + pdMensajeError(err) + '\n\nNo se mandó el correo.');
+      return;
+    }
+    if (!r || !r.ok) {
+      soltar();
+      alert(({
+        documento_invalido: 'Ese documento no se puede notificar por este medio.',
+        documento_vacio: 'El documento salió vacío. Avisa de esto antes de volver a intentar.',
+        proceso_no_existe: 'El proceso ya no existe. Recarga la pantalla.',
+        sin_cedula: 'Este proceso no tiene la cédula de la persona, y sin ella el link no se puede abrir.',
+      }[r && r.motivo] || 'No se pudo crear el link.') + '\n\nNo se mandó el correo.');
+      return;
+    }
+    const linkUrl = this._urlNotificacion(r.token);
+
+    // 7. El Word, pegado a esa notificación.
+    cargar('Guardando el Word en el link…');
+    let a;
+    try {
+      a = await DB.adjuntarArchivoNotificacion(r.id, {
+        ruta, nombre: this._NOMBRE_WORD, url, expira, huella, bytes: buf.byteLength,
+      });
+    } catch (err) {
+      a = { ok: false, motivo: pdMensajeError(err) };
+    }
+    if (!a || !a.ok) {
+      soltar();
+      const porque = {
+        url_invalida: 'el link de descarga no es el del archivo que se subió',
+        url_corta: 'el link de descarga vence antes que la notificación',
+        ruta_invalida: 'el archivo quedó en una carpeta que no es la del proceso',
+        huella_invalida: 'la huella del archivo salió mal',
+        no_viva: 'el link ya se apagó',
+        vencida: 'el link ya venció',
+      }[a && a.motivo] || (a && a.motivo) || 'sin detalle';
+      alert(`El link quedó creado pero no se le pudo pegar el Word (${porque}), así que NO se mandó el correo.\n\n`
+        + 'Vuelve a intentarlo: se apaga este link y se hace uno nuevo.');
+      await this._cargarNotificaciones(p);
+      return;
+    }
+
+    // 8. El correo. Las marcas {{LINK}} y {{VENCE}} las pone la base.
+    cargar('Enviando el correo…');
+    const correo = CorreoCitacion.armar({
+      nombre: p.empleado_nombre, cuerpoHtml: leido.html, cuerpoTexto: leido.texto,
+      link: '{{LINK}}', vence: '{{VENCE}}', cita, imagenes: leido.imagenes,
+    });
+    let c;
+    try {
+      c = await DB.notificarCorreoProceso(r.id, correo.asunto, correo.html, correo.texto);
+    } catch (err) {
+      c = { ok: false, motivo: 'excepcion', detalle: pdMensajeError(err) };
+    }
+    soltar();
+
+    const tambienWa = r.enviado ? '\n\nTambién salió por WhatsApp, con el mismo link.' : '';
+    if (c && c.ok && c.enviado) {
+      // Se dice lo que pasó: quedó en manos de Pabbly. Que llegue a la
+      // bandeja no lo confirma nadie.
+      const listo = `Listo: el correo quedó en camino a ${c.destino_tapado}.${tambienWa}\n\n`
+        + 'Abajo queda el estado. Cuando Pabbly confirme que lo recibió dirá «Pabbly lo recibió»; '
+        + 'que llegó a la bandeja no lo confirma nadie. Lo que sí queda es cuándo abre el link, si '
+        + 'descarga el Word y si firma.';
+      let wa = null;
+      if (!r.enviado) {
+        try { wa = await DB.getWhatsappProceso(p.id); } catch (err) { wa = null; }
+      }
+      if (wa && wa.ok) {
+        if (confirm(listo + '\n\n¿Le mandas también el link por WhatsApp?\n\n' + WhatsappPD.confirmacion(wa))
+            && !WhatsappPD.abrir(wa, linkUrl)) {
+          alert('El navegador bloqueó la ventana de WhatsApp. Permite las ventanas emergentes '
+            + 'de esta página, o copia el link desde la lista de abajo.');
+        }
+      } else {
+        alert(listo);
+      }
+    } else if (c && c.ok) {
+      const porque = {
+        sin_webhook: 'El envío de correos todavía no está conectado: falta el webhook de Pabbly en la base.',
+        error_envio: 'El correo falló al salir hacia Pabbly.',
+        sin_correo: 'La persona no tiene correo.',
+        correo_invalido: 'El correo de la persona está mal escrito.',
+        correo_compartido: 'Ese correo lo tiene otra persona activa: la citación le llegaría a ella.',
+      }[c.motivo] || 'El correo no salió.';
+      const mandado = r.enviado ? true : await this._mandarPorWhatsapp(p, linkUrl,
+        porque + ' La notificación SÍ quedó creada, con el Word para descargar.');
+      if (r.enviado) {
+        alert(porque + ' La notificación SÍ quedó creada, y salió por WhatsApp.');
+      } else if (!mandado) {
+        window.prompt(porque + ' La notificación SÍ quedó creada, con el Word: copia este link y '
+          + 'mándaselo tú por donde lo tengas.', linkUrl);
+      }
+    } else {
+      const porque = {
+        ya_enviado_recien: 'Ya salió un correo de esta citación hace menos de dos minutos.',
+        sin_archivo: 'El link no tiene el Word pegado.',
+        html_sin_link: 'El correo salió sin el botón del link.',
+        html_muy_grande: 'El correo es demasiado grande.',
+        asunto_invalido: 'El asunto del correo salió vacío.',
+        no_viva: 'El link ya se apagó.',
+        vencida: 'El link ya venció.',
+        no_existe: 'La notificación ya no existe.',
+        excepcion: `Error: ${c && c.detalle}`,
+      }[c && c.motivo] || 'No se pudo mandar el correo.';
+      window.prompt(porque + ' La notificación SÍ quedó creada, con el Word: copia este link y '
+        + 'mándaselo tú, o vuelve a intentar.', linkUrl);
+    }
+
+    await this._cargarNotificaciones(p);
+  },
+
+  // La vista previa: el correo tal como le llega. Va en un iframe con sandbox
+  // vacío (sin scripts ni ventanas): el texto viene de un Word que alguien
+  // escribió y no tiene por qué poder correr nada.
+  _previaCorreo({ dest, archivo, asunto, html, avisos }) {
+    return new Promise((resolve) => {
+      const fondo = document.createElement('div');
+      fondo.className = 'pd-previa';
+      fondo.setAttribute('role', 'dialog');
+      fondo.setAttribute('aria-modal', 'true');
+      fondo.setAttribute('aria-labelledby', 'pd-previa-titulo');
+      const fuente = dest.fuente === 'expediente' ? 'el correo que quedó en el expediente' : 'el correo de la hoja de vida';
+      fondo.innerHTML = `<div class="pd-previa-caja">
+        <div class="pd-previa-cab">
+          <h3 id="pd-previa-titulo">Así le llega el correo</h3>
+          <dl class="pd-previa-datos">
+            <div><dt>Para</dt><dd>${pdEsc(dest.tapado)} <span class="muted">(${fuente})</span></dd></div>
+            <div><dt>Asunto</dt><dd>${pdEsc(asunto)}</dd></div>
+            <div><dt>Word</dt><dd>${pdEsc(archivo.name)} · ${pdEsc(pdPeso(archivo.size))}</dd></div>
+          </dl>
+          ${avisos.length ? `<ul class="pd-previa-avisos">${avisos.map((x) => `<li>${pdEsc(x)}</li>`).join('')}</ul>` : ''}
+        </div>
+        <div class="pd-previa-marco"><iframe sandbox="" title="Vista previa del correo"></iframe></div>
+        <div class="pd-previa-pie">
+          <span class="muted pd-previa-nota">Acá el botón del correo no abre nada; en el correo de verdad lleva al link de la notificación.</span>
+          <button type="button" class="btn-secondary" data-previa="no">Cancelar</button>
+          <button type="button" class="btn-primary" data-previa="si">Enviar el correo</button>
+        </div>
+      </div>`;
+      fondo.querySelector('iframe').srcdoc = html;
+      const tecla = (ev) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          cerrar(false);
+        }
+      };
+      const cerrar = (valor) => {
+        document.removeEventListener('keydown', tecla, true);
+        fondo.remove();
+        resolve(valor);
+      };
+      document.addEventListener('keydown', tecla, true);
+      fondo.querySelector('[data-previa="no"]').addEventListener('click', () => cerrar(false));
+      fondo.querySelector('[data-previa="si"]').addEventListener('click', () => cerrar(true));
+      document.body.appendChild(fondo);
+      fondo.querySelector('[data-previa="no"]').focus();
+    });
   },
 
   async _anularNotificacion(id) {
