@@ -1707,25 +1707,24 @@ Router.register('procesos-disciplinarios', {
 
       <div class="modal-section">
         <h3 class="modal-section-title">Notificación por link</h3>
-        <!-- El correo lleva la citación que Gestión Humana ya revisó en Word,
-             no la que arma el ERP: esa sale con el párrafo de las cláusulas en
-             amarillo, que se completa a mano. -->
+        <!-- La citación se arma acá, se corrige acá y se lee entera en PDF
+             antes de que salga (js/citacion-envio.js). Sale por correo y por
+             WhatsApp con el mismo PDF; abajo queda si llegó y a qué número. -->
         <div class="pd-correo">
           <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center">
-            <button type="button" class="btn-primary" id="pd-citacion-correo">Enviar la citación por correo</button>
-            <input type="file" id="pd-correo-input" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden" />
+            <button type="button" class="btn-primary" id="pd-citacion-enviar">Revisar y enviar la citación</button>
           </div>
-          <p class="muted pd-correo-ayuda">Se sube la citación <strong>ya revisada en Word</strong>: la del botón «Citación a descargos (Word)», con las cláusulas completas y sin nada en amarillo. El correo lleva ese texto y un botón para descargar el Word; la persona lo abre con su cédula y firma el recibido.</p>
+          <p class="muted pd-correo-ayuda">Se abre la citación con los datos del proceso para <strong>corregirla aquí mismo</strong>: fechas, hechos, cláusulas del contrato, numerales y pruebas. Después se lee completa en PDF y, solo cuando la terminaste de leer, se envía. Le llega por correo y por WhatsApp con el PDF; la persona abre el link con su cédula y firma el recibido.</p>
           <p class="muted pd-correo-destino" id="pd-correo-destino">Buscando el correo de la persona…</p>
+          <p class="muted pd-correo-destino" id="pd-wa-destino">Buscando su WhatsApp…</p>
         </div>
-        <p class="muted" style="margin:0 0 0.7rem">Al celular le llega un mensaje que no cuenta de qué se trata, con un link. Lo abre con su cédula, lee el documento y firma ahí mismo. Queda la hora del servidor, el aparato y la huella del documento exacto que vio.</p>
+        <p class="muted" style="margin:0 0 0.7rem">El recordatorio, el acta y la decisión van por link: al celular le llega un mensaje que no cuenta de qué se trata. Lo abre con su cédula, lee el documento y firma ahí mismo. Queda la hora del servidor, el aparato y la huella del documento exacto que vio.</p>
         <!-- Firmar el acta por link NO es rendir descargos por link: la
              diligencia del Art. 106 es presencial y la conduce quien la
              dirige. Esto sirve para la constancia de que lo escrito es lo
              que declaró, y para la firma cuando se fue sin firmar. -->
         <p class="muted" style="margin:0 0 0.7rem">En el acta la firma dice algo distinto: que lo que quedó escrito es lo que él declaró. La diligencia sigue siendo presencial — esto es para la constancia, o para cuando se fue sin firmar.</p>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
-          <button type="button" class="btn-secondary" data-pd-notificar="citacion">Notificar la citación</button>
           <button type="button" class="btn-secondary" data-pd-notificar="recordatorio"${p.fecha_citacion ? '' : ' disabled title="Primero ponle fecha a la citación"'}>Recordarle la cita</button>
           <button type="button" class="btn-secondary" data-pd-notificar="descargos"${p.asistencia ? '' : ' disabled title="Registra primero si compareció"'}>Firmar el acta de descargos</button>
           <button type="button" class="btn-secondary" data-pd-notificar="decision"${p.tipo_decision ? '' : ' disabled title="Registra primero la decisión"'}>Notificar la decisión</button>
@@ -1831,19 +1830,7 @@ Router.register('procesos-disciplinarios', {
     document.querySelectorAll('[data-pd-notificar]').forEach((b) => {
       b.addEventListener('click', () => this._notificar(p, b.dataset.pdNotificar));
     });
-    // El selector de archivo se abre DENTRO del clic, sin nada en medio: si
-    // antes hubiera una consulta o un confirm(), el navegador ya no lo
-    // considera un gesto de la persona y no abre la ventana.
-    const inputCorreo = document.getElementById('pd-correo-input');
-    document.getElementById('pd-citacion-correo').addEventListener('click', () => {
-      inputCorreo.value = '';
-      inputCorreo.click();
-    });
-    inputCorreo.addEventListener('change', () => {
-      const archivo = inputCorreo.files && inputCorreo.files[0];
-      inputCorreo.value = '';
-      if (archivo) this._enviarCitacionCorreo(p, archivo);
-    });
+    document.getElementById('pd-citacion-enviar').addEventListener('click', (ev) => this._abrirEnvioCitacion(p, ev.currentTarget));
     const verInforme = document.getElementById('pd-ver-informe');
     if (verInforme) {
       verInforme.addEventListener('click', () => {
@@ -2322,13 +2309,15 @@ Router.register('procesos-disciplinarios', {
 
       const envio = this._etiquetaEnvio(n);
       const viva = !n.firmada_at && !n.rechazada_at && !n.anulada_at && !n.vencida;
-      // Lo que cuenta es si bajó el Word, no que estuviera disponible.
+      // Lo que cuenta es si bajó el documento, no que estuviera disponible.
+      // Desde v1.272.0 es el PDF; las de antes llevaban el Word.
       let archivo = '';
       if (n.tiene_archivo) {
+        const cualArchivo = /\.pdf$/i.test(n.archivo_nombre || '') ? 'el PDF' : 'el Word';
         archivo = n.archivo_descargas > 0
-          ? `Descargó el Word ${n.archivo_descargas === 1 ? 'una vez' : `${n.archivo_descargas} veces`}`
+          ? `Descargó ${cualArchivo} ${n.archivo_descargas === 1 ? 'una vez' : `${n.archivo_descargas} veces`}`
             + (n.archivo_primera_descarga_at ? ` (la primera, el ${pdEsc(pdFechaHoraBogota(n.archivo_primera_descarga_at))})` : '') + '.'
-          : 'Todavía no ha descargado el Word.';
+          : `Todavía no ha descargado ${cualArchivo}.`;
       }
 
       return `<div class="pd-notif">
@@ -2338,7 +2327,7 @@ Router.register('procesos-disciplinarios', {
           ${tags.join('')}
         </div>
         <p class="pd-notif-detalle">${detalle}</p>
-        <p class="pd-notif-envio">${envio}</p>
+        <div class="pd-notif-envio">${envio}</div>
         ${archivo ? `<p class="pd-notif-envio">${archivo}</p>` : ''}
         <div class="pd-notif-acciones">
           ${viva ? `<button type="button" class="btn-primary btn-sm" data-pd-wa="${pdEsc(n.token)}">Mandar por WhatsApp</button>` : ''}
@@ -2347,7 +2336,15 @@ Router.register('procesos-disciplinarios', {
           ${viva ? `<button type="button" class="btn-secondary btn-sm" data-pd-anular="${pdEsc(n.id)}">Apagar el link</button>` : ''}
         </div>
       </div>`;
-    }).join('');
+    }).join('') + (lista.some((n) => Array.isArray(n.envios) && n.envios.length)
+      ? `<div class="pd-notif-actualizar">
+          <button type="button" class="btn-secondary btn-sm" data-pd-actualizar>Actualizar estados</button>
+          <span class="muted" style="font-size:0.8rem">Se revisa solo cada dos minutos; esto pregunta ya a WATI y a Pabbly.</span>
+        </div>`
+      : '');
+
+    const actualizar = caja.querySelector('[data-pd-actualizar]');
+    if (actualizar) actualizar.addEventListener('click', () => this._actualizarEnvios(actualizar));
 
     caja.querySelectorAll('[data-pd-wa]').forEach((b) => {
       b.addEventListener('click', () => this._whatsappNotificacion(b.dataset.pdWa));
@@ -2363,10 +2360,35 @@ Router.register('procesos-disciplinarios', {
     });
   },
 
-  // Por dónde salió, y si salió. El destino viene tapado desde el servidor.
-  // Con el correo una notificación puede tener envíos por dos canales: se
-  // muestra el último de cada uno. `envios` no existe si la base todavía no
-  // tiene sql/pd_correo_citacion_2026-12-29.sql: entonces, el último envío.
+  // A WATI se le pregunta en dos tiempos: la primera llamada deja la
+  // consulta pedida (pg_net solo encola) y la segunda, unos segundos
+  // después, lee la respuesta. Con una sola, el botón casi nunca mostraría
+  // nada nuevo.
+  async _actualizarEnvios(boton) {
+    const p = this._notifProceso;
+    if (!p || this._actualizandoEnvios) return;
+    this._actualizandoEnvios = true;
+    const texto = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = 'Preguntando…';
+    try {
+      try { await DB.refrescarEnviosProceso(p.id); } catch { /* se pinta lo que haya */ }
+      await new Promise((r) => setTimeout(r, 4000));
+      await this._cargarNotificaciones(p);
+    } finally {
+      this._actualizandoEnvios = false;
+      if (document.body.contains(boton)) {
+        boton.disabled = false;
+        boton.textContent = texto;
+      }
+    }
+  },
+
+  // Por dónde salió, y si salió. El correo viene tapado desde el servidor; el
+  // número de WhatsApp viene completo (v1.272.0). Una notificación puede
+  // tener envíos por dos canales: se muestra el último de cada uno. `envios`
+  // no existe si la base todavía no tiene sql/pd_correo_citacion_2026-12-29.sql:
+  // entonces, el último envío.
   _etiquetaEnvio(n) {
     const sinRegistro = 'No quedó registro del envío. El link sirve igual: cópialo y mándalo.';
     if (!Array.isArray(n.envios)) {
@@ -2381,34 +2403,67 @@ Router.register('procesos-disciplinarios', {
       const linea = this._etiquetaUnEnvio(e);
       if (linea) lineas.push(linea);
     });
-    return lineas.length ? lineas.join('<br>') : sinRegistro;
+    return lineas.length ? lineas.join('') : sinRegistro;
   },
 
+  // Una línea por envío: la píldora dice el estado de un vistazo, el texto
+  // dice a dónde y cuándo. Lo que no confirma nadie no se afirma: del correo
+  // se sabe que Office 365 lo mandó, no que llegó a la bandeja.
   _etiquetaUnEnvio(e) {
-    if (!e.canal) return '';
-    // '(sin correo)' es lo que guarda la base cuando no había a dónde mandarlo.
-    const tapado = e.destino_tapado && !String(e.destino_tapado).startsWith('(') ? pdEsc(e.destino_tapado) : '';
+    if (!e || !e.canal) return '';
+    const linea = (clase, pildora, texto) => `<div class="pd-envio"><span class="pd-pill ${clase}">${pildora}</span>`
+      + `<span>${texto}</span></div>`;
+    const cuando = (t) => (t ? ` el ${pdEsc(pdFechaHoraBogota(t))}` : '');
+    // La hora termina en «a. m.»: sin esto quedaría «a. m..».
+    const fin = (s) => (/\.$/.test(s) ? s : `${s}.`);
+    const viejo = (t, min) => t && (Date.now() - new Date(t).getTime()) > min * 60000;
+
     if (e.canal === 'correo') {
-      const a = tapado ? ` a ${tapado}` : '';
-      const fuente = e.destino_fuente === 'expediente' ? ' (el correo del expediente, puede estar viejo)'
+      // '(sin correo)' es lo que guarda la base cuando no había a dónde mandarlo.
+      const tapado = e.destino_tapado && !String(e.destino_tapado).startsWith('(') ? pdEsc(e.destino_tapado) : '';
+      const fuente = e.destino_fuente === 'expediente' ? ' (el del expediente, puede estar viejo)'
         : e.destino_fuente === 'hoja_de_vida' ? ' (el de la hoja de vida)' : '';
-      // Pabbly contesta que RECIBIÓ el pedido. Que el correo llegó a la
-      // bandeja no lo confirma nadie: decir "entregado" sería inventarlo.
-      if (['aceptado', 'entregado', 'leido'].includes(e.estado)) {
-        return `Correo enviado${a}${fuente}: Pabbly lo recibió para mandarlo. Que llegó a la bandeja no lo confirma nadie; lo que sí queda es si abre el link.`;
+      const a = tapado ? `Correo a ${tapado}${fuente}` : 'Correo';
+      if (e.estado === 'enviado' || e.estado === 'entregado' || e.estado === 'leido') {
+        return linea('ok', 'Enviado', fin(`${a}: Office 365 lo envió${cuando(e.enviado_at)}`)
+          + ' Que llegó a la bandeja no lo confirma nadie; lo que sí queda es si abre el link.');
       }
-      if (e.estado === 'encolado') return `Correo en camino${a}${fuente}. Todavía no hay confirmación de Pabbly.`;
-      return `No se pudo enviar el correo${a}: ${pdEsc(e.error || 'sin detalle')} Copia el link y mándalo tú.`;
+      if (e.estado === 'aceptado') {
+        // Los correos de antes de v1.272.0 no tienen cómo confirmarse: con
+        // ellos, que Pabbly lo recibió es todo lo que se va a saber.
+        if (!e.confirma_office) {
+          return linea('ok', 'Recibido', `${a}: Pabbly lo recibió para mandarlo. Que llegó a la bandeja no lo confirma nadie.`);
+        }
+        return viejo(e.created_at, 60)
+          ? linea('espera', 'Sin confirmar', `${a}: Pabbly lo recibió, pero Office 365 no ha confirmado que salió `
+            + 'después de una hora. Revisa en Pabbly si el correo se mandó, o mándale el link tú.')
+          : linea('espera', 'Saliendo', `${a}: Pabbly lo recibió; falta que Office 365 confirme que lo envió.`);
+      }
+      if (e.estado === 'encolado') return linea('espera', 'En camino', `${a}: todavía no contesta Pabbly.`);
+      return linea('mal', 'No salió', `${a}: ${pdEsc(e.error || 'sin detalle')} Copia el link y mándalo tú.`);
     }
-    const donde = tapado ? ` al ${tapado}` : '';
-    const fuente = e.destino_fuente === 'agenda' ? ' (el número que confirmó en el biométrico)'
-      : e.destino_fuente === 'hoja_de_vida' ? ' (el número de la hoja de vida, puede estar viejo)' : '';
-    if (e.estado === 'aceptado') return `WhatsApp enviado${donde}${fuente}.`;
-    if (e.estado === 'entregado') return `WhatsApp entregado${donde}${fuente}.`;
-    if (e.estado === 'leido') return `WhatsApp leído${donde}${fuente}.`;
-    if (e.estado === 'encolado') return `WhatsApp en camino${donde}${fuente}. Todavía no hay confirmación.`;
-    return `No se pudo enviar por WhatsApp${donde}: ${pdEsc(e.error || 'sin detalle')} `
-      + 'Copia el link y mándalo tú.';
+
+    // WhatsApp: el número va completo, para poder decir a qué celular llegó.
+    const num = e.destino && !String(e.destino).startsWith('(') ? pdEsc(this._celularLegible(e.destino)) : '';
+    const fuente = e.destino_fuente ? ` (${pdEsc(this._fuenteCelular(e.destino_fuente))})` : '';
+    const a = num ? `WhatsApp al ${num}${fuente}` : 'WhatsApp';
+    // Los WhatsApp de antes (solo el link) no traen el PDF.
+    const pdf = e.plantilla === 'documento_disciplinario' ? ', con el PDF' : '';
+    switch (e.estado) {
+      case 'leido':
+        return linea('ok', 'Leído', fin(`${a}${pdf}: lo leyó${cuando(e.leido_at)}`));
+      case 'entregado':
+        return linea('ok', 'Entregado', `${fin(`${a}${pdf}: le llegó al celular${cuando(e.entregado_at)}`)} Todavía no lo ha leído.`);
+      case 'enviado':
+        return linea('espera', 'Enviado', `${a}${pdf}: salió${cuando(e.enviado_at)}, pero todavía no le llega al celular `
+          + '(puede estar apagado o sin datos).');
+      case 'aceptado':
+        return linea('espera', 'Aceptado', `${a}${pdf}: WATI lo aceptó y lo está mandando.`);
+      case 'encolado':
+        return linea('espera', 'En camino', `${a}${pdf}: todavía no contesta WATI.`);
+      default:
+        return linea('mal', 'No salió', `${a}: ${pdEsc(e.error || 'sin detalle')} Copia el link y mándalo tú.`);
+    }
   },
 
   // Resuelve el celular y abre WhatsApp con el link ya escrito. Devuelve
@@ -2478,6 +2533,9 @@ Router.register('procesos-disciplinarios', {
   _TOPE_DOC: 6000000,
 
   async _notificar(p, documento) {
+    // La citación ya no sale por aquí: tiene que leerse completa antes de
+    // enviarse, y eso pasa en el editor (js/citacion-envio.js).
+    if (documento === 'citacion') return this._abrirEnvioCitacion(p);
     const plantilla = this._PLANTILLA[documento];
     if (!plantilla) return;
     const cual = { decision: 'la decisión', descargos: 'el acta de la diligencia de descargos',
@@ -2627,46 +2685,72 @@ Router.register('procesos-disciplinarios', {
   },
 
   // ---- La citación por CORREO (v1.271.0) -----------------------------------
-  // Va el Word que subió Gestión Humana, ya revisado. El correo y la página
-  // del link llevan el texto de ESE Word (no el de PD_DOCS, que dice otra
-  // cosa), y la página deja descargarlo con la cédula. A qué correo sale lo
-  // decide la base, no esta pantalla. Ver sql/pd_correo_citacion_2026-12-29.sql.
-  _TOPE_WORD: 25 * 1024 * 1024,
-  // El link firmado del Word dura más que el de la notificación (30 días):
+  // La citación sale como PDF (el que se leyó en js/citacion-envio.js). El
+  // correo y la página del link llevan ese PDF, y la página deja descargarlo
+  // con la cédula. A qué correo y a qué número sale lo decide la base, no
+  // esta pantalla. Ver sql/pd_citacion_whatsapp_2026-12-30.sql.
+  // El link firmado del PDF dura más que el de la notificación (30 días):
   // la base no lo acepta si vence antes.
   _DIAS_ARCHIVO: 31,
-  _NOMBRE_WORD: 'Citacion_a_descargos_COMBUSES.docx',
   _TITULO_CORREO: 'Citación a diligencia de descargos',
 
-  // Al abrir la ficha: a dónde saldría, antes de que alguien suba el Word
-  // para nada.
+  // Al abrir la ficha: a dónde saldría, antes de ponerse a corregir la
+  // citación. El botón no se apaga cuando falta uno de los dos: si hay
+  // WhatsApp y no hay correo, la citación sale igual por WhatsApp.
   async _cargarCorreoDestino(p) {
     const linea = document.getElementById('pd-correo-destino');
+    const lineaWa = document.getElementById('pd-wa-destino');
     if (!linea) return;
     this._correoPara = p.id;
-    let d;
-    try {
-      d = await DB.getCorreoProceso(p.id);
-    } catch (err) {
-      if (this._correoPara !== p.id || !document.getElementById('pd-correo-destino')) return;
-      linea.textContent = /42501|permiso/i.test(String(err.message || err))
-        ? 'Tu cuenta no puede ver a qué correo saldría la citación.'
-        : 'No se pudo averiguar el correo de la persona.';
-      return;
-    }
-    if (this._correoPara !== p.id || !document.getElementById('pd-correo-destino')) return;
-    if (d && d.ok) {
-      linea.innerHTML = `Saldría a <strong>${pdEsc(d.tapado)}</strong> (${d.fuente === 'expediente'
+    const sigue = () => this._correoPara === p.id && document.body.contains(linea);
+    const [c, w] = await Promise.all([
+      DB.getCorreoProceso(p.id).then((d) => ({ d }), (err) => ({ err })),
+      DB.getWhatsappProceso(p.id).then((d) => ({ d }), (err) => ({ err })),
+    ]);
+    if (!sigue()) return;
+    const sinPermiso = (err) => /42501|permiso/i.test(String((err && err.message) || err));
+
+    if (c.err) {
+      linea.textContent = sinPermiso(c.err)
+        ? 'Correo: tu cuenta no puede ver a qué correo saldría la citación.'
+        : 'Correo: no se pudo averiguar el correo de la persona.';
+    } else if (c.d && c.d.ok) {
+      linea.innerHTML = `Correo: saldría a <strong>${pdEsc(c.d.tapado)}</strong> (${c.d.fuente === 'expediente'
         ? 'el correo que quedó en el expediente' : 'el correo de la hoja de vida'}).`;
-      return;
+    } else {
+      linea.textContent = 'Correo: ' + this._porQueNoCorreo(c.d);
+      linea.classList.add('pd-correo-no');
     }
-    linea.textContent = this._porQueNoCorreo(d);
-    linea.classList.add('pd-correo-no');
-    const boton = document.getElementById('pd-citacion-correo');
-    if (boton) {
-      boton.disabled = true;
-      boton.title = 'Esta persona no tiene un correo al que se le pueda mandar';
+
+    if (!lineaWa) return;
+    if (w.err) {
+      lineaWa.textContent = sinPermiso(w.err)
+        ? 'WhatsApp: tu cuenta no puede ver el celular de la persona.'
+        : 'WhatsApp: no se pudo averiguar el celular de la persona.';
+    } else if (w.d && w.d.ok) {
+      // El número va completo: quien notifica tiene que poder decir a qué
+      // celular le llegó, y compararlo con el que da la persona.
+      lineaWa.innerHTML = `WhatsApp: saldría al <strong>${pdEsc(this._celularLegible(w.d.celular))}</strong> (${pdEsc(this._fuenteCelular(w.d.fuente))}), con el PDF adjunto.`;
+    } else {
+      lineaWa.textContent = w.d && w.d.motivo === 'sin_celular'
+        ? 'WhatsApp: esta persona no tiene celular ni en la agenda del biométrico, ni en la hoja de vida, ni en el expediente. Cárgaselo en Empleados.'
+        : 'WhatsApp: no se pudo averiguar el celular de la persona.';
+      lineaWa.classList.add('pd-correo-no');
     }
+  },
+
+  // 3001234567 → 300 123 4567. Acepta el número con o sin el 57 adelante.
+  _celularLegible(cel) {
+    const d = String(cel || '').replace(/\D/g, '').replace(/^57(?=3\d{9}$)/, '');
+    return /^\d{10}$/.test(d) ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : String(cel || '');
+  },
+
+  _fuenteCelular(fuente) {
+    return {
+      agenda: 'el número que confirmó en el biométrico',
+      hoja_de_vida: 'el de la hoja de vida, puede estar viejo',
+      expediente: 'el que quedó en el expediente, puede estar viejo',
+    }[fuente] || 'de su ficha';
   },
 
   _porQueNoCorreo(d) {
@@ -2694,20 +2778,20 @@ Router.register('procesos-disciplinarios', {
   },
 
   // El recuadro con la fecha va arriba en el correo. Sale del proceso, pero
-  // solo si el Word dice la misma fecha: un correo con una fecha arriba y otra
+  // solo si la citación dice la misma fecha: un correo con una fecha arriba y otra
   // en el texto de la citación es peor que uno sin recuadro.
   _citaDelCorreo(p, leido, avisos) {
     const F = window.FechasProceso;
     const iso = String(p.fecha_citacion || '').slice(0, 10);
     if (!iso || !F || !F.textoCorto(iso)) {
       avisos.push('El proceso no tiene la fecha de la diligencia: el correo no lleva el recuadro con la fecha '
-        + '(la fecha va en el texto del Word).');
+        + '(la fecha va en el texto de la citación).');
       return { cita: '', pasada: false };
     }
     const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toLowerCase().replace(/\s+/g, ' ');
     if (!norm(leido.textoPlano).includes(norm(F.textoCorto(iso)))) {
-      avisos.push(`La fecha de la diligencia que tiene el proceso (${F.texto(iso)}) no aparece en el Word. `
+      avisos.push(`La fecha de la diligencia (${F.texto(iso)}) no aparece en la citación. `
         + 'El correo no lleva el recuadro con la fecha: revisa cuál de las dos es la buena antes de enviar.');
       return { cita: '', pasada: false };
     }
@@ -2719,328 +2803,9 @@ Router.register('procesos-disciplinarios', {
     };
   },
 
-  _fechaCortaBogota(fecha) {
-    return fecha.toLocaleDateString('es-CO', {
-      timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric',
-    });
-  },
-
   async _huellaArchivo(buf) {
     const h = await crypto.subtle.digest('SHA-256', buf);
     return Array.from(new Uint8Array(h)).map((b) => b.toString(16).padStart(2, '0')).join('');
-  },
-
-  async _enviarCitacionCorreo(p, archivo) {
-    if (this._enviandoCorreo) return;
-    this._enviandoCorreo = true;
-    let cargando = false;
-    const cargar = (m) => {
-      if (cargando) Loading.setMessage(m);
-      else { Loading.show(m); cargando = true; }
-    };
-    const soltar = () => {
-      if (cargando) { Loading.hide(); cargando = false; }
-    };
-    try {
-      await this._enviarCitacionCorreoPasos(p, archivo, cargar, soltar);
-    } finally {
-      soltar();
-      this._enviandoCorreo = false;
-    }
-  },
-
-  async _enviarCitacionCorreoPasos(p, archivo, cargar, soltar) {
-    if (typeof CorreoCitacion === 'undefined') {
-      alert('No cargó la parte del ERP que arma el correo. Recarga la página (Ctrl+F5) e intenta de nuevo.');
-      return;
-    }
-    if (!/\.docx$/i.test(archivo.name || '')) {
-      alert('Tiene que ser el Word (.docx). Si lo tienes en .doc o en PDF, ábrelo en Word y guárdalo '
-        + 'como «Documento de Word (.docx)».');
-      return;
-    }
-    if (archivo.size > this._TOPE_WORD) {
-      alert(`El Word pesa ${pdPeso(archivo.size)} y el tope es 25 MB. Reduce las fotos del anexo `
-        + '(en Word: Archivo › Comprimir imágenes) y vuelve a subirlo.');
-      return;
-    }
-
-    // 1. A dónde sale. Se vuelve a preguntar aunque la ficha ya lo diga: el
-    //    correo pudo cambiar mientras estaba abierta.
-    cargar('Revisando el correo de la persona…');
-    let dest;
-    try {
-      dest = await DB.getCorreoProceso(p.id);
-    } catch (err) {
-      soltar();
-      alert(/42501|permiso/i.test(String(err.message || err))
-        ? 'Tu cuenta no tiene permiso para ver los datos de contacto de los procesos.'
-        : 'No se pudo averiguar el correo de la persona: ' + pdMensajeError(err));
-      return;
-    }
-    if (!dest || !dest.ok) {
-      soltar();
-      alert(this._porQueNoCorreo(dest));
-      return;
-    }
-
-    // 2. Que sea la citación de ESTA persona y que esté terminada.
-    cargar('Leyendo el Word…');
-    let leido;
-    try {
-      leido = await CorreoCitacion.leerDocx(archivo);
-    } catch (err) {
-      soltar();
-      alert('No se pudo leer el Word: ' + (err.message || err)
-        + '\n\nRevisa que sea un .docx que abra bien en Word.');
-      return;
-    }
-    soltar();
-    const problemas = CorreoCitacion.verificar(leido, { cedula: p.empleado_cedula, nombre: p.empleado_nombre });
-    if (problemas.length) {
-      alert('Este Word todavía no se puede mandar:\n\n• ' + problemas.join('\n\n• '));
-      return;
-    }
-
-    const avisos = [];
-    const { cita, pasada, fecha } = this._citaDelCorreo(p, leido, avisos);
-    if (pasada) {
-      alert(`La diligencia es el ${fecha}, que ya pasó. Una citación a una diligencia vencida manda a la `
-        + 'persona a una reunión que no existe. Si se reprogramó, cambia la fecha en el paso 1 y en el Word.');
-      return;
-    }
-    const firmada = (this._notifs || []).find((n) => n.documento === 'citacion' && n.firmada_at);
-    if (firmada) {
-      avisos.push(`Esta persona ya firmó el recibido de una citación (${pdFechaHoraBogota(firmada.firmada_at)}). `
-        + 'Envía esta solo si es una citación nueva o corregida.');
-    }
-    const viva = (this._notifs || []).find((n) => n.documento === 'citacion'
-      && !n.firmada_at && !n.rechazada_at && !n.anulada_at && !n.vencida);
-    if (viva) avisos.push('Ya hay un link de la citación sin firmar. Al enviar se apaga y queda solo el de este correo.');
-
-    // 3. La vista previa, con el destino tapado.
-    const muestra = CorreoCitacion.armar({
-      nombre: p.empleado_nombre, cuerpoHtml: leido.html, cuerpoTexto: leido.texto,
-      link: '#', vence: this._fechaCortaBogota(new Date(Date.now() + 30 * 86400000)),
-      cita, imagenes: leido.imagenes,
-    });
-    if (muestra.html.length > 300000) {
-      alert(`El correo quedaría de ${pdPeso(muestra.html.length)}, y el tope es 300 KB. `
-        + 'El texto del Word es demasiado largo para un correo: entrégala por WhatsApp o en físico.');
-      return;
-    }
-    if (muestra.html.length > 95000) {
-      avisos.push('El correo es largo: Gmail lo va a recortar y la persona tendrá que tocar «Ver mensaje completo». '
-        + 'El botón para descargar va arriba, así que se ve igual.');
-    }
-    if (!(await this._previaCorreo({ dest, archivo, asunto: muestra.asunto, html: muestra.html, avisos }))) return;
-
-    // 4. La página del link: el mismo texto, con las fotos del anexo.
-    cargar('Preparando el documento del link…');
-    let pagina;
-    try {
-      const conFotos = await CorreoCitacion.leerDocx(archivo, { imagenes: true });
-      pagina = CorreoCitacion.paginaHtml(this._TITULO_CORREO, conFotos.html);
-      if (pagina.length > this._TOPE_DOC) {
-        pagina = CorreoCitacion.paginaHtml(this._TITULO_CORREO, leido.html
-          + '<p style="margin-top:16px;color:#4a5a53"><em>Las imágenes del anexo están en el Word, '
-          + 'que se descarga con el botón «Descargar la citación (Word)».</em></p>');
-      }
-    } catch (err) {
-      soltar();
-      alert('No se pudo preparar el documento del link: ' + (err.message || err));
-      return;
-    }
-
-    // 5. El Word al bucket ANTES de crear la notificación: si la subida
-    //    falla no queda un link a medias.
-    cargar('Subiendo el Word…');
-    let ruta, url, huella, expira, buf;
-    try {
-      buf = await archivo.arrayBuffer();
-      huella = await this._huellaArchivo(buf);
-      const idArchivo = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      ruta = await DB.subirCitacionNotificacion(p.id, idArchivo, archivo);
-      // Se calcula ANTES de firmar: así lo que se guarda vence un poco antes
-      // que el link de verdad, nunca después.
-      expira = new Date(Date.now() + this._DIAS_ARCHIVO * 86400000).toISOString();
-      url = await DB.firmarCitacionNotificacion(ruta, this._DIAS_ARCHIVO * 86400, this._NOMBRE_WORD);
-    } catch (err) {
-      soltar();
-      alert((/42501|permiso|row-level|security|403/i.test(String(err.message || err))
-        ? 'Tu cuenta no tiene permiso para subir archivos a los procesos disciplinarios.'
-        : 'No se pudo subir el Word: ' + pdMensajeError(err)) + '\n\nNo se mandó nada.');
-      return;
-    }
-
-    // 6. La notificación (el link). Apaga la citación anterior sin firmar.
-    cargar('Creando el link…');
-    let r;
-    try {
-      r = await DB.notificarProcesoDisciplinario(p.id, 'citacion', this._TITULO_CORREO, pagina);
-    } catch (err) {
-      soltar();
-      alert(/42501|permiso/i.test(String(err.message || err))
-        ? 'Tu cuenta no tiene permiso para notificar procesos disciplinarios. '
-          + 'Pídele a Gestión Humana que te lo habilite en Usuarios.'
-        : 'No se pudo crear el link: ' + pdMensajeError(err) + '\n\nNo se mandó el correo.');
-      return;
-    }
-    if (!r || !r.ok) {
-      soltar();
-      alert(({
-        documento_invalido: 'Ese documento no se puede notificar por este medio.',
-        documento_vacio: 'El documento salió vacío. Avisa de esto antes de volver a intentar.',
-        proceso_no_existe: 'El proceso ya no existe. Recarga la pantalla.',
-        sin_cedula: 'Este proceso no tiene la cédula de la persona, y sin ella el link no se puede abrir.',
-      }[r && r.motivo] || 'No se pudo crear el link.') + '\n\nNo se mandó el correo.');
-      return;
-    }
-    const linkUrl = this._urlNotificacion(r.token);
-
-    // 7. El Word, pegado a esa notificación.
-    cargar('Guardando el Word en el link…');
-    let a;
-    try {
-      a = await DB.adjuntarArchivoNotificacion(r.id, {
-        ruta, nombre: this._NOMBRE_WORD, url, expira, huella, bytes: buf.byteLength,
-      });
-    } catch (err) {
-      a = { ok: false, motivo: pdMensajeError(err) };
-    }
-    if (!a || !a.ok) {
-      soltar();
-      const porque = {
-        url_invalida: 'el link de descarga no es el del archivo que se subió',
-        url_corta: 'el link de descarga vence antes que la notificación',
-        ruta_invalida: 'el archivo quedó en una carpeta que no es la del proceso',
-        huella_invalida: 'la huella del archivo salió mal',
-        no_viva: 'el link ya se apagó',
-        vencida: 'el link ya venció',
-      }[a && a.motivo] || (a && a.motivo) || 'sin detalle';
-      alert(`El link quedó creado pero no se le pudo pegar el Word (${porque}), así que NO se mandó el correo.\n\n`
-        + 'Vuelve a intentarlo: se apaga este link y se hace uno nuevo.');
-      await this._cargarNotificaciones(p);
-      return;
-    }
-
-    // 8. El correo. Las marcas {{LINK}} y {{VENCE}} las pone la base.
-    cargar('Enviando el correo…');
-    const correo = CorreoCitacion.armar({
-      nombre: p.empleado_nombre, cuerpoHtml: leido.html, cuerpoTexto: leido.texto,
-      link: '{{LINK}}', vence: '{{VENCE}}', cita, imagenes: leido.imagenes,
-    });
-    let c;
-    try {
-      c = await DB.notificarCorreoProceso(r.id, correo.asunto, correo.html, correo.texto);
-    } catch (err) {
-      c = { ok: false, motivo: 'excepcion', detalle: pdMensajeError(err) };
-    }
-    soltar();
-
-    const tambienWa = r.enviado ? '\n\nTambién salió por WhatsApp, con el mismo link.' : '';
-    if (c && c.ok && c.enviado) {
-      // Se dice lo que pasó: quedó en manos de Pabbly. Que llegue a la
-      // bandeja no lo confirma nadie.
-      const listo = `Listo: el correo quedó en camino a ${c.destino_tapado}.${tambienWa}\n\n`
-        + 'Abajo queda el estado. Cuando Pabbly confirme que lo recibió dirá «Pabbly lo recibió»; '
-        + 'que llegó a la bandeja no lo confirma nadie. Lo que sí queda es cuándo abre el link, si '
-        + 'descarga el Word y si firma.';
-      let wa = null;
-      if (!r.enviado) {
-        try { wa = await DB.getWhatsappProceso(p.id); } catch (err) { wa = null; }
-      }
-      if (wa && wa.ok) {
-        if (confirm(listo + '\n\n¿Le mandas también el link por WhatsApp?\n\n' + WhatsappPD.confirmacion(wa))
-            && !WhatsappPD.abrir(wa, linkUrl)) {
-          alert('El navegador bloqueó la ventana de WhatsApp. Permite las ventanas emergentes '
-            + 'de esta página, o copia el link desde la lista de abajo.');
-        }
-      } else {
-        alert(listo);
-      }
-    } else if (c && c.ok) {
-      const porque = {
-        sin_webhook: 'El envío de correos todavía no está conectado: falta el webhook de Pabbly en la base.',
-        error_envio: 'El correo falló al salir hacia Pabbly.',
-        sin_correo: 'La persona no tiene correo.',
-        correo_invalido: 'El correo de la persona está mal escrito.',
-        correo_compartido: 'Ese correo lo tiene otra persona activa: la citación le llegaría a ella.',
-      }[c.motivo] || 'El correo no salió.';
-      const mandado = r.enviado ? true : await this._mandarPorWhatsapp(p, linkUrl,
-        porque + ' La notificación SÍ quedó creada, con el Word para descargar.');
-      if (r.enviado) {
-        alert(porque + ' La notificación SÍ quedó creada, y salió por WhatsApp.');
-      } else if (!mandado) {
-        window.prompt(porque + ' La notificación SÍ quedó creada, con el Word: copia este link y '
-          + 'mándaselo tú por donde lo tengas.', linkUrl);
-      }
-    } else {
-      const porque = {
-        ya_enviado_recien: 'Ya salió un correo de esta citación hace menos de dos minutos.',
-        sin_archivo: 'El link no tiene el Word pegado.',
-        html_sin_link: 'El correo salió sin el botón del link.',
-        html_muy_grande: 'El correo es demasiado grande.',
-        asunto_invalido: 'El asunto del correo salió vacío.',
-        no_viva: 'El link ya se apagó.',
-        vencida: 'El link ya venció.',
-        no_existe: 'La notificación ya no existe.',
-        excepcion: `Error: ${c && c.detalle}`,
-      }[c && c.motivo] || 'No se pudo mandar el correo.';
-      window.prompt(porque + ' La notificación SÍ quedó creada, con el Word: copia este link y '
-        + 'mándaselo tú, o vuelve a intentar.', linkUrl);
-    }
-
-    await this._cargarNotificaciones(p);
-  },
-
-  // La vista previa: el correo tal como le llega. Va en un iframe con sandbox
-  // vacío (sin scripts ni ventanas): el texto viene de un Word que alguien
-  // escribió y no tiene por qué poder correr nada.
-  _previaCorreo({ dest, archivo, asunto, html, avisos }) {
-    return new Promise((resolve) => {
-      const fondo = document.createElement('div');
-      fondo.className = 'pd-previa';
-      fondo.setAttribute('role', 'dialog');
-      fondo.setAttribute('aria-modal', 'true');
-      fondo.setAttribute('aria-labelledby', 'pd-previa-titulo');
-      const fuente = dest.fuente === 'expediente' ? 'el correo que quedó en el expediente' : 'el correo de la hoja de vida';
-      fondo.innerHTML = `<div class="pd-previa-caja">
-        <div class="pd-previa-cab">
-          <h3 id="pd-previa-titulo">Así le llega el correo</h3>
-          <dl class="pd-previa-datos">
-            <div><dt>Para</dt><dd>${pdEsc(dest.tapado)} <span class="muted">(${fuente})</span></dd></div>
-            <div><dt>Asunto</dt><dd>${pdEsc(asunto)}</dd></div>
-            <div><dt>Word</dt><dd>${pdEsc(archivo.name)} · ${pdEsc(pdPeso(archivo.size))}</dd></div>
-          </dl>
-          ${avisos.length ? `<ul class="pd-previa-avisos">${avisos.map((x) => `<li>${pdEsc(x)}</li>`).join('')}</ul>` : ''}
-        </div>
-        <div class="pd-previa-marco"><iframe sandbox="" title="Vista previa del correo"></iframe></div>
-        <div class="pd-previa-pie">
-          <span class="muted pd-previa-nota">Acá el botón del correo no abre nada; en el correo de verdad lleva al link de la notificación.</span>
-          <button type="button" class="btn-secondary" data-previa="no">Cancelar</button>
-          <button type="button" class="btn-primary" data-previa="si">Enviar el correo</button>
-        </div>
-      </div>`;
-      fondo.querySelector('iframe').srcdoc = html;
-      const tecla = (ev) => {
-        if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          cerrar(false);
-        }
-      };
-      const cerrar = (valor) => {
-        document.removeEventListener('keydown', tecla, true);
-        fondo.remove();
-        resolve(valor);
-      };
-      document.addEventListener('keydown', tecla, true);
-      fondo.querySelector('[data-previa="no"]').addEventListener('click', () => cerrar(false));
-      fondo.querySelector('[data-previa="si"]').addEventListener('click', () => cerrar(true));
-      document.body.appendChild(fondo);
-      fondo.querySelector('[data-previa="no"]').focus();
-    });
   },
 
   async _anularNotificacion(id) {
@@ -4381,6 +4146,46 @@ Router.register('procesos-disciplinarios', {
     });
   },
 
+  // Revisar, corregir, leer en PDF y enviar: todo pasa en js/citacion-envio.js.
+  // Acá solo se junta lo que la ficha ya sabe (el informe, quién firma, si es
+  // reincidencia) y, al terminar, se vuelve a abrir la ficha desde la base:
+  // si en el editor se movió la fecha de la diligencia, tiene que decir la
+  // nueva.
+  async _abrirEnvioCitacion(p, boton) {
+    if (!window.CitacionEnvio) {
+      alert('No cargó la parte del programa que envía la citación. Recarga la página (Ctrl+F5) e intenta de nuevo.');
+      return;
+    }
+    if (this._abriendoEnvio) return;
+    this._abriendoEnvio = true;
+    if (boton) boton.disabled = true;
+    try {
+      // El informe puede no dejarse leer (otro módulo, otro permiso): la
+      // citación sale entonces sin nombrar el FO-GH-06, igual que el Word.
+      let informe = null;
+      if (p.informe_id) {
+        try {
+          informe = await DB.getInformeDisciplinario(p.informe_id);
+        } catch {
+          informe = null;
+        }
+      }
+      await CitacionEnvio.abrir({
+        proceso: p,
+        vista: this,
+        informe,
+        firmante: this._firmante(),
+        reincidencia: this._hayReincidencia(p),
+        // Siempre se vuelve a abrir la ficha: puede venir del aviso de la
+        // citación en Word, que reemplazó la ficha en el modal.
+        alTerminar: () => this._abrirDetalle(p.id),
+      });
+    } finally {
+      this._abriendoEnvio = false;
+      if (boton && document.body.contains(boton)) boton.disabled = false;
+    }
+  },
+
   async _citacionWord(p) {
     if (!window.CitacionWord) {
       alert('No se cargó el generador de la citación. Recarga la página.');
@@ -4433,22 +4238,21 @@ Router.register('procesos-disciplinarios', {
   // documento ya está descargado: no son un bloqueo, son la lista de lo que
   // hay que revisar antes de firmarlo. Van en un modal y no en una línea
   // porque suelen ser cuatro o cinco, y una línea de cuatro avisos no se lee.
-  // El botón de WhatsApp aparece al terminar de generar el Word, que es
-  // cuando la persona está pensando en cómo hacérselo llegar. No manda el
-  // documento -- WhatsApp no deja adjuntar desde un enlace -- sino que crea
-  // la notificación y manda su link, que además deja constancia de que lo
-  // abrió y lo firmó. Ver js/whatsapp-pd.js.
-  _botonWhatsappCitacion(p) {
-    return `<button type="button" class="btn-primary btn-sm" id="pd-wa-citacion">`
-      + `Mandarle el link por WhatsApp</button>`;
+  // El botón para enviarla aparece al terminar de generar el Word, que es
+  // cuando la persona está pensando en cómo hacérsela llegar. Lleva al
+  // editor (v1.272.0): la citación se lee completa en PDF antes de salir,
+  // por correo y por WhatsApp con el documento adjunto.
+  _botonEnviarCitacion() {
+    return `<button type="button" class="btn-primary btn-sm" id="pd-enviar-citacion">`
+      + `Revisar y enviar la citación</button>`;
   },
 
-  _engancharWhatsappCitacion(p, alHacerClic) {
-    const b = document.getElementById('pd-wa-citacion');
+  _engancharEnviarCitacion(p, alHacerClic) {
+    const b = document.getElementById('pd-enviar-citacion');
     if (!b || !p) return;
     b.addEventListener('click', () => {
       if (alHacerClic) alHacerClic();
-      this._notificar(p, 'citacion');
+      this._abrirEnvioCitacion(p);
     });
   },
 
@@ -4456,10 +4260,10 @@ Router.register('procesos-disciplinarios', {
     if (!r.avisos.length) {
       const msg = document.getElementById('pd-detalle-msg');
       if (msg) {
-        msg.innerHTML = `Se descargó ${pdEsc(r.nombre)}. Ábrelo en Word y expórtalo a PDF. `
-          + this._botonWhatsappCitacion(p);
+        msg.innerHTML = `Se descargó ${pdEsc(r.nombre)}. Para mandársela a la persona: `
+          + this._botonEnviarCitacion();
         msg.className = 'form-msg success';
-        this._engancharWhatsappCitacion(p);
+        this._engancharEnviarCitacion(p);
       }
       return;
     }
@@ -4467,23 +4271,25 @@ Router.register('procesos-disciplinarios', {
     document.getElementById('modal-body').innerHTML = `
       <div class="modal-section">
         <h3 class="modal-section-title">Se descargó ${pdEsc(r.nombre)}</h3>
-        <p class="muted">Ábrelo en Word y expórtalo a PDF. Antes de firmarlo, revisa
-          ${r.avisos.length === 1 ? 'esto' : 'estas ' + r.avisos.length + ' cosas'}:</p>
+        <p class="muted">Antes de firmarlo o de enviarlo, revisa
+          ${r.avisos.length === 1 ? 'esto' : 'estas ' + r.avisos.length + ' cosas'}
+          (en «Revisar y enviar la citación» se corrige sin salir del programa):</p>
         <ul class="pd-avisos-numerales">
           ${r.avisos.map((a) => `<li>${pdEsc(a)}</li>`).join('')}
         </ul>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap">
           <button type="button" id="pd-avisos-cerrar">Entendido</button>
-          ${this._botonWhatsappCitacion(p)}
+          ${this._botonEnviarCitacion()}
         </div>
       </div>`;
     backdrop.classList.remove('hidden');
     document.getElementById('pd-avisos-cerrar').addEventListener('click', () => {
       backdrop.classList.add('hidden');
     });
-    // Se cierra el modal de avisos antes de notificar: _notificar abre sus
-    // propios diálogos y dos modales encimados no dejan ver cuál responde.
-    this._engancharWhatsappCitacion(p, () => backdrop.classList.add('hidden'));
+    // Se cierra el modal de avisos antes de abrir el editor: dos ventanas
+    // encimadas no dejan ver cuál responde. Al terminar, el editor vuelve a
+    // abrir la ficha.
+    this._engancharEnviarCitacion(p, () => backdrop.classList.add('hidden'));
   },
 
   // ---- Importación del programa anterior ---------------------------------

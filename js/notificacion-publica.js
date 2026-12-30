@@ -215,9 +215,17 @@ const NotificacionPublica = {
 
     this._mostrar('nt-paso-doc');
     this._pintarDocumento(r.html);
-    // Solo la citación que salió por correo trae el Word. Se muestra también
-    // después de firmar: es el documento que la persona tiene que conservar.
+    // Solo la citación que salió por correo trae el archivo: el PDF desde
+    // v1.272.0, el Word antes. Se muestra también después de firmar: es el
+    // documento que la persona tiene que conservar.
     document.getElementById('nt-descarga').classList.toggle('hidden', !r.tiene_archivo);
+    const esPdf = /\.pdf$/i.test(r.archivo_nombre || '');
+    this._tipoArchivo = esPdf ? 'el PDF' : 'el Word';
+    document.querySelector('#nt-descargar-word span').textContent =
+      `Descargar la citación (${esPdf ? 'PDF' : 'Word'})`;
+    document.querySelector('#nt-descarga .nt-descarga-ayuda').textContent = esPdf
+      ? 'Es el documento oficial, en PDF. En el celular se abre con el navegador o con cualquier lector de PDF.'
+      : 'Es el documento oficial. Para abrirlo en el celular sirve Word, Google Docs o una aplicación parecida.';
     document.getElementById('nt-msg-descarga').textContent = '';
     this._cerrada = !!(r.firmada_at || r.rechazada_at);
 
@@ -326,7 +334,7 @@ const NotificacionPublica = {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   },
 
-  // El Word oficial. El link firmado lo da el servidor solo con el token Y la
+  // El documento oficial (PDF o Word). El link firmado lo da el servidor solo con el token Y la
   // cédula, y cuenta la descarga. Se baja como archivo (el servidor lo manda
   // como adjunto): no se abre nada dentro de esta página.
   async _descargarWord() {
@@ -354,9 +362,10 @@ const NotificacionPublica = {
         }
         msg.className = 'form-msg error';
         msg.textContent = r && r.motivo === 'archivo_vencido'
-          ? 'El Word ya no está disponible para descargar. Pídele a Gestión Humana que te lo envíe de nuevo '
-            + 'o que te lo entregue en físico. El documento sigue acá abajo para leerlo.'
-          : 'Este documento no tiene un Word para descargar. Puedes leerlo acá abajo y guardar una copia.';
+          ? `${this._tipoArchivo === 'el PDF' ? 'El PDF' : 'El Word'} ya no está disponible para descargar. `
+            + 'Pídele a Gestión Humana que te lo envíe de nuevo o que te lo entregue en físico. '
+            + 'El documento sigue acá abajo para leerlo.'
+          : 'Este documento no tiene un archivo para descargar. Puedes leerlo acá abajo y guardar una copia.';
         return;
       }
       // Solo un link firmado del almacenamiento de la empresa: lo que no sea

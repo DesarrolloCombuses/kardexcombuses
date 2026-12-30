@@ -179,8 +179,8 @@ begin
           jsonb_build_object('name', '2', 'value',
             -- Con tildes: esto lo lee la persona en su WhatsApp, no es un
             -- comentario del codigo.
-            case p_documento when 'citacion' then 'una citaciÃ³n a diligencia de descargos'
-                             else 'una decisiÃ³n disciplinaria' end),
+            case p_documento when 'citacion' then 'una citación a diligencia de descargos'
+                             else 'una decisión disciplinaria' end),
           jsonb_build_object('name', '3', 'value', kardex_pd_url_base() || '?t=' || v_token)
         ))
     ) into v_req;

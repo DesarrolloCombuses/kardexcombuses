@@ -265,7 +265,7 @@ const CitacionWord = (() => {
   // Content-Type de la respuesta y, como el del .docx no es ninguno de los
   // que conoce, lo devuelve como TEXTO -- y un .docx leído como texto es un
   // archivo corrupto que Word abre en blanco.
-  async function _pedirDocx(datos) {
+  async function _llamar(cuerpo) {
     const { data: sesion } = await window.supabaseClient.auth.getSession();
     const token = sesion?.session?.access_token;
     if (!token) throw new Error('la sesión se venció; vuelve a entrar');
@@ -279,29 +279,65 @@ const CitacionWord = (() => {
         apikey: cfg.SUPABASE_ANON_KEY,
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ datos }),
+      body: JSON.stringify(cuerpo),
     });
     if (!r.ok) {
-      // La función contesta los errores en JSON, con el motivo escrito.
+      // La función contesta los errores en JSON, con el motivo escrito y, a
+      // veces, un código (office365_no_configurado) que la pantalla usa para
+      // ofrecer el camino a mano.
       let motivo = `la función respondió ${r.status}`;
+      let codigo = null;
       try {
         const j = await r.json();
         if (j && j.message) motivo = j.message;
+        if (j && j.codigo) codigo = j.codigo;
       } catch {
         /* no era JSON: se queda el código */
       }
-      throw new Error(motivo);
+      const e = new Error(motivo);
+      e.codigo = codigo;
+      e.status = r.status;
+      throw e;
     }
+    return r;
+  }
+
+  // formato: 'docx' (el Word aprobado) o 'pdf' (ese mismo Word convertido por
+  // Office 365). Devuelve { blob, nombre }.
+  async function pedir(datos, formato = 'docx') {
+    const r = await _llamar({ datos, formato });
     const blob = await r.blob();
     if (!blob || blob.size < 1000) {
       throw new Error('la función devolvió un archivo vacío');
     }
-    return { blob, nombre: _nombreDe(r.headers.get('Content-Disposition')) };
+    if (formato === 'pdf') {
+      const cabeza = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+      if (String.fromCharCode(...cabeza) !== '%PDF-') {
+        throw new Error('la función no devolvió un PDF');
+      }
+    }
+    return { blob, nombre: _nombreDe(r.headers.get('Content-Disposition'), formato) };
   }
 
-  function _nombreDe(disposicion) {
+  async function _pedirDocx(datos) {
+    return pedir(datos, 'docx');
+  }
+
+  // ¿Está configurada la conversión con Office 365? Si la consulta falla se
+  // contesta que no: el camino a mano (Word -> PDF -> subir) sirve siempre.
+  async function office365Disponible() {
+    try {
+      const r = await _llamar({ consulta: 'office365' });
+      const j = await r.json();
+      return !!(j && j.office365);
+    } catch {
+      return false;
+    }
+  }
+
+  function _nombreDe(disposicion, formato = 'docx') {
     const m = String(disposicion || '').match(/filename="([^"]+)"/);
-    return m ? m[1] : 'citacion.docx';
+    return m ? m[1] : `citacion.${formato === 'pdf' ? 'pdf' : 'docx'}`;
   }
 
   function _descargar(blob, nombre) {
@@ -319,9 +355,11 @@ const CitacionWord = (() => {
 
   // ---- Lo que se llama desde la pantalla ---------------------------------
   //
-  // Devuelve { ok, nombre, avisos }. NO abre ventanas ni pinta nada: la
-  // pantalla decide cómo mostrar los avisos, y así esto se puede medir.
-  async function generar(proceso, opciones = {}) {
+  // preparar() arma los datos completos -- con las evidencias del anexo y
+  // la firma -- sin pedir el documento. Es lo que usa el editor de la
+  // citación (js/citacion-envio.js) para mostrarlos y dejarlos corregir.
+  // Devuelve { datos, avisos, pruebas }.
+  async function preparar(proceso, opciones = {}) {
     if (!window.DatosCitacion) {
       throw new Error('no está cargado el armador de los datos de la citación');
     }
@@ -340,21 +378,29 @@ const CitacionWord = (() => {
 
     // Se vuelve a armar CON las evidencias: las leyendas del anexo llevan la
     // letra de su prueba, y esa letra la pone el armador.
-    const { datos, avisos } = window.DatosCitacion.armar(
+    const { datos, avisos, pruebas } = window.DatosCitacion.armar(
       proceso, Object.assign({}, opciones, { evidencias, firmaImagen: firma }),
     );
+    return { datos, avisos: avisos.concat(avisosEv).concat(avisosFirma), pruebas };
+  }
+
+  // Devuelve { ok, nombre, avisos }. NO abre ventanas ni pinta nada: la
+  // pantalla decide cómo mostrar los avisos, y así esto se puede medir.
+  async function generar(proceso, opciones = {}) {
+    const { datos, avisos } = await preparar(proceso, opciones);
     const { blob, nombre } = await _pedirDocx(datos);
     _descargar(blob, nombre);
     return {
       ok: true,
       nombre,
-      avisos: avisos.concat(avisosEv).concat(avisosFirma),
+      avisos,
       datos,
     };
   }
 
   return {
-    generar, evidenciasDe, evidenciasDelInforme, firmaDe, mensajeError,
+    generar, preparar, pedir, office365Disponible,
+    evidenciasDe, evidenciasDelInforme, firmaDe, mensajeError,
     _reducir, _base64, _nombreDe, _descargar,
   };
 })();

@@ -8,10 +8,13 @@
 // el generador. Acá sí. El navegador arma el JSON -- que es lo que el kit
 // dice que le toca al programa -- y esta función devuelve el .docx.
 //
-// El PDF NO se genera acá: el kit exige que sea la conversión del .docx
-// (LibreOffice o el propio Word), no un PDF dibujado aparte. Hacer uno con
-// una librería de PDF daría otro documento, con otras márgenes y otras
-// fuentes, que es justo lo que Gestión Humana reportó.
+// El PDF NO se dibuja acá: el kit exige que sea la conversión del .docx
+// (LibreOffice o el propio Word), no un PDF hecho aparte. Hacer uno con una
+// librería de PDF daría otro documento, con otras márgenes y otras fuentes,
+// que es justo lo que Gestión Humana reportó. Con `formato: "pdf"` el Word
+// que sale de acá se le pasa a Office 365, que lo convierte con el motor de
+// Word (office365.js). Si Office 365 no está configurado, se dice (501) y el
+// navegador ofrece descargar el Word para exportarlo a mano.
 //
 // PRIVILEGIOS: esta función NO usa la service_role key. Lee la hoja membrete
 // con el token de quien llama, así que no puede alcanzar nada que esa cuenta
@@ -22,6 +25,7 @@ import "@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "@supabase/supabase-js";
 import { generarCuerpo } from "./cuerpo.js";
 import { unirConMembrete } from "./membrete.js";
+import { docxAPdf, ErrorOffice365, office365Configurado } from "./office365.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -41,6 +45,8 @@ const MAX_BYTES_TOTAL = 24 * 1024 * 1024;
 // la deja en 1200 px de ancho como mucho), asi que de 2 MB no pasa nunca. El
 // tope esta por si alguien sube otra cosa en ese campo.
 const MAX_BYTES_FIRMA = 2 * 1024 * 1024;
+
+const env = (k: string) => Deno.env.get(k);
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -66,12 +72,12 @@ function debase64(s: string): Uint8Array {
 // en nombres y apellidos no se puede hacer bien -- hay nombres compuestos y
 // apellidos de dos palabras. Se usa el nombre completo tal como está, sin
 // tildes: el archivo se sigue identificando y no se inventa un orden.
-function nombreArchivo(nombre: string): string {
+function nombreArchivo(nombre: string, ext = "docx"): string {
   const limpio = nombre
     .normalize("NFD").replace(/[̀-ͯ]/g, "")
     .replace(/[^A-Za-z0-9 ]/g, " ")
     .trim().split(/\s+/).join("_");
-  return `Citacion_Descargos_${limpio || "Trabajador"}.docx`;
+  return `Citacion_Descargos_${limpio || "Trabajador"}.${ext}`;
 }
 
 Deno.serve(async (req) => {
@@ -114,6 +120,21 @@ Deno.serve(async (req) => {
     body = await req.json();
   } catch {
     return json({ ok: false, message: "Body inválido." }, 400);
+  }
+
+  // La pantalla pregunta antes si puede ofrecer el PDF directo.
+  if (body.consulta === "office365") {
+    return json({ ok: true, office365: office365Configurado(env) });
+  }
+
+  const formato = body.formato === "pdf" ? "pdf" : "docx";
+  if (formato === "pdf" && !office365Configurado(env)) {
+    return json({
+      ok: false,
+      codigo: "office365_no_configurado",
+      message: "La conversión a PDF con Office 365 todavía no está configurada. "
+        + "Descarga el Word, expórtalo a PDF desde Word y súbelo.",
+    }, 501);
   }
 
   const datos = body.datos;
@@ -176,18 +197,41 @@ Deno.serve(async (req) => {
   }
   const membrete = new Uint8Array(await archivo.arrayBuffer());
 
+  let final: Uint8Array;
   try {
     const cuerpo = await generarCuerpo(datos);
-    const final = await unirConMembrete(cuerpo, membrete);
-    return new Response(final, {
-      status: 200,
-      headers: {
-        ...CORS_HEADERS,
-        "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Content-Disposition": `attachment; filename="${nombreArchivo(datos.trabajador?.nombre || "")}"`,
-      },
-    });
+    final = await unirConMembrete(cuerpo, membrete);
   } catch (err) {
     return json({ ok: false, message: (err as Error).message || "No se pudo generar la citación." }, 400);
   }
+
+  if (formato === "pdf") {
+    try {
+      const pdf = await docxAPdf(final, env);
+      return new Response(pdf, {
+        status: 200,
+        headers: {
+          ...CORS_HEADERS,
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${nombreArchivo(datos.trabajador?.nombre || "", "pdf")}"`,
+        },
+      });
+    } catch (err) {
+      const e = err as Error;
+      return json({
+        ok: false,
+        codigo: e instanceof ErrorOffice365 ? `office365_${(e as ErrorOffice365).paso}` : "office365_error",
+        message: e.message || "Office 365 no pudo convertir la citación a PDF.",
+      }, 502);
+    }
+  }
+
+  return new Response(final, {
+    status: 200,
+    headers: {
+      ...CORS_HEADERS,
+      "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "Content-Disposition": `attachment; filename="${nombreArchivo(datos.trabajador?.nombre || "")}"`,
+    },
+  });
 });

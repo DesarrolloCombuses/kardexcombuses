@@ -3381,16 +3381,19 @@ const DB = {
     return data || { ok: false, motivo: 'sin_respuesta' };
   },
 
-  // El Word revisado va al bucket del proceso, en notificaciones/. Las
+  // La citacion revisada va al bucket del proceso, en notificaciones/. Las
   // policies del bucket ya dejan subir a quien agrega o edita procesos. Se
   // sube ANTES de crear la notificacion (con un nombre al azar), para que una
-  // subida fallida no deje un link a medias.
-  async subirCitacionNotificacion(procesoId, idArchivo, blob) {
-    const ruta = `notificaciones/${procesoId}/${idArchivo}.docx`;
+  // subida fallida no deje un link a medias. Desde v1.272.0 es el PDF que se
+  // leyo completo antes de enviar (ext 'pdf'); el Word sigue sirviendo.
+  async subirCitacionNotificacion(procesoId, idArchivo, blob, ext = 'docx') {
+    const pdf = ext === 'pdf';
+    const ruta = `notificaciones/${procesoId}/${idArchivo}.${pdf ? 'pdf' : 'docx'}`;
     const { error } = await window.supabaseClient.storage
       .from('procesos-disciplinarios')
       .upload(ruta, blob, {
-        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        contentType: pdf ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         upsert: false,
       });
     if (error) throw error;
@@ -3425,6 +3428,16 @@ const DB = {
       .rpc('kardex_pd_notificar_correo', {
         p_id: id, p_asunto: asunto, p_html: html, p_texto: texto,
       });
+    if (error) throw error;
+    return data;
+  },
+
+  // El WhatsApp con el PDF adjunto, directo a WATI con la plantilla
+  // documento_disciplinario (v1.272.0, sql/pd_citacion_whatsapp_2026-12-30.sql).
+  // El numero lo decide la base; vuelve entero para decir a donde salio.
+  async notificarWhatsappDocumento(id) {
+    const { data, error } = await window.supabaseClient
+      .rpc('kardex_pd_notificar_whatsapp_documento', { p_id: id });
     if (error) throw error;
     return data;
   },
